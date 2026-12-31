@@ -53,6 +53,7 @@ class Refinement {
     TargetMesh target;
     ConformSettings settings;
     ProjectionReport report;
+    std::shared_ptr<ProjectionCache> projection;
     Execution run;
     FloorResult result = FloorError::cancelled;
     friend class RefinementQueue;
@@ -62,7 +63,7 @@ class Refinement {
     const PreviewStamp stamp;
     const planar::Boundary input;
     Refinement(PreviewStamp, const planar::Boundary&, const PanelPattern&, const Execution&,
-               const TargetMesh*, const ConformSettings&);
+               const TargetMesh*, const ConformSettings&, std::shared_ptr<ProjectionCache>);
     bool matches(const PanelPattern& other, const TargetMesh* mesh = nullptr,
                  const ConformSettings& cfg = {}) const {
         return projecting == (mesh != nullptr) && (!mesh || (settings == cfg && target == *mesh)) &&
@@ -76,6 +77,7 @@ class Refinement {
 std::shared_ptr<Refinement> start_refinement(PreviewStamp, const planar::Boundary&,
                                              const PanelPattern&, const Execution&,
                                              const TargetMesh* = nullptr,
-                                             const ConformSettings& = {}) noexcept;
+                                             const ConformSettings& = {},
+                                             std::shared_ptr<ProjectionCache> = {}) noexcept;
 void shutdown_refinements();
 } // namespace tectonkit

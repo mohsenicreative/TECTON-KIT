@@ -153,9 +153,11 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
 }
 
 Refinement::Refinement(PreviewStamp id, const planar::Boundary& rings, const PanelPattern& options,
-                       const Execution& source, const TargetMesh* mesh, const ConformSettings& cfg)
+                       const Execution& source, const TargetMesh* mesh, const ConformSettings& cfg,
+                       std::shared_ptr<ProjectionCache> prepared)
     : pattern(options), projecting(mesh != nullptr), target(mesh ? *mesh : TargetMesh{}),
-      settings(cfg), stamp(id), input(rings) {
+      settings(cfg), projection(source.cache_limit ? std::move(prepared) : nullptr), stamp(id),
+      input(rings) {
     run.workers = source.workers;
     run.maximum = source.maximum;
     run.cache_limit = source.cache_limit;
@@ -167,9 +169,12 @@ void Refinement::compute() noexcept {
         Inspection trace;
         trace.capture = false;
         trace.execution = &run;
-        if (projecting)
-            result = conform(input, pattern, target, settings, report, 64u << 20, &trace);
-        else
+        if (projecting) {
+            // Only share the read-only index. A mismatch builds a private replacement.
+            auto index = std::move(projection);
+            result = conform(input, pattern, target, settings, report, 64u << 20, &trace,
+                             run.cache_limit ? &index : nullptr);
+        } else
             result = generate_floor(input, pattern, 64u << 20, &trace);
     } catch (...) {
         result = FloorError::allocation;
@@ -185,6 +190,10 @@ bool Refinement::take(PreviewStamp expected, const planar::Boundary& rings, Exec
     if (details)
         *details = std::move(report);
     dest.stats = run.stats;
+    if (!dest.stats.retained || dest.stats.retained > dest.cache_limit) {
+        run.cache.reset();
+        dest.stats.retained = 0;
+    }
     dest.cache = std::move(run.cache);
     output = std::move(result);
     return true;
@@ -255,8 +264,9 @@ static RefinementQueue& queue() {
 }
 std::shared_ptr<Refinement> start_refinement(PreviewStamp stamp, const planar::Boundary& input,
                                              const PanelPattern& pattern, const Execution& source,
-                                             const TargetMesh* mesh,
-                                             const ConformSettings& cfg) noexcept try {
+                                             const TargetMesh* mesh, const ConformSettings& cfg,
+                                             std::shared_ptr<ProjectionCache> prepared) noexcept
+    try {
     if (mesh && (mesh->mesh.vertices.size() > 500000 || mesh->mesh.triangles.size() > 250000 ||
                  mesh->selected.size() > 250000 || pattern.path.enabled))
         return {};
@@ -264,7 +274,8 @@ std::shared_ptr<Refinement> start_refinement(PreviewStamp stamp, const planar::B
         !pattern.projection_mask.empty())
         return {};
     (void)pool_size();
-    auto job = std::make_shared<Refinement>(stamp, input, pattern, source, mesh, cfg);
+    auto job =
+        std::make_shared<Refinement>(stamp, input, pattern, source, mesh, cfg, std::move(prepared));
     return queue().submit(job) ? job : nullptr;
 } catch (...) {
     return {};
