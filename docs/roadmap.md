@@ -2,6 +2,19 @@
 
 TECTON KIT is a source-only development preview. The version numbers below identify scene parameter formats. They are not release tags. The initial public commits group the current implementation by development stage and dependency order. Earlier experimental builds are described here for compatibility testing.
 
+## Milestone status through v17
+
+| Milestone | Delivered | Remaining |
+| --- | --- | --- |
+| 0 · Environment | Windows toolchain audit, SDK sample and compatibility notes | Recheck when adding host versions or changing toolchains |
+| 1 · Engineering foundation | C++20 core, CMake, MSVC and GCC tests, opt-in benchmarks | Broader randomized geometry tests and sanitizer coverage |
+| 2 · Native integration | Grid and modifier, Max 2027 loading, rendering, units and reload | Validate future host versions independently |
+| 3 · Initial generators | Panels, patterns, influences, motifs, UVs, edges, openings, paths and mesh workflows | Check in-host UX, instance behavior, chart seams and difficult folds |
+| 4 · CPU robustness and performance | Work limits, target indexing, caches and timing fixtures | Profile end-to-end edits, cancellation, memory use and parallel execution |
+| 5 · Hybrid computing | CPU reference path and decision criteria | Prototype acceleration, test parity and fallback, measure transfer costs |
+| 6 · Local intelligence | Offline command and process design | Implement validated commands, optional inference and evaluation |
+| 7 · Release | Public source, attribution, notices and documentation | CI, support matrix, installation, signing, release review and packaging |
+
 ## Completed work
 
 - **0 • Toolchain.** [Build prerequisites and SDK verification](compatibility.md) for Windows.
@@ -75,6 +88,11 @@ TECTON KIT is a source-only development preview. The version numbers below ident
   - A local GCC -O2 stress run used a 320 × 320 grid with two triangles per cell, 12.5 mm pitch and elevations of 50 sin(0.06 i) cos(0.06 j) mm at grid indices i and j. A 4 m square with 98 × 98 × 5 mm panels and 2 mm gaps yielded all 1,600 panels in each mode. Median CPU generation across five runs including index construction was 55.8 ms rigid, 58.6 ms deform without subdivision and 66.5 ms deform with one subdivision. These are local observations excluding scene conversion and viewport drawing.
   - Projection uses the nearest depth along one local axis. Deformed panels require all sampled hits. Missing coverage between samples, changes of target sheet and panel intersections remain possible. Next checks include interactive picking, owner transform edits, instanced stacks, exact border clipping and dense-target viewport performance. Live rollout behavior and viewport frame times are unverified.
 
+- **3 • Direct mesh layouts v17.** [Direct mesh guide](direct.md) and [ADR 021](decisions/021-direct.md) cover stack input, projected face boundaries, optional unfolding, adaptive refinement, guide strokes and per-modifier caching.
+  - MSVC and GCC each passed 23/23 CPU tests. Native CTest passed 24/24 including offscreen Qt. Tests compared 64 clipped solids against analytical areas, rejected malformed masks, measured a 2 mm developed gap across a crest, checked holes and disjoint selections, rejected invalid patches and verified cached edits. The official SDK sample loaded. All 17 Batch workflows passed serially. After adding guards for malformed masks, both CPU builds and native CTest passed again, and the direct and external projection workflows passed on the rebuilt modules. Batch measured 960,000 mm² on the selected triangle, checked the cache and diagnostic lines, rendered the roof, restored 2,208 triangles and verified Editable Poly input in a new process.
+  - The opt-in projection_benchmark uses the v16 dense grid with direct input and five thickness edits. Representative MSVC medians in milliseconds for rebuilding versus reusing the target were 333.6 / 10.7 rigid, 398.9 / 47.2 uniform subdivision and 396.8 / 67.4 adaptive. GCC medians were 124.5 / 5.7, 134.9 / 16.5 and 138.0 / 21.1. Cached meshes matched uncached meshes. Adaptive used 64,164 triangles versus 76,800 for uniform refinement. Lower triangle count did not guarantee lower CPU time. Host conversion, interactive display and drawing are outside the benchmark.
+  - Verify rollout interaction and colors on the desktop, profile memory retention and validate instancing and ownership changes. Exact clipping applies in layout space. Joint preservation requires an unfoldable sheet. Resolve overlap handling on complex folds, feature sampling and boundary previews before expanding surface workflows.
+
 ## Public source
 
 The source distribution includes the [Apache 2.0 license](../LICENSE), original author [attribution](../NOTICE), [third-party notices](../THIRD_PARTY_NOTICES.md) and a rendered pattern gallery. The native modules carry copyright metadata. The offscreen Qt test verifies the About dialog in the pattern chooser.
@@ -82,7 +100,7 @@ The source distribution includes the [Apache 2.0 license](../LICENSE), original 
 ## Next work in order
 
 1. **3 • First workflow.** Check viewport overlays in each plane, guide colors and occlusion, high DPI and preview latency. Verify the UV and material dialog, in-host motif canvas, library and mesh picker, the repeat editor and nonmodal layer Apply, OK and undo, file picker, gallery clicks, source picking and clearing, spinners, plane selection, scroll layout and validation text. Keep the existing grid as a regression fixture. Continue randomized CPU invariants, a sanitizer lane and the measurement harness in [development](development.md).
-2. **3 • Generators.** Check target transforms, instanced stacks, curved guide accuracy, animated references, external bitmap relinking and cycle rejection. Extend [distribution layers](distribution-design.md) with grid phase and evaluate oblique plane frames. Explore seam-crossing openings, exact target selection boundary clipping, tighter far-branch collision diagnostics and stable guide projection at neighboring runs. Profile subdivision and per-panel UV remapping on long routes. Evaluate vertical corner treatments and profile fitting on sloping cuts. Consider per-face material remapping and additional map channels as needed. Measure library scan latency before adding caching. Test concavity, holes, self-intersections, precision, normals, UVs, materials, seeded placement, undo/redo, clone, instance, save/reload and rendering.
+2. **3 • Generators.** Check target transforms, instanced stacks, curved guide accuracy, animated references, external bitmap relinking and cycle rejection. Extend [distribution layers](distribution-design.md) with grid phase and evaluate oblique plane frames. Explore seam-crossing openings, curved chart seams and difficult folded selections, tighter far-branch collision diagnostics and stable guide projection at neighboring runs. Profile subdivision and per-panel UV remapping on long routes. Evaluate vertical corner treatments and profile fitting on sloping cuts. Consider per-face material remapping and additional map channels as needed. Measure library scan latency before adding caching. Test concavity, holes, self-intersections, precision, normals, UVs, materials, seeded placement, undo/redo, clone, instance, save/reload and rendering.
 3. **4 • CPU scaling.** Baseline representative scenes. Introduce cancellation, cache invalidation, parallel ranges or SIMD only with measured wins and deterministic tests.
 4. **5 • Hybrid computing.** Compare D3D12 and optionally CUDA to CPU including transfers. Require parity tests, bounded memory, missing runtime and device-loss fallback. Retain a CPU-only install.
 5. **6 • Local Intelligence.** Isolate optional inference, validate typed commands and confirm consequential edits. Review runtime and weight terms before any distribution. Test reopening without models.

@@ -1,5 +1,7 @@
 # Project panels onto a mesh
 
+For a mesh without a separate spline, see [Direct mesh layouts](direct.md). This page describes using an external target.
+
 Use **Mesh conformance** for a roof, a sloping floor or a relief surface. The spline defines the pattern footprint. A separate scene object supplies the surface and optional face selection.
 
 ![Automated Scanline render of panels projected onto both slopes of a roof](images/conformance.png)
@@ -63,10 +65,12 @@ The example assumes a target named TK_Target and a rectangle named TK_Conform wi
 | projectionOffsetMM | 0 | −100,000 to 100,000 mm |
 | projectionSteps | 1 | 0–3 in Deform |
 
+For adaptive subdivision, boundary clipping, diagnostics and cache behavior see the [direct mesh guide](direct.md).
+
 Read-only counts are projectionFaces, projectionIgnored, projectionPlaced, projectionMissed, projectionDistant and projectionMultiple. They describe the latest evaluation.
 
 ## Limits and verification
 
-This is directional projection. The original joints, openings and distribution layers are computed in the flat layout before projection. Spacing measured along a slope may change. Sampling can bridge narrow holes and jump between overlapping surfaces. There is no exact trimming along target face boundaries, wrapping around overhangs or collision guarantee. Dense subdivision can exceed the work or memory limits. The target is limited to 500,000 vertices and 250,000 triangles before filtering.
+This is directional projection. The original joints, openings and distribution layers are computed in the flat layout before projection. Spacing measured along a slope may change. Sampling can bridge narrow holes and jump between overlapping surfaces. Turn on **Clip to target edges** for [exact trimming in the projection plane](direct.md) on a single sheet. Directional projection cannot wrap around overhangs or guarantee collision clearance. Dense subdivision can exceed the work or memory limits. The target is limited to 500,000 vertices and 250,000 triangles before filtering.
 
 Run ./scripts/test-max2027.ps1 -Test conform for the roof render and fresh-process reload. See [ADR 020](decisions/020-conformance.md) for the geometry and host contracts.

@@ -103,3 +103,9 @@
 #define CONF_STEPS 364
 #define CONF_SSPIN 365
 #define CONF_STATUS 366
+#define CONF_EXACT 367
+#define CONF_ADAPT 368
+#define CONF_TOL 369
+#define CONF_TSPIN 370
+#define CONF_JOINT 371
+#define CONF_GUIDES 372

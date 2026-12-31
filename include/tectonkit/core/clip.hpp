@@ -25,5 +25,5 @@ struct Cap {
 // Positive oriented extrusion of a convex 3..6 sided base, after an affine pose.
 [[nodiscard]] std::variant<Cap, Error>
 clip_prism(const Boundary&, const std::vector<Point>& base, Point rise, std::size_t& work,
-           std::span<const std::array<double, 2>> excluded = {});
+           std::span<const std::array<double, 2>> excluded = {}, const Boundary& mask = {});
 } // namespace tectonkit::planar

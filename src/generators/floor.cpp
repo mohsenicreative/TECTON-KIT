@@ -205,10 +205,10 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
         trimmed = std::get<planar::Boundary>(std::move(result));
     }
     const auto& boundary = g.openings.active() ? trimmed : input;
-    if ((g.stack.route && !g.stack.route->joints.empty()) || g.edges.profile != EdgeProfile::off ||
-        g.edges.smooth || g.edges.explicit_normals || g.repeat.count || g.repeat.spaced() ||
-        g.stack.active() || g.distribution.pattern >= PatternId::diagonal ||
-        std::remainder(g.angle_degrees, 360.) != 0)
+    if (!g.projection_mask.empty() || (g.stack.route && !g.stack.route->joints.empty()) ||
+        g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
+        g.repeat.count || g.repeat.spaced() || g.stack.active() ||
+        g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
         return polygon_floor(boundary, g, budget, inspect);
     for (const auto& ring : boundary)
         if (ring.size() == 3)

@@ -409,6 +409,124 @@ void openings() {
     CHECK(bent.mesh.vertices ==
           std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
 }
+void direct_tests() {
+    TargetMesh t{{{{0, 0, 0}, {100, 0, 0}, {100, 80, 0}, {0, 80, 0}}, {{0, 1, 2}, {0, 2, 3}}},
+                 {1, 0}};
+    ConformSettings p;
+    ProjectionReport r;
+    std::shared_ptr<ProjectionCache> cache;
+    auto g = single;
+    g.width_mm = 150;
+    g.depth_mm = 110;
+    p.selected = true;
+    p.deform = true;
+    p.adaptive = true;
+    p.diagnostics = true;
+    p.subdivisions = 3;
+    auto run = [&](Boundary domain = Boundary{}) {
+        auto result = conform(domain, g, t, p, r, 64 * 1024 * 1024, nullptr, &cache);
+        CHECK(std::holds_alternative<Floor>(result));
+        return std::get<Floor>(std::move(result));
+    };
+    auto near = [](double a, double b) { return std::abs(a - b) < .001; };
+    auto tri = run();
+    CHECK(near(solid(tri), 20000) && r.placed == 1 && r.marks.size() == 1 && !r.reused &&
+          !r.refined);
+    CHECK(run().mesh == tri.mesh && r.reused);
+    p.exact = true;
+    CHECK(near(solid(run({rect(0, 0, 50, 80)})), 5000));
+    t.selected[1] = 1;
+    CHECK(near(solid(run()), 40000) && !r.reused);
+    auto planarTarget = t;
+    t.mesh.vertices.push_back({50, 40, 30});
+    t.mesh.triangles = {{0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}};
+    t.selected = {1, 1, 1, 1};
+    p.align = false;
+    p.tolerance = .05;
+    CHECK(solid(run()) > 0 && r.refined == 1 && !r.reused);
+    p.tolerance = 100;
+    CHECK(solid(run()) > 0 && r.refined == 0 && r.reused);
+    p.preserve = true;
+    CHECK(std::get<FloorError>(conform({}, g, t, p, r)) == FloorError::invalid_target);
+    t = planarTarget;
+    t.mesh.vertices[1].z = t.mesh.vertices[2].z = 30;
+    p.align = true;
+    g.width_mm = 50;
+    auto slope = run();
+    CHECK(r.placed == 3);
+    std::vector<double> stations;
+    for (auto v : slope.mesh.vertices)
+        stations.push_back((v.x + .3 * v.z) / std::sqrt(1.09));
+    std::sort(stations.begin(), stations.end());
+    stations.erase(std::unique(stations.begin(), stations.end(), near), stations.end());
+    CHECK(stations.size() == 6 && near(stations[1], 50) && near(stations[2] - stations[1], 2));
+    // Two 62.5 mm legs. The 2 mm developed joint straddles the crest.
+    t = {{{{0, 0, 0}, {50, 0, 37.5}, {100, 0, 0}, {0, 80, 0}, {50, 80, 37.5}, {100, 80, 0}},
+          {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}}},
+         {1, 1, 1, 1}};
+    g.width_mm = 61.5;
+    auto roof = run();
+    CHECK(r.placed == 2 && near(solid(roof), 2 * 61.5 * 80 * 5));
+    double left = 0, right = 100;
+    for (auto v : roof.mesh.vertices) {
+        if (!near(v.z, 36.9))
+            continue;
+        if (v.x < 50)
+            left = std::max(left, v.x);
+        else
+            right = std::min(right, v.x);
+    }
+    CHECK(near((right - left) / .8, 2));
+    p.preserve = false;
+    p.align = false;
+    t = {};
+    for (double y : {0., 20., 60., 80.})
+        for (double x : {0., 20., 80., 100.})
+            t.mesh.vertices.push_back({x, y, 0});
+    for (unsigned j = 0; j < 3; ++j)
+        for (unsigned i = 0; i < 3; ++i) {
+            unsigned a = 4 * j + i;
+            t.mesh.triangles.insert(t.mesh.triangles.end(), {{a, a + 1, a + 5}, {a, a + 5, a + 4}});
+            auto keep = std::uint8_t(i != 1 || j != 1);
+            t.selected.insert(t.selected.end(), {keep, keep});
+        }
+    g.width_mm = 150;
+    auto hole = run();
+    CHECK(near(solid(hole), 28000));
+    std::fill(t.selected.begin(), t.selected.end(), std::uint8_t(0));
+    t.selected[0] = t.selected[1] = t.selected[16] = t.selected[17] = 1;
+    CHECK(near(solid(run()), 4000));
+    t.mesh.triangles.push_back(t.mesh.triangles[0]);
+    t.selected.push_back(1);
+    CHECK(std::get<FloorError>(conform({}, g, t, p, r)) == FloorError::invalid_target);
+    t.mesh.triangles.pop_back();
+    t.selected.pop_back();
+    p.exact = false;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection);
+    CHECK(r.marks.size() == 1 && r.marks[0].state == Coverage::missed);
+    auto badMask = single;
+    badMask.clip_after = true;
+    badMask.projection_mask.emplace_back();
+    CHECK(std::get<FloorError>(generate_floor(room, badMask)) == FloorError::invalid_target);
+    badMask.projection_mask = {{{0, 0}, {1, 0}, {0, 1e30}}};
+    CHECK(std::get<FloorError>(generate_floor(room, badMask)) == FloorError::invalid_target);
+    // Compare the intersection of two sloping edges with its integral.
+    // The target rises from zero, the layout falls to zero. Their crossing
+    // must create a sweep column even when neither input has a knot there.
+    p.exact = true;
+    for (int i = 1; i <= 64; ++i) {
+        double width = 96;
+        double rise = 15.125 + i;
+        double fall = 90. - i;
+        t = {{{{0, 0, 0}, {width, 0, 0}, {width, rise, 0}}, {{0, 1, 2}}}, {1}};
+        if (i % 2)
+            std::swap(t.mesh.triangles[0][0], t.mesh.triangles[0][1]);
+        Boundary layout{{{0, 0}, {width, 0}, {0, fall}}};
+        auto intersection = run(layout);
+        double expected = width * rise * fall / (2 * (rise + fall));
+        verify(intersection, expected);
+    }
+}
 void projection_tests() {
     TargetMesh t{{{{0, 0, 10}, {100, 0, 60}, {100, 80, 60}, {0, 80, 10}}, {{0, 1, 2}, {0, 3, 2}}},
                  {1, 0}};
@@ -887,6 +1005,58 @@ void procedural() {
     }
 }
 // Opt-in benchmark. A timing result never decides whether the test passes.
+void projection_benchmark() {
+    TargetMesh t;
+    constexpr unsigned size = 320;
+    for (unsigned y = 0; y <= size; y++)
+        for (unsigned x = 0; x <= size; x++) {
+            t.mesh.vertices.push_back(
+                {x * 12.5, y * 12.5, 50 * std::sin(x * .06) * std::cos(y * .06)});
+            if (x && y) {
+                auto i = y * (size + 1) + x;
+                t.mesh.triangles.push_back({i - size - 2, i - size - 1, i});
+                t.mesh.triangles.push_back({i - size - 2, i, i - 1});
+            }
+        }
+    PanelPattern p{98, 98, 5, 2};
+    for (int mode = 0; mode < 3; ++mode) {
+        ConformSettings s;
+        s.deform = mode != 0;
+        s.adaptive = mode == 2;
+        std::shared_ptr<ProjectionCache> cache;
+        ProjectionReport report;
+        auto measure = [&](bool cached) {
+            auto start = std::chrono::steady_clock::now();
+            auto result =
+                conform({}, p, t, s, report, 64 * 1024 * 1024, nullptr, cached ? &cache : nullptr);
+            auto duration =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                    .count();
+            auto* data = std::get_if<Floor>(&result);
+            CHECK(data && report.faces == 204800 && report.placed == 1600 && !report.missed &&
+                  !report.multiple && valid_triangles(data->mesh));
+            return std::pair{duration, std::move(data->mesh)};
+        };
+        auto warm = measure(true);
+        CHECK(!report.reused);
+        std::vector<double> cold, hot;
+        for (int i = 0; i < 5; ++i) {
+            p.thickness_mm = 6 + i;
+            auto [a, m] = measure(false);
+            auto [b, n] = measure(true);
+            CHECK(report.reused && m == n);
+            cold.push_back(a);
+            hot.push_back(b);
+        }
+        std::sort(cold.begin(), cold.end());
+        std::sort(hot.begin(), hot.end());
+        std::cout << (mode == 0   ? "Rigid"
+                      : mode == 1 ? "Deform"
+                                  : "Adaptive")
+                  << " faces=" << warm.second.triangles.size() << " cold_ms=" << cold[2]
+                  << " cached_ms=" << hot[2] << std::endl;
+    }
+}
 void inspection_benchmark() {
     const Boundary square{rect(0, 0, 3200, 3200)};
     PanelPattern pattern{48, 48, 8, 2};
@@ -1555,6 +1725,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "openings")
         openings();
+    else if (suite == "direct")
+        direct_tests();
     else if (suite == "conform")
         projection_tests();
     else if (suite == "bending")
@@ -1563,6 +1735,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "projection_benchmark")
+        projection_benchmark();
     else if (suite == "inspection_benchmark")
         inspection_benchmark();
     else if (suite == "inspection")

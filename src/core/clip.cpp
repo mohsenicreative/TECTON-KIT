@@ -93,7 +93,8 @@ bool classify(Cap& cap) {
 }
 std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std::size_t& work,
                                Lines edges, bool solid,
-                               std::span<const std::array<double, 2>> excluded = {}) {
+                               std::span<const std::array<double, 2>> excluded = {},
+                               const Boundary& mask = {}) {
     Lines room;
     std::vector<double> xs;
     for (auto p : panel)
@@ -125,18 +126,45 @@ std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std:
             if (p.x > xmin && p.x < xmax)
                 xs.push_back(p.x);
     }
+    Lines selection;
+    std::size_t extra = 0;
+    for (const auto& ring : mask) {
+        if (ring.size() < 3 || ring.size() > 2048 - extra)
+            return Error::limit;
+        extra += ring.size();
+        for (auto p : ring)
+            if (!(std::abs(p.x) <= 1e7 && std::abs(p.y) <= 1e7))
+                return Error::invalid_ring;
+        append(selection, ring);
+        for (auto p : ring)
+            if (p.x > xmin && p.x < xmax)
+                xs.push_back(p.x);
+    }
+    if (extra * (room.size() + edges.size()) > work)
+        return Error::limit;
+    work -= extra * (room.size() + edges.size());
+    total += extra;
     // Between consecutive events the order of all nonvertical edges is fixed.
     auto crossing = [&](Line a, Line b) {
         double lo = std::max(a.a.x, b.a.x), hi = std::min(a.b.x, b.b.x);
         if (hi <= lo)
             return;
         double l = a.y(lo) - b.y(lo), h = a.y(hi) - b.y(hi);
-        if ((l < 0) != (h < 0))
-            xs.push_back(std::lerp(lo, hi, l / (l - h)));
+        if ((l < 0) != (h < 0)) {
+            double x = std::lerp(lo, hi, l / (l - h));
+            if (x > xmin && x < xmax)
+                xs.push_back(x);
+        }
     };
     for (auto a : room)
         for (auto b : edges)
             crossing(a, b);
+    for (auto line : selection) {
+        for (auto a : room)
+            crossing(a, line);
+        for (auto a : edges)
+            crossing(a, line);
+    }
     // A tilted prism also has internal ridges where its upper or lower face changes.
     if (solid)
         for (std::size_t i = 0; i < edges.size(); ++i)
@@ -178,6 +206,30 @@ std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std:
         if (active.size() % 2)
             return Error::invalid_ring;
         std::sort(active.begin(), active.end(), lower);
+        if (!mask.empty()) {
+            Lines spans2, intersection;
+            for (auto line : selection)
+                if (spans(line))
+                    spans2.push_back(line);
+            if (spans2.size() % 2)
+                return Error::invalid_ring;
+            std::sort(spans2.begin(), spans2.end(), lower);
+            // Intersect two ordered sets of occupied intervals, retaining the actual
+            // supporting lines so the clipped sides close at both column boundaries.
+            for (std::size_t j = 0, k = 0; j < active.size() && k < spans2.size();) {
+                auto a = std::max(active[j], spans2[k], lower);
+                auto b = std::min(active[j + 1], spans2[k + 1], lower);
+                if (lower(a, b)) {
+                    intersection.push_back(a);
+                    intersection.push_back(b);
+                }
+                if (lower(active[j + 1], spans2[k + 1]))
+                    j += 2;
+                else
+                    k += 2;
+            }
+            active.swap(intersection);
+        }
         for (std::size_t j = 0; j < active.size(); j += 2) {
             auto a = std::max(bottom, active[j], lower), b = std::min(top, active[j + 1], lower);
             if (b.y(mid) - a.y(mid) <= eps)
@@ -255,7 +307,8 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
 
 std::variant<Cap, Error> clip_prism(const Boundary& boundary, const std::vector<Point>& base,
                                     Point rise, std::size_t& work,
-                                    std::span<const std::array<double, 2>> excluded) try {
+                                    std::span<const std::array<double, 2>> excluded,
+                                    const Boundary& mask) try {
     if (base.size() < 3 || base.size() > 6 || boundary.empty())
         return Error::invalid_ring;
     struct Plane {
@@ -289,7 +342,7 @@ std::variant<Cap, Error> clip_prism(const Boundary& boundary, const std::vector<
         planes.push_back({a, cross(sub(b, a), rise)});
         a = b;
     }
-    auto result = sweep(boundary, vertices, work, std::move(edges), true, excluded);
+    auto result = sweep(boundary, vertices, work, std::move(edges), true, excluded, mask);
     if (auto* cap = std::get_if<Cap>(&result)) {
         // Intersect a vertical line with the outward half-spaces of the prism.
         // On each sweep triangle both height envelopes are affine.

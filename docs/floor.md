@@ -1,4 +1,6 @@
-# Panel patterns in Tecton Floor v16
+# Panel patterns in Tecton Floor v17
+
+Apply Tecton Floor directly to [a mesh or selected faces](direct.md), or start with the spline workflow below.
 
 ## Use it in 3ds Max 2027
 

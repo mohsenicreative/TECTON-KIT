@@ -44,6 +44,7 @@ struct PanelPattern {
     EdgeSettings edges{};
     PathSettings path{};
     Openings openings{};
+    planar::Boundary projection_mask{}; // Validated projected target perimeter, including holes.
 };
 using FloorV1 = PanelPattern;
 enum class FloorError {

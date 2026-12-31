@@ -142,7 +142,14 @@ enum Field {
     projectPlaced,
     projectMissed,
     projectDistant,
-    projectMultiple
+    projectMultiple,
+    projectExact,
+    projectAdaptive,
+    projectTolerance,
+    projectPreserve,
+    projectGuides,
+    projectReused,
+    projectRefined
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -172,7 +179,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,16,0,7,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,17,0,7,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
@@ -286,6 +293,13 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     pathSplit,L"pathSplitCorners",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
     pathSplitAngle,L"pathSplitAngle",TYPE_FLOAT,0,IDS_PATH,p_default,35.f,p_end,
     pathJoint,L"pathJointMM",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
+    projectExact,L"clipTargetBoundary",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_EXACT,p_end,
+    projectAdaptive,L"adaptiveProjection",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_ADAPT,p_end,
+    projectTolerance,L"projectionToleranceMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,1.f,p_range,.001f,10000.f,p_ui,6,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_TOL,CONF_TSPIN,.1f,p_end,
+    projectPreserve,L"preserveSurfaceJoints",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_JOINT,p_end,
+    projectGuides,L"projectionGuides",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_GUIDES,p_end,
+    projectReused,L"projectionCacheHit",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    projectRefined,L"projectionRefined",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     projectOn,L"conformMesh",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_ON,p_end,
     projectNode,L"conformTarget",TYPE_INODE,0,IDS_CONFORM,p_ui,6,TYPE_PICKNODEBUTTON,CONF_TARGET,p_end,
     projectSelected,L"selectedFacesOnly",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_SELECT,p_end,
@@ -558,7 +572,7 @@ const wchar_t* message(int status) {
     case edge_error:
         return L"Check edge profile and angle settings.";
     case target_error:
-        return L"Use a flat outline and pick a mesh with projectable faces.";
+        return L"Check mesh, selection and plane. Joint fitting needs an unfoldable patch.";
     case miss_error:
         return L"No panels hit. Check the target, face selection and reach.";
     case surface_error:
@@ -788,10 +802,10 @@ bool can_reference(INode* node, IParamBlock2* block) {
     return node && block && node->TestForLoop(FOREVER, block) == REF_SUCCEED;
 }
 bool read_target(INode* ref, INode* owner, TimeValue t, int axis, double z, double scale,
-                 tectonkit::TargetMesh& target) {
-    if (!ref || !owner || ref == owner)
+                 tectonkit::TargetMesh& target, Object* input = nullptr) {
+    if (!input && (!ref || !owner || ref == owner))
         return false;
-    auto* object = ref->EvalWorldState(t).obj;
+    auto* object = input ? input : ref->EvalWorldState(t).obj;
     if (!object || !object->CanConvertToType(triObjectClassID))
         return false;
     auto* tri = static_cast<TriObject*>(object->ConvertToType(t, triObjectClassID));
@@ -803,10 +817,13 @@ bool read_target(INode* ref, INode* owner, TimeValue t, int axis, double z, doub
     auto nv = mesh.getNumVerts(), nf = mesh.getNumFaces();
     if (nv < 3 || nf < 1 || nv > 500000 || nf > 250000)
         return false;
-    auto tm = owner->GetObjTMBeforeWSM(t);
-    if (!(std::abs(DotProd(tm.GetRow(0), CrossProd(tm.GetRow(1), tm.GetRow(2)))) > 1e-12f))
-        return false;
-    auto toLocal = ref->GetObjTMAfterWSM(t) * Inverse(tm);
+    Matrix3 toLocal;
+    if (!input) {
+        auto tm = owner->GetObjTMBeforeWSM(t);
+        if (!(std::abs(DotProd(tm.GetRow(0), CrossProd(tm.GetRow(1), tm.GetRow(2)))) > 1e-12f))
+            return false;
+        toLocal = ref->GetObjTMAfterWSM(t) * Inverse(tm);
+    }
     for (int i = 0; i < nv; ++i) {
         auto v = mesh.verts[i] * toLocal;
         target.mesh.vertices.push_back(
@@ -947,6 +964,8 @@ class FloorMod final : public Modifier {
     };
     std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting};
+    std::atomic<bool> directInput{false};
+    std::atomic<std::shared_ptr<tectonkit::ProjectionCache>> projectionCache;
     std::atomic<std::shared_ptr<const tectonkit::ProjectionReport>> projection;
     struct Stroke {
         Point3 a, b, color;
@@ -1005,17 +1024,35 @@ class FloorMod final : public Modifier {
                           v[(5 - scene.axis) % 3]);
         };
         Point3 gold(1.f, .72f, .24f);
-        for (auto& ring : scene.rings)
-            for (std::size_t i = 0;
-                 i + (scene.options.path.enabled && !scene.options.path.closed ? 1 : 0) <
-                 ring.size();
-                 ++i) {
-                auto a = ring[i], b = ring[(i + 1) % ring.size()];
-                result->lines.push_back({point({a.x, a.y, 0}), point({b.x, b.y, 0}), gold});
-            }
+        if (trace.layer)
+            for (auto& ring : scene.rings)
+                for (std::size_t i = 0;
+                     i + (scene.options.path.enabled && !scene.options.path.closed ? 1 : 0) <
+                     ring.size();
+                     ++i) {
+                    auto a = ring[i], b = ring[(i + 1) % ring.size()];
+                    result->lines.push_back({point({a.x, a.y, 0}), point({b.x, b.y, 0}), gold});
+                }
         for (auto& line : trace.guides)
             result->lines.push_back({point(line.a), point(line.b), Point3(.3f, 1.f, .9f)});
         double size = .08 * std::min(scene.options.width_mm, scene.options.depth_mm);
+        if (auto report = projection.load()) {
+            for (auto& mark : report->marks) {
+                if (result->lines.size() + 3 > 8192)
+                    break;
+                auto color = mark.state == Coverage::placed    ? Point3(.1f, 1.f, .4f)
+                             : mark.state == Coverage::missed  ? Point3(1.f, .1f, .1f)
+                             : mark.state == Coverage::distant ? Point3(1.f, .65f, .05f)
+                                                               : Point3(1.f, .2f, 1.f);
+                auto p = mark.hit;
+                if (mark.base != mark.hit)
+                    result->lines.push_back({point(mark.base), point(p), color});
+                result->lines.push_back({point({p.x - size, p.y - size, p.z}),
+                                         point({p.x + size, p.y + size, p.z}), color});
+                result->lines.push_back({point({p.x - size, p.y + size, p.z}),
+                                         point({p.x + size, p.y - size, p.z}), color});
+            }
+        }
         for (auto& probe : trace.probes) {
             if (result->lines.size() >= 8192)
                 break;
@@ -1041,9 +1078,11 @@ class FloorMod final : public Modifier {
     void GetClassName(MSTR& s, bool) const override { s = floorName; }
     const MCHAR* GetObjectName(bool) const override { return floorName; }
     Class_ID ClassID() override { return floor_id; }
-    Class_ID InputType() override { return genericShapeClassID; }
+    Class_ID InputType() override { return defObjectClassID; }
     CreateMouseCallBack* GetCreateMouseCallBack() override { return nullptr; }
-    ChannelMask ChannelsUsed() override { return GEOM_CHANNEL | TOPO_CHANNEL; }
+    ChannelMask ChannelsUsed() override {
+        return GEOM_CHANNEL | TOPO_CHANNEL | SELECT_CHANNEL | SUBSEL_TYPE_CHANNEL;
+    }
     ChannelMask ChannelsChanged() override { return ALL_CHANNELS; }
     BOOL ChangeTopology() override { return TRUE; }
     int NumRefs() override { return 1; }
@@ -1104,8 +1143,14 @@ class FloorMod final : public Modifier {
 
   private:
     int evaluate(TimeValue t, ObjectState* os, ModContext& context, INode* node) {
-        if (!block || !os || !os->obj || os->obj->SuperClassID() != SHAPE_CLASS_ID)
+        if (!block || !os || !os->obj)
             return source;
+        bool direct = os->obj->SuperClassID() != SHAPE_CLASS_ID;
+        directInput = direct;
+        if (direct && os->obj->SuperClassID() != GEOMOBJECT_CLASS_ID)
+            return source;
+        bool project = direct || block->GetInt(projectOn, t);
+        bool showProjection = project && block->GetInt(projectGuides, t);
         Interval valid = os->obj->ChannelValidity(t, GEOM_CHAN_NUM);
         valid &= os->obj->ChannelValidity(t, TOPO_CHAN_NUM);
         float w{}, d{}, h{}, g{}, u{}, v{}, cut{};
@@ -1131,11 +1176,24 @@ class FloorMod final : public Modifier {
         double z{};
         tectonkit::planar::Boundary rings;
         auto settings = read_path(*block, t);
-        if (settings.enabled && block->GetInt(projectOn, t))
+        if (settings.enabled && project)
             return target_error;
         if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t))
             settings.tolerance = std::max(settings.tolerance, 2.);
-        if (settings.enabled) {
+        tectonkit::TargetMesh target;
+        if (direct) {
+            valid &= os->obj->ChannelValidity(t, SELECT_CHAN_NUM);
+            if (!read_target(nullptr, nullptr, t, axis, 0, scale, target, os->obj))
+                return target_error;
+            double l = 1e30, b = 1e30, r = -1e30, top = -1e30;
+            for (auto vertex : target.mesh.vertices) {
+                l = std::min(l, vertex.x);
+                r = std::max(r, vertex.x);
+                b = std::min(b, vertex.y);
+                top = std::max(top, vertex.y);
+            }
+            rings = {{{l, b}, {r, b}, {r, top}, {l, top}}};
+        } else if (settings.enabled) {
             if (!extract_route(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis,
                                settings))
                 return path_error;
@@ -1202,13 +1260,19 @@ class FloorMod final : public Modifier {
         trace.capture = trace.layer != 0;
         auto* inspection = trace.capture || spatial ? &trace : nullptr;
         tectonkit::FloorResult result;
-        if (block->GetInt(projectOn, t)) {
-            valid &= Interval(t, t);
-            tectonkit::TargetMesh target;
-            if (!read_target(block->GetINode(projectNode, t), node, t, axis, z, scale, target))
+        if (project) {
+            if (!direct)
+                valid &= Interval(t, t);
+            if (!direct &&
+                !read_target(block->GetINode(projectNode, t), node, t, axis, z, scale, target))
                 return target_error;
             tectonkit::ConformSettings cfg;
             cfg.selected = block->GetInt(projectSelected, t) != 0;
+            cfg.exact = direct || block->GetInt(projectExact, t);
+            cfg.adaptive = block->GetInt(projectAdaptive, t) != 0;
+            cfg.tolerance = block->GetFloat(projectTolerance, t);
+            cfg.diagnostics = showProjection;
+            cfg.preserve = direct && block->GetInt(projectPreserve, t);
             cfg.deform = block->GetInt(projectMode, t) == 1;
             cfg.align = block->GetInt(projectAlign, t) != 0;
             cfg.smooth = block->GetInt(projectSmooth, t) != 0;
@@ -1218,8 +1282,12 @@ class FloorMod final : public Modifier {
             if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t))
                 cfg.subdivisions = 0;
             auto report = std::make_shared<tectonkit::ProjectionReport>();
+            auto cache = projectionCache.exchange(nullptr);
+            if (direct)
+                rings.clear();
             result = tectonkit::conform(rings, options, target, cfg, *report, 64 * 1024 * 1024,
-                                        inspection);
+                                        inspection, &cache);
+            projectionCache.store(std::move(cache));
             projection.store(report);
         } else
             result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024, inspection);
@@ -1228,10 +1296,11 @@ class FloorMod final : public Modifier {
             distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
         }
         auto* data = std::get_if<tectonkit::Floor>(&result);
-        if (trace.layer &&
-            (data || (std::get_if<tectonkit::FloorError>(&result) &&
-                      std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty))) {
-            if (data)
+        if (showProjection ||
+            (trace.layer &&
+             (data || (std::get_if<tectonkit::FloorError>(&result) &&
+                       std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty)))) {
+            if (data && trace.layer)
                 trace.analyze(*data);
             publish(*snapshot, trace);
         }
@@ -1261,7 +1330,10 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                            Interval& valid) {
     valid = Interval(time, time);
     auto* mod = static_cast<FloorMod*>(owner);
-    if (id >= projectFaces && id <= projectMultiple) {
+    if (id == projectReused || id == projectRefined) {
+        auto r = mod ? mod->projection.load() : nullptr;
+        value.i = r ? (id == projectReused ? int(r->reused) : int(r->refined)) : 0;
+    } else if (id >= projectFaces && id <= projectMultiple) {
         auto r = mod ? mod->projection.load() : nullptr;
         value.i = r ? int(id == projectFaces     ? r->faces
                           : id == projectIgnored ? r->ignored
@@ -1875,19 +1947,26 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         wchar_t line[160]{}, old[160]{};
         if (GetDlgItem(hwnd, CONF_STATUS)) {
             auto report = static_cast<FloorMod*>(owner)->projection.load();
-            bool enabled = pb->GetInt(projectOn, t) != 0;
+            bool direct = static_cast<FloorMod*>(owner)->directInput.load();
+            bool enabled = direct || pb->GetInt(projectOn, t) != 0;
+            for (int ctrl : {CONF_ON, CONF_TARGET, CONF_CLEAR, CONF_EXACT})
+                EnableWindow(GetDlgItem(hwnd, ctrl), !direct);
+            EnableWindow(GetDlgItem(hwnd, CONF_JOINT), direct);
             bool deform = pb->GetInt(projectMode, t) == 1;
-            for (int ctrl : {CONF_STEPS, CONF_SSPIN})
+            for (int ctrl : {CONF_STEPS, CONF_SSPIN, CONF_ADAPT})
                 EnableWindow(GetDlgItem(hwnd, ctrl), deform);
+            for (int ctrl : {CONF_TOL, CONF_TSPIN})
+                EnableWindow(GetDlgItem(hwnd, ctrl), deform && pb->GetInt(projectAdaptive, t));
             EnableWindow(GetDlgItem(hwnd, CONF_SMOOTH), pb->GetInt(projectAlign, t) != 0);
             if (!enabled)
                 swprintf_s(line, L"Pick a mesh and enable projection. Use a flat outline.");
             else if (report && report->faces && (value >= 0 || value == miss_error))
                 swprintf_s(line,
-                           L"%zu faces, %zu edge-on ignored\\n%zu placed, %zu missed\\n%zu beyond "
-                           L"reach\\n%zu with multiple hits",
+                           L"%zu faces, %zu edge-on ignored\n%zu placed, %zu missed\n%zu beyond "
+                           L"reach\n%zu with multiple hits\n%zu refined, %ls",
                            report->faces, report->ignored, report->placed, report->missed,
-                           report->distant, report->multiple);
+                           report->distant, report->multiple, report->refined,
+                           report->reused ? L"cache hit" : L"rebuilt");
             else
                 swprintf_s(line, L"%ls", message(value));
             GetDlgItemTextW(hwnd, CONF_STATUS, old, 160);

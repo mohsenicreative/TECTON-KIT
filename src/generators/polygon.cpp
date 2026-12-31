@@ -94,14 +94,17 @@ Bands intersecting(Bands bands, double low, double high) {
     auto end = std::partition_point(start, bands.end(), [high](auto& b) { return b[0] < high; });
     return {start, end};
 }
-bool emit_mesh(Floor& out, Bands bands, const MeshChoice& e, const Ring& panel, Point anchor,
-               double height, const Frame& pose, const Boundary& boundary, bool after,
-               double minimum, std::size_t& work, std::size_t& budget, FloorError& failure) {
+bool emit_mesh(Floor& out, Bands bands, const Boundary& mask, const MeshChoice& e,
+               const Ring& panel, Point anchor, double height, const Frame& pose,
+               const Boundary& boundary, bool after, double minimum, std::size_t& work,
+               std::size_t& budget, FloorError& failure) {
     const auto& mesh = e.mesh;
     const auto cost =
         mesh.vertices.size() * sizeof(Point) + mesh.triangles.size() * (sizeof(Triangle) + 1);
     std::size_t checks = 0;
     for (auto& ring : boundary)
+        checks += ring.size() * 3;
+    for (auto& ring : mask)
         checks += ring.size() * 3;
     if (checks > work)
         return false;
@@ -122,6 +125,8 @@ bool emit_mesh(Floor& out, Bands bands, const MeshChoice& e, const Ring& panel, 
     const double center = map({.5, .5, .5}, frame).x;
     double radius = (std::abs(u.x) + std::abs(v.x) + std::abs(n.x)) * .5;
     if (!intersecting(bands, center - radius, center + radius).empty())
+        return true;
+    if (!mask.empty() && !fits(mask, map({.5, .5, .5}, frame), {u, v, n}))
         return true;
     if (!fits(boundary, map({.5, .5, .5}, frame), {u, v, n}))
         return true;
@@ -503,6 +508,15 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         inspect->reset();
     if (!g.surface.valid() || !g.edges.valid())
         return FloorError::invalid_dimensions;
+    std::size_t maskPoints = 0;
+    for (const auto& ring : g.projection_mask) {
+        if (ring.size() < 3 || ring.size() > 2048 - maskPoints)
+            return FloorError::invalid_target;
+        maskPoints += ring.size();
+        for (auto point : ring)
+            if (!(std::abs(point.x) <= 1e7 && std::abs(point.y) <= 1e7))
+                return FloorError::invalid_target;
+    }
     auto checked = normalize(input);
     if (auto* error = std::get_if<Error>(&checked))
         return *error;
@@ -530,7 +544,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     Bands bands;
     if (g.stack.route)
         bands = g.stack.route->joints;
-    if (!bands.empty() && !g.clip_after)
+    if ((!bands.empty() || !g.projection_mask.empty()) && !g.clip_after)
         return FloorError::invalid_dimensions;
     const auto checks = g.stack.cost();
     if (inspect)
@@ -605,8 +619,9 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         };
         if (element && !element->mesh.vertices.empty()) {
             const auto& shape = element->choose(key, grid.seed);
-            return emit_mesh(out, bands, shape, panel, anchor, height, pose, boundary, g.clip_after,
-                             mm(ticks(g.minimum_cut_mm)), work, budget, failure) &&
+            return emit_mesh(out, bands, g.projection_mask, shape, panel, anchor, height, pose,
+                             boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), work, budget,
+                             failure) &&
                    finish(&shape);
         }
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
@@ -629,12 +644,13 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             if (!excluded.empty() && excluded.front()[0] <= box.low.x &&
                 excluded.front()[1] >= box.high.x)
                 return true;
-            whole =
-                excluded.empty() && relation == Relation::inside && ticks(g.minimum_cut_mm) == 0;
+            whole = excluded.empty() && g.projection_mask.empty() && relation == Relation::inside &&
+                    ticks(g.minimum_cut_mm) == 0;
         }
-        auto cut = whole          ? std::variant<Cap, Error>(fan(panel))
-                   : g.clip_after ? clip_prism(boundary, base, rise, work, excluded)
-                                  : clip_panel(boundary, panel, work);
+        auto cut = whole ? std::variant<Cap, Error>(fan(panel))
+                   : g.clip_after
+                       ? clip_prism(boundary, base, rise, work, excluded, g.projection_mask)
+                       : clip_panel(boundary, panel, work);
         if (auto* error = std::get_if<Error>(&cut)) {
             if (*error != Error::limit)
                 failure =

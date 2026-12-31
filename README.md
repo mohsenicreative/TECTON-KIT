@@ -4,7 +4,7 @@
 
 Created by [Mohammadreza Mohseni](https://github.com/mohsenicreative) · [Apache 2.0](LICENSE) · [Build guide](docs/max2027.md) · [Pattern guide](docs/floor.md)
 
-Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts panels to the outline, leaves openings clear and rebuilds the mesh when you edit the spline. Use the same tools for floors, wall panels and ceilings.
+Draw a closed spline or select a mesh surface, choose a pattern and adjust the joints. TECTON KIT cuts panels to the outline, leaves openings clear and rebuilds the layout when the source changes. Use the same tools for floors, wall panels and ceilings.
 
 ![Twenty teal panel layouts rendered in 3ds Max, from aligned rows and running bonds to basket weave, herringbone, chevron and hexagons](docs/images/patterns.png)
 
@@ -18,6 +18,7 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
 | [Architectural openings](docs/openings.md) | Cut doors, windows and editable profiles in flat panels and curved walls. Set perimeter and reveal clearances. |
+| [Direct mesh layouts](docs/direct.md) | Generate panels from a mesh or selected faces, trim to the perimeter, unfold suitable surfaces for joint spacing and refine panels where the slope changes. |
 | [Mesh conformance](docs/conformance.md) | Project a layout onto a target mesh or selected faces. Keep panels rigid or deform them to follow the surface. Inspect misses and multiple hits. |
 | [Follow spline](docs/paths.md) | Bend panels along a curve or keep them flat with tangent and chord placement. Split at sharp turns, set corner joints and move the seam on a closed loop. |
 | [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and UV channels 1–4. [Try the examples](presets). |

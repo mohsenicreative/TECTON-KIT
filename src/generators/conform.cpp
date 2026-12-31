@@ -42,11 +42,10 @@ struct Hit {
 // Median BVH over projected triangles. Equal distances favor the original face order.
 struct Index {
     const Mesh& mesh;
-    const ConformSettings& settings;
+    ConformSettings settings;
     std::vector<Face> faces;
     std::vector<Point> normals;
     std::vector<Box> boxes;
-    std::size_t work = 32000000;
     Index(const Mesh& m, const ConformSettings& p) : mesh(m), settings(p) {}
     std::size_t build(std::size_t first, std::size_t end) {
         Box b;
@@ -109,7 +108,7 @@ struct Index {
         build(0, faces.size());
         return true;
     }
-    bool query(std::size_t node, Point p, Hit& hit) {
+    bool query(std::size_t node, Point p, Hit& hit, std::size_t& work) const {
         auto& b = boxes[node];
         if (!work)
             return false;
@@ -117,7 +116,7 @@ struct Index {
         if (p.x < b.x - 1e-8 || p.y < b.y - 1e-8 || p.x > b.r + 1e-8 || p.y > b.t + 1e-8)
             return true;
         if (b.right)
-            return query(node + 1, p, hit) && query(b.right, p, hit);
+            return query(node + 1, p, hit, work) && query(b.right, p, hit, work);
         for (auto i = b.first; i < b.end; ++i) {
             if (!work)
                 return false;
@@ -187,20 +186,297 @@ void split_edges(std::vector<std::uint8_t>& bits) {
             bits.push_back(std::uint8_t(v & mask));
     }
 }
+
+// Orient all projected triangles consistently, then cancel shared interior edges.
+// Single-sided boundaries may contain holes or separate selected islands.
+bool perimeter(const Index& index, planar::Boundary& mask) {
+    using Pair = std::pair<unsigned, unsigned>;
+    std::map<Pair, int> edges;
+    auto& m = index.mesh;
+    for (auto& f : index.faces) {
+        auto tri = m.triangles[f.id];
+        if (cross(f.u, f.v).z < 0)
+            std::swap(tri[0], tri[1]);
+        auto a = tri.back();
+        for (auto b : tri) {
+            int direction = a < b ? 1 : -1;
+            auto [it, added] = edges.emplace(std::minmax(a, b), direction);
+            if (!added) {
+                if (it->second != -direction)
+                    return false;
+                it->second = 0;
+            }
+            a = b;
+        }
+    }
+    std::map<unsigned, unsigned> next;
+    for (auto [edge, d] : edges)
+        if (d) {
+            auto [a, b] = edge;
+            if (d < 0)
+                std::swap(a, b);
+            if (!next.emplace(a, b).second)
+                return false;
+        }
+    if (next.empty() || next.size() > 32768)
+        return false;
+    auto turn = [](auto a, auto b, auto c) {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    };
+    auto straight = [&](auto a, auto b, auto c) {
+        return std::abs(turn(a, b, c)) <= 1e-9 * std::hypot(c.x - a.x, c.y - a.y) &&
+               (a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y) < 0;
+    };
+    using P = planar::Point2;
+    std::vector<std::pair<P, P>> segments;
+    while (!next.empty()) {
+        auto first = next.begin()->first, i = first;
+        auto& ring = mask.emplace_back();
+        do {
+            auto it = next.find(i);
+            if (it == next.end())
+                return false;
+            auto v = m.vertices[i];
+            P p{v.x, v.y};
+            if (ring.size() >= 2 && straight(ring[ring.size() - 2], ring.back(), p))
+                ring.pop_back();
+            ring.push_back(p);
+            i = it->second;
+            next.erase(it);
+        } while (i != first);
+        if (ring.size() >= 3 && straight(ring[ring.size() - 2], ring.back(), ring.front()))
+            ring.pop_back();
+        if (ring.size() >= 3 && straight(ring.back(), ring.front(), ring[1]))
+            ring.erase(ring.begin());
+        if (ring.size() < 3 || ring.size() + segments.size() > 2048)
+            return false;
+        P a = ring.back();
+        for (auto b : ring) {
+            if (std::hypot(a.x - b.x, a.y - b.y) < 1e-7)
+                return false;
+            segments.emplace_back(a, b);
+            a = b;
+        }
+    }
+    auto same = [](P a, P b) { return a.x == b.x && a.y == b.y; };
+    for (std::size_t i = 0; i < segments.size(); ++i) {
+        auto [a, b] = segments[i];
+        for (std::size_t j = 0; j < i; ++j) {
+            auto [c, d] = segments[j];
+            if (same(a, d) || same(b, c))
+                continue;
+            if (std::max(a.x, b.x) < std::min(c.x, d.x) ||
+                std::max(c.x, d.x) < std::min(a.x, b.x) ||
+                std::max(a.y, b.y) < std::min(c.y, d.y) || std::max(c.y, d.y) < std::min(a.y, b.y))
+                continue;
+            if (turn(a, b, c) * turn(a, b, d) <= 0 && turn(c, d, a) * turn(c, d, b) <= 0)
+                return false;
+        }
+    }
+    // A nested outer sheet would produce an artificial hole under the parity rule.
+    for (auto& ring : mask) {
+        auto p = ring[0];
+        bool nested = false;
+        for (auto& other : mask)
+            if (&other != &ring) {
+                P a = other.back();
+                for (auto b : other) {
+                    if ((a.y > p.y) != (b.y > p.y) &&
+                        p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y))
+                        nested = !nested;
+                    a = b;
+                }
+            }
+        double area = 0;
+        for (std::size_t j = 2; j < ring.size(); ++j)
+            area += turn(p, ring[j - 1], ring[j]);
+        if (std::abs(area) < 1e-9 || (area < 0) != nested)
+            return false;
+    }
+    return true;
+}
+double dot(Point a, Point b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+struct Frame3 {
+    Point origin{}, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+    Point place(Point p) const {
+        return add(origin, add(add(mul(x, p.x), mul(y, p.y)), mul(z, p.z)));
+    }
+};
+// Unfold a welded sheet across shared edges. A previously placed vertex is a
+// closure constraint, including at the far side of a hole. Never scale to fit.
+struct Basis {
+    std::vector<Frame3> frames;
+    Point place(Point p, std::size_t id) const {
+        return frames.empty() || id == SIZE_MAX ? p : frames[id].place(p);
+    }
+    bool flatten(TargetMesh& t, const Mesh& m, bool selected) {
+        using Edge = std::pair<unsigned, unsigned>;
+        std::map<Edge, std::size_t> owners;
+        const auto count = m.triangles.size();
+        std::vector<std::array<std::size_t, 3>> adjacent(count, {SIZE_MAX, SIZE_MAX, SIZE_MAX});
+        std::vector<std::size_t> queue;
+        std::vector<bool> known(m.vertices.size()), visited(count);
+        auto& uv = t.mesh.vertices;
+        frames.resize(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (selected && !t.selected[i])
+                continue;
+            auto tri = m.triangles[i];
+            if (*std::max_element(tri.begin(), tri.end()) >= uv.size())
+                return false;
+            for (unsigned j = 0; j < 3; ++j) {
+                auto a = tri[j], b = tri[(j + 1) % 3];
+                if (a == b)
+                    return false;
+                auto [it, ok] = owners.emplace(std::minmax(a, b), i * 3 + j);
+                if (!ok) {
+                    auto other = it->second;
+                    if (other == SIZE_MAX)
+                        return false;
+                    adjacent[i][j] = other;
+                    adjacent[other / 3][other % 3] = i * 3 + j;
+                    it->second = SIZE_MAX;
+                }
+            }
+        }
+        for (std::size_t root = 0; root < count; ++root) {
+            if (visited[root] || (selected && !t.selected[root]))
+                continue;
+            auto tri = m.triangles[root];
+            auto a = m.vertices[tri[0]];
+            auto normal = cross(sub(m.vertices[tri[1]], a), sub(m.vertices[tri[2]], a));
+            if (!(len(normal) > 1e-10))
+                return false;
+            auto n = unit(normal.z < 0 ? mul(normal, -1) : normal);
+            if (n.z < 1e-6)
+                return false;
+            auto x = unit({n.z, 0, -n.x}), y = cross(n, x);
+            for (auto k : tri) {
+                if (known[k])
+                    return false;
+                auto v = m.vertices[k];
+                uv[k] = {dot(v, x), dot(v, y), 0};
+                known[k] = true;
+            }
+            queue.clear();
+            queue.push_back(root);
+            visited[root] = true;
+            for (std::size_t head = 0; head < queue.size(); ++head) {
+                auto face = queue[head];
+                auto ids = m.triangles[face];
+                auto i = ids[0], j = ids[1], k = ids[2];
+                auto u = sub(uv[j], uv[i]), v = sub(uv[k], uv[i]);
+                auto det = cross(u, v).z;
+                if (std::abs(det) < 1e-9)
+                    return false;
+                auto du = sub(m.vertices[j], m.vertices[i]), dv = sub(m.vertices[k], m.vertices[i]);
+                auto& frame = frames[face];
+                frame.x = mul(sub(mul(du, v.y), mul(dv, u.y)), 1 / det);
+                frame.y = mul(sub(mul(dv, u.x), mul(du, v.x)), 1 / det);
+                if (std::abs(len(frame.x) - 1) > 1e-6 || std::abs(len(frame.y) - 1) > 1e-6 ||
+                    std::abs(dot(frame.x, frame.y)) > 1e-6)
+                    return false;
+                frame.z = unit(cross(frame.x, frame.y));
+                frame.origin = sub(m.vertices[i], frame.place(uv[i]));
+                for (unsigned side = 0; side < 3; ++side) {
+                    auto other = adjacent[face][side];
+                    if (other == SIZE_MAX || visited[other / 3])
+                        continue;
+                    auto s = ids[side], e = ids[(side + 1) % 3];
+                    auto tip = m.triangles[other / 3][(other % 3 + 2) % 3];
+                    auto tangent = unit(sub(uv[e], uv[s]));
+                    auto world = unit(sub(m.vertices[e], m.vertices[s]));
+                    auto d = sub(m.vertices[tip], m.vertices[s]);
+                    auto h = len(cross(world, d));
+                    if (!(h > 1e-8))
+                        return false;
+                    auto across = Point{-tangent.y, tangent.x, 0};
+                    auto pt =
+                        add(uv[s], add(mul(tangent, dot(world, d)), mul(across, det > 0 ? -h : h)));
+                    if (known[tip] && len(sub(uv[tip], pt)) > 1e-5)
+                        return false;
+                    uv[tip] = pt;
+                    known[tip] = true;
+                    visited[other / 3] = true;
+                    queue.push_back(other / 3);
+                }
+            }
+        }
+        return !queue.empty();
+    }
+};
 } // namespace
 
+class ProjectionCache {
+  public:
+    TargetMesh source, flat;
+    Basis basis;
+    Index index;
+    planar::Boundary mask;
+    std::size_t ignored = 0;
+    ProjectionCache(const TargetMesh& t, const ConformSettings& p)
+        : source(t), index(p.preserve ? flat.mesh : source.mesh, p) {}
+    bool matches(const TargetMesh& t, const ConformSettings& p) const {
+        auto& s = index.settings;
+        return s.selected == p.selected && s.align == p.align && s.smooth == p.smooth &&
+               s.preserve == p.preserve && s.exact == p.exact && source.mesh == t.mesh &&
+               (!p.selected || source.selected == t.selected);
+    }
+};
 FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                     const TargetMesh& target, const ConformSettings& p, ProjectionReport& report,
-                    std::size_t budget, Inspection* inspect) try {
+                    std::size_t budget, Inspection* inspect,
+                    std::shared_ptr<ProjectionCache>* cache) try {
     report = {};
     if (inspect)
         inspect->reset();
     if (options.path.enabled || p.subdivisions < 0 || p.subdivisions > 3 ||
         !(p.distance >= .1 && p.distance <= 100000 && std::abs(p.offset) <= 100000))
         return FloorError::invalid_target;
-    Index index(target.mesh, p);
-    if (!index.init(target, report))
+    if (!(p.tolerance >= .001 && p.tolerance <= 10000) || target.mesh.vertices.size() > 500000 ||
+        target.mesh.triangles.size() > 250000 || target.selected.size() > 250000 ||
+        (p.selected && target.selected.size() != target.mesh.triangles.size()) ||
+        (p.preserve && !input.empty()))
         return FloorError::invalid_target;
+    bool direct = input.empty();
+    auto cfg = p;
+    cfg.exact |= direct;
+    auto prepared = cache ? *cache : nullptr;
+    if (prepared && prepared->matches(target, cfg)) {
+        report.reused = true;
+        report.ignored = prepared->ignored;
+        report.faces = prepared->index.faces.size();
+    } else {
+        prepared = std::make_shared<ProjectionCache>(target, cfg);
+        if (p.preserve) {
+            for (auto v : target.mesh.vertices)
+                if (!(std::abs(v.x) <= 1e7 && std::abs(v.y) <= 1e7 && std::abs(v.z) <= 1e7))
+                    return FloorError::invalid_target;
+            prepared->flat = target;
+            if (!prepared->basis.flatten(prepared->flat, target.mesh, p.selected))
+                return FloorError::invalid_target;
+        }
+        if (!prepared->index.init(p.preserve ? prepared->flat : prepared->source, report))
+            return FloorError::invalid_target;
+        prepared->ignored = report.ignored;
+        if (cfg.exact && !perimeter(prepared->index, prepared->mask))
+            return FloorError::invalid_target;
+        if (cache)
+            *cache = prepared;
+    }
+    const auto& index = prepared->index;
+    const auto& basis = prepared->basis;
+    std::size_t queries = 32000000;
+    planar::Boundary bounds;
+    if (direct) {
+        Box box;
+        for (auto& ring : prepared->mask)
+            for (auto a : ring)
+                box.include({a.x, a.y, 0});
+        double l = std::floor(box.x * 10) / 10, r = std::ceil(box.r * 10) / 10,
+               b = std::floor(box.y * 10) / 10, t = std::ceil(box.t * 10) / 10;
+        bounds = {{{l, b}, {r, b}, {r, t}, {l, t}}};
+    }
     Inspection trace;
     if (inspect) {
         trace.layer = inspect->layer;
@@ -208,7 +484,11 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
     }
     auto g = options;
     g.edges.smooth = g.edges.explicit_normals = false;
-    auto generated = generate_floor(input, g, budget, &trace);
+    if (cfg.exact) {
+        g.clip_after = true;
+        g.projection_mask = prepared->mask;
+    }
+    auto generated = generate_floor(direct ? bounds : input, g, budget, &trace);
     if (inspect)
         inspect->cache = std::move(trace.cache);
     auto* flat = std::get_if<Floor>(&generated);
@@ -218,8 +498,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
     out.discarded_pieces = flat->discarded_pieces;
     out.reduced_edges = flat->reduced_edges;
     out.hard_edges = flat->hard_edges;
-    auto levels = p.deform ? p.subdivisions : 0;
-    auto factor = std::size_t(1) << (levels * 2);
+
     std::size_t surface = 0, work = 16000000;
     for (auto& probe : trace.probes) {
         auto first = probe.first, end = probe.end;
@@ -229,10 +508,6 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         const SurfaceRange* src = nullptr;
         if (surface < flat->surfaces.size() && flat->surfaces[surface].first_face == first)
             src = &flat->surfaces[surface++];
-        auto count = (end - first) * factor;
-        if (count > work)
-            return FloorError::work_limit;
-        work -= count;
         // Bound both refinement scratch and final payload before creating child triangles.
         auto bytes = sizeof(Triangle) + 3 * sizeof(Point) + sizeof(std::uint8_t);
         if (src) {
@@ -242,7 +517,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                 if (!src->map(i).triangles.empty())
                     bytes += sizeof(Triangle) + 3 * sizeof(Point);
         }
-        if (count > budget / bytes)
+        if (end - first > budget / bytes)
             return FloorError::budget;
         auto part = extract(flat->mesh, first, end);
         Point lo = part.vertices.front(), hi = lo;
@@ -254,20 +529,71 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         Point center{(lo.x + hi.x) * .5, (lo.y + hi.y) * .5, 0};
         Hit anchor;
-        if (!index.query(0, center, anchor))
+        if (!index.query(0, center, anchor, queries))
             return FloorError::work_limit;
+        if (cfg.exact && anchor.id == SIZE_MAX) {
+            center = part.vertices.front();
+            center.z = 0;
+            if (!index.query(0, center, anchor, queries))
+                return FloorError::work_limit;
+        }
         bool multiple = anchor.multiple;
         bool missing = anchor.id == SIZE_MAX, distant = !missing && std::abs(anchor.z) > p.distance;
+        int levels = 0;
         if (!missing && !distant) {
-            for (int i = 0; i < levels; ++i)
+            while (p.deform && levels < p.subdivisions) {
+                if (part.triangles.size() > work)
+                    return FloorError::work_limit;
+                work -= part.triangles.size();
+                if (p.adaptive) {
+                    bool split = false;
+                    for (auto tri : part.triangles) {
+                        auto a = part.vertices[tri.back()];
+                        for (auto k : tri) {
+                            auto b = part.vertices[k];
+                            Hit u, v, mid;
+                            if (!index.query(0, a, u, queries) || !index.query(0, b, v, queries) ||
+                                !index.query(0, mul(add(a, b), .5), mid, queries))
+                                return FloorError::work_limit;
+                            multiple |= u.multiple || v.multiple || mid.multiple;
+                            if (u.id == SIZE_MAX || v.id == SIZE_MAX || mid.id == SIZE_MAX) {
+                                missing = true;
+                                break;
+                            }
+                            if (std::max({std::abs(u.z), std::abs(v.z), std::abs(mid.z)}) >
+                                p.distance) {
+                                distant = true;
+                                break;
+                            }
+                            auto sample = [&](Hit h, Point pt) {
+                                return basis.place(
+                                    add({pt.x, pt.y, h.z}, mul(h.normal, pt.z + p.offset)), h.id);
+                            };
+                            if (len(sub(sample(mid, mul(add(a, b), .5)),
+                                        mul(add(sample(u, a), sample(v, b)), .5))) > p.tolerance) {
+                                split = true;
+                                break;
+                            }
+                            a = b;
+                        }
+                        if (split || missing || distant)
+                            break;
+                    }
+                    if (!split)
+                        break;
+                }
+                if (part.triangles.size() > budget / bytes / 4)
+                    return FloorError::budget;
                 refine(part);
+                ++levels;
+            }
             auto n = anchor.normal;
             auto x = unit(Point{n.z, 0, -n.x}), y = cross(n, x);
             center.z = anchor.z;
             for (auto& v : part.vertices) {
                 if (p.deform) {
                     Hit hit;
-                    if (!index.query(0, v, hit))
+                    if (!index.query(0, v, hit, queries))
                         return FloorError::work_limit;
                     multiple |= hit.multiple;
                     if (hit.id == SIZE_MAX) {
@@ -278,7 +604,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                         distant = true;
                         break;
                     }
-                    v = add({v.x, v.y, hit.z}, mul(hit.normal, p.offset + v.z));
+                    v = basis.place(add({v.x, v.y, hit.z}, mul(hit.normal, p.offset + v.z)),
+                                    hit.id);
                 } else {
                     v = add(add(center, mul(n, p.offset + v.z)),
                             add(mul(x, v.x - center.x), mul(y, v.y - center.y)));
@@ -287,12 +614,31 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                     return FloorError::invalid_target;
             }
         }
+        if (p.diagnostics && report.marks.size() < 2048) {
+            Point base{center.x, center.y, 0};
+            auto at = anchor.id == SIZE_MAX ? base : Point{center.x, center.y, anchor.z};
+            report.marks.push_back({basis.place(base, anchor.id), basis.place(at, anchor.id),
+                                    missing    ? Coverage::missed
+                                    : distant  ? Coverage::distant
+                                    : multiple ? Coverage::multiple
+                                               : Coverage::placed});
+        }
         report.multiple += multiple;
         if (missing || distant) {
             report.missed += missing;
             report.distant += distant;
             continue;
         }
+        auto count = part.triangles.size();
+        if (count > work)
+            return FloorError::work_limit;
+        work -= count;
+        if (levels)
+            ++report.refined;
+        auto factor = std::size_t(1) << (levels * 2);
+        if (p.preserve && !p.deform)
+            for (auto& v : part.vertices)
+                v = basis.place(v, anchor.id);
         if (!valid_triangles(part))
             return FloorError::invalid_mesh;
         budget -= count * bytes;
@@ -328,7 +674,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         if (!detail::shade(out, probe.first, start, options.edges, budget, work, failure))
             return failure;
         probe.end = out.mesh.triangles.size();
-        probe.center = add(center, mul(anchor.normal, p.offset));
+        probe.center = basis.place(add(center, mul(anchor.normal, p.offset)), anchor.id);
         ++report.placed;
     }
     out.occupied_tiles = report.placed;

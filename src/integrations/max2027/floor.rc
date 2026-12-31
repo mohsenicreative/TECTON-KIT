@@ -123,7 +123,7 @@ BEGIN
     PUSHBUTTON "Edit edges and normals...", EDIT_EDGES, 3, 3, 110, 15
 END
 
-ID_CONFORM DIALOGEX 0, 0, 116, 196
+ID_CONFORM DIALOGEX 0, 0, 116, 276
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -144,5 +144,12 @@ BEGIN
     RTEXT "Subdivisions", -1, 1, 126, 58, 9
     CONTROL "", CONF_STEPS, "CustEdit", WS_TABSTOP, 62, 124, 42, 11
     CONTROL "", CONF_SSPIN, "SpinnerControl", 0, 105, 124, 8, 11
-    LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 141, 108, 52
+    CONTROL "Adaptive subdivision", CONF_ADAPT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 139, 108, 11
+    RTEXT "Error (mm)", -1, 1, 155, 58, 9
+    CONTROL "", CONF_TOL, "CustEdit", WS_TABSTOP, 62, 153, 42, 11
+    CONTROL "", CONF_TSPIN, "SpinnerControl", 0, 105, 153, 8, 11
+    CONTROL "Clip to target edges", CONF_EXACT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 168, 108, 11
+    CONTROL "Preserve surface joints", CONF_JOINT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 181, 108, 11
+    CONTROL "Show projection guides", CONF_GUIDES, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 194, 108, 11
+    LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
 END
