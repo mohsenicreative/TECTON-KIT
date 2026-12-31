@@ -28,6 +28,7 @@ add_library(tecton_generators STATIC
     src/generators/distribution.cpp
     src/generators/openings.cpp
     src/generators/path.cpp
+    src/generators/conform.cpp
     src/generators/inspection.cpp
     src/generators/edges.cpp
     src/generators/layers.cpp
@@ -48,7 +49,7 @@ if(BUILD_TESTING)
     add_executable(floor_tests tests/floor.cpp)
     target_link_libraries(floor_tests PRIVATE tecton_generators)
     tecton_defaults(floor_tests)
-    foreach(suite IN ITEMS clipping invalid pattern distribution openings path bending inspection edges expanded polygon layers procedural motifs variants surfaces limits)
+    foreach(suite IN ITEMS clipping invalid pattern distribution openings path bending conform inspection edges expanded polygon layers procedural motifs variants surfaces limits)
         add_test(NAME floor.${suite} COMMAND floor_tests ${suite})
     endforeach()
     add_executable(grid_tests tests/grid.cpp)

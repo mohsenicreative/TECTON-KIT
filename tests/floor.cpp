@@ -10,6 +10,7 @@
 #include <iostream>
 #include <map>
 #include <string_view>
+#include <tectonkit/generators/conform.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
 
@@ -407,6 +408,110 @@ void openings() {
     CHECK(std::abs(solid(bent) - 7100 * 5) < 1e-4);
     CHECK(bent.mesh.vertices ==
           std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
+}
+void projection_tests() {
+    TargetMesh t{{{{0, 0, 10}, {100, 0, 60}, {100, 80, 60}, {0, 80, 10}}, {{0, 1, 2}, {0, 3, 2}}},
+                 {1, 0}};
+    ConformSettings p;
+    ProjectionReport r;
+    auto g = single;
+    auto run = [&]() {
+        auto result = conform(room, g, t, p, r);
+        CHECK(std::holds_alternative<Floor>(result));
+        return std::get<Floor>(std::move(result));
+    };
+    auto rigid = run();
+    CHECK(r.placed == 1 && r.faces == 2 && r.multiple == 0);
+    CHECK(std::abs(solid(rigid) - 40000) < 1e-5);
+    for (auto v : rigid.mesh.vertices) {
+        auto depth = (v.z - 10 - .5 * v.x) / std::sqrt(1.25);
+        CHECK(std::abs(depth) < 1e-6 || std::abs(depth - 5) < 1e-6);
+    }
+    p.deform = true;
+    p.offset = 2;
+    g.surface.maps[3].mode = Mapping::continuous;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {8, 1};
+    g.edges.smooth = g.edges.explicit_normals = true;
+    auto bent = run();
+    CHECK(bent.mesh.triangles.size() == 48 && bent.normals.size() == 48 &&
+          bent.visible.size() == 48);
+    CHECK(bent.surfaces.size() == 1 && bent.surfaces[0].map(3).triangles.size() == 48);
+    CHECK(bent.surfaces[0].materials == std::vector<std::uint16_t>(48, 7));
+    CHECK(std::abs(solid(bent) - 40000 * std::sqrt(1.25)) < 1e-4);
+    CHECK(bent.mesh == run().mesh);
+    p.align = false;
+    CHECK(std::abs(solid(run()) - 40000) < 1e-5);
+    p.selected = true;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection &&
+          r.missed == 1);
+    g.width_mm = 49;
+    g.depth_mm = 39;
+    p.deform = false;
+    auto subset = run();
+    CHECK(r.placed > 0 && r.missed > 0 && r.placed + r.missed == 4);
+    CHECK(subset.surfaces.size() == r.placed);
+    p.distance = 1;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection &&
+          r.distant > 0);
+    p = {};
+    t.mesh.vertices.insert(t.mesh.vertices.end(),
+                           {{0, 0, -5}, {100, 0, -5}, {100, 80, -5}, {0, 80, -5}});
+    t.mesh.triangles.insert(t.mesh.triangles.end(), {{4, 5, 6}, {4, 6, 7}, {0, 4, 5}});
+    auto near = run();
+    CHECK(r.ignored == 1 && r.multiple == 4);
+    for (auto v : near.mesh.vertices)
+        CHECK(v.z <= 1e-6 && v.z >= -5.00001);
+    p.subdivisions = 4;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
+    p = {};
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r, 1)) == FloorError::budget);
+    t.mesh.triangles.front()[0] = 99;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
+
+    // Curved strip with more than one BVH level, a crest inside a single panel,
+    // a UV seam and multiple refinement levels.
+    t = {};
+    for (unsigned i = 0; i <= 16; ++i) {
+        double x = i * 6.25, z = 10 - .004 * (x - 50) * (x - 50);
+        t.mesh.vertices.push_back({x, 0, z});
+        t.mesh.vertices.push_back({x, 80, z});
+        if (i) {
+            auto a = 2 * i - 2;
+            t.mesh.triangles.push_back({a, a + 2, a + 3});
+            t.mesh.triangles.push_back({a, a + 3, a + 1});
+        }
+    }
+    g = single;
+    g.surface.maps[0].mode = Mapping::panel;
+    p.deform = true;
+    p.subdivisions = 3;
+    p.align = false;
+    Inspection trace;
+    auto projected = conform(room, g, t, p, r, 64 * 1024 * 1024, &trace);
+    CHECK(std::holds_alternative<Floor>(projected));
+    auto& arch = std::get<Floor>(projected);
+    CHECK(r.faces == 32 && r.placed == 1 && r.multiple == 0);
+    CHECK(trace.probes.size() == 1 && trace.probes[0].end == 768);
+    CHECK(arch.surfaces.front().uv.triangles.size() == 768);
+    CHECK(arch.mesh == run().mesh);
+    CHECK(std::abs(solid(arch) - 40000) < 1e-4);
+    double top = 0;
+    for (auto v : arch.mesh.vertices)
+        top = std::max(top, v.z);
+    CHECK(std::abs(top - 15) < 1e-6);
+    p.align = true;
+    auto aligned = run();
+    CHECK(aligned.mesh != arch.mesh && solid(aligned) > 0);
+    p.smooth = false;
+    CHECK(run().mesh != aligned.mesh);
+    p.selected = true;
+    t.selected.resize(32);
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target &&
+          r.faces == 0);
+    g.path.enabled = true;
+    p.selected = false;
+    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
 }
 void bending() {
     Boundary elbow{{{0, 0}, {50, 0}, {50, 50}}};
@@ -1450,6 +1555,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "openings")
         openings();
+    else if (suite == "conform")
+        projection_tests();
     else if (suite == "bending")
         bending();
     else if (suite == "path")

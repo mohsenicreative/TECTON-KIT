@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v15
+# Panel patterns in Tecton Floor v16
 
 ## Use it in 3ds Max 2027
 
@@ -62,6 +62,16 @@ Angle rotates the lattice counterclockwise in the selected plane about the lower
 
 Lengths are local physical millimetres. Positive gaps separate tiles. Zero minimum keeps all pieces. A positive minimum removes each connected piece whose span along the first panel edge or its perpendicular is smaller than the threshold. Equality survives. A narrow arm attached to a larger piece may remain. Removed cuts leave open space. Adjust the origin to balance border cuts without removing them. Half bond repeats every two row pitches along V before distribution. Rotate the node to orient a local plane freely in world space. Curved targets and direct fitting to arbitrary mesh faces are outside this version. Faces use hard shading. Generated panels default to MAXScript material ID 1 and no mapping. Open [UV and materials](surfaces.md) for physical repeats, transform variation and weighted material IDs. [Captured mesh variants](motifs.md#mesh-variants-and-materials) keep their face IDs and UVW channels 1–4 unless explicitly replaced. Assign a matching material to the target node.
 
+## Project onto a mesh
+
+Use the [Mesh conformance rollout](conformance.md) with a flat closed outline. Pick a separate target and choose Rigid or Deform. Disable Follow spline first. Layout editors work in the source plane. Inspect the projected result in the Max viewport.
+
+## Editing and viewport detail
+
+Leave an editor open to orbit, zoom or pick a source. The draft belongs to the original modifier even if selection changes. Opening another editor brings the existing one forward. Finish or cancel that draft first. Preview geometry uses the last evaluated input at editor launch. Reopen after changing the underlying shape. Standard file dialogs and confirmations can still block interaction.
+
+Use **Panel Pattern → Draft viewport** for a lighter mesh. It omits edge profiles, generated shading and procedural map and material passes. It uses a minimum path sampling tolerance of 2 mm. Scanline rendering requests full detail. Turn draft off before exporting, taking snapshots, collapsing the stack or editing by face index. These operations can use viewport geometry. Plain flat panels already using sharp edges may show little change. Set Guide slot to 0 to hide inspection strokes.
+
 ## Repeat and clipping
 
 See [spacing and diagnostics](inspection.md) for per-row offsets, independent V joints and whole-grid fitting. These spacing settings also work with the repeat cycle switched off.
@@ -108,6 +118,7 @@ Open **Edge finishing → Edit edges and normals** for the [profile and shading 
 
 ## If the shape passes through unchanged
 
+- For mesh projection, check the target and eligible faces (−21), then the reach and coverage (−22). Disable projection to see the source layout.
 - For path mode, use a single planar spline and check its [turns and thickness](paths.md). In outline mode check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - In outline mode use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
 - Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.

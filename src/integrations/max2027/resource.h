@@ -85,3 +85,21 @@
 #define IDS_OPENINGS 340
 #define EDIT_OPENINGS 341
 #define DRAFT_ON 342
+
+#define ID_CONFORM 350
+#define IDS_CONFORM 351
+#define CONF_ON 352
+#define CONF_TARGET 353
+#define CONF_CLEAR 354
+#define CONF_SELECT 355
+#define CONF_RIGID 356
+#define CONF_DEFORM 357
+#define CONF_ALIGN 358
+#define CONF_SMOOTH 359
+#define CONF_DIST 360
+#define CONF_DSPIN 361
+#define CONF_OFFSET 362
+#define CONF_OSPIN 363
+#define CONF_STEPS 364
+#define CONF_SSPIN 365
+#define CONF_STATUS 366

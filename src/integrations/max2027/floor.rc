@@ -10,6 +10,7 @@
 STRINGTABLE
 BEGIN
     IDS_TITLE "Panel Pattern"
+    IDS_CONFORM "Mesh conformance"
     IDS_OPENINGS "Architectural openings"
     IDS_PATH "Spline path"
     IDS_WIDTH "Width (mm)"
@@ -120,4 +121,28 @@ STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
     PUSHBUTTON "Edit edges and normals...", EDIT_EDGES, 3, 3, 110, 15
+END
+
+ID_CONFORM DIALOGEX 0, 0, 116, 196
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    CONTROL "Project onto mesh", CONF_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 3, 108, 12
+    CONTROL "Pick target", CONF_TARGET, "CustButton", WS_TABSTOP, 3, 18, 79, 15
+    PUSHBUTTON "Clear", CONF_CLEAR, 84, 18, 29, 15
+    CONTROL "Selected faces only", CONF_SELECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 36, 108, 12
+    CONTROL "Rigid", CONF_RIGID, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 4, 51, 45, 11
+    CONTROL "Deform", CONF_DEFORM, "Button", BS_AUTORADIOBUTTON, 54, 51, 59, 11
+    CONTROL "Align to normals", CONF_ALIGN, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 4, 66, 108, 11
+    CONTROL "Smooth normals", CONF_SMOOTH, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 79, 108, 11
+    RTEXT "Reach (mm)", -1, 1, 96, 58, 9
+    CONTROL "", CONF_DIST, "CustEdit", WS_TABSTOP, 62, 94, 42, 11
+    CONTROL "", CONF_DSPIN, "SpinnerControl", 0, 105, 94, 8, 11
+    RTEXT "Offset (mm)", -1, 1, 111, 58, 9
+    CONTROL "", CONF_OFFSET, "CustEdit", WS_TABSTOP, 62, 109, 42, 11
+    CONTROL "", CONF_OSPIN, "SpinnerControl", 0, 105, 109, 8, 11
+    RTEXT "Subdivisions", -1, 1, 126, 58, 9
+    CONTROL "", CONF_STEPS, "CustEdit", WS_TABSTOP, 62, 124, 42, 11
+    CONTROL "", CONF_SSPIN, "SpinnerControl", 0, 105, 124, 8, 11
+    LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 141, 108, 52
 END
