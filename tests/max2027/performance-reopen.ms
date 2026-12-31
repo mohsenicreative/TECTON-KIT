@@ -13,6 +13,7 @@
     if not (loadMaxFile (folder+"\\performance.max") quiet:true) do throw "Load"
     local board=getNodeByName "TK_Work"
     local pat=board.modifiers[1]
+    if pat.maximumPerformance do throw "Maximum must be opt-in after load"
     local boxes=snapshotAsMesh board
     if pat.viewportQuality!=2 or boxes.numfaces>240 or pat.workerCount!=4 or pat.proxyLimit!=20 do throw "Settings"
     local pieces=for n in objects where matchPattern n.name pattern:"Tecton Panel*" collect n

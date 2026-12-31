@@ -52,20 +52,77 @@
     local a=render camera:cam outputSize:[480,360] vfb:false quiet:true
     pat.viewportQuality=0
     local b=render camera:cam outputSize:[480,360] vfb:false quiet:true
+    pat.viewportQuality=3
+    local partialMesh=snapshotAsMesh board
+    if partialMesh.numfaces>=serial.numfaces do throw "Progressive before render"
+    local progressiveRender=render camera:cam outputSize:[480,360] vfb:false quiet:true
+    pat.viewportQuality=0
     local diff=0
     local lit=0
     for y=0 to 359 do (
         local line1=getPixels a [0,y] 480
         local line2=getPixels b [0,y] 480
+        local line3=getPixels progressiveRender [0,y] 480
         for x=1 to 480 do (
+            if line3[x].r!=line2[x].r or line3[x].g!=line2[x].g or line3[x].b!=line2[x].b do throw "Sample leaked into render"
             if line1[x].value>5 do lit+=1
             if line1[x].r!=line2[x].r or line1[x].g!=line2[x].g or line1[x].b!=line2[x].b do diff+=1
         )
     )
     close a
     close b
+    close progressiveRender
     format "Render lit % change %\n" lit diff
     if lit<100 or diff!=0 do throw "Proxy leaked into render"
+    local cpuCount=(dotNetClass "System.Environment").ProcessorCount
+    local expected=amax 1 (cpuCount-1)
+    local wide=rectangle width:(3200*mm) length:(3000*mm)
+    local fast=makePattern widthMM:95 depthMM:95 gapMM:5 edgeProfile:1 panelCacheMB:0
+    addModifier wide fast
+    local autoMesh=snapshotAsMesh wide
+    local autoCount=fast.lastWorkerCount
+    format "Logical % auto % faces %\n" cpuCount autoCount autoMesh.numfaces
+    if fast.maximumPerformance or fast.workerCount!=0 or autoCount!=(amin 60 expected) do throw "Auto CPU budget"
+    fast.workerCount=4096
+    local capped=snapshotAsMesh wide
+    if fast.lastWorkerCount!=autoCount do throw "Custom exceeded reserve"
+    fast.maximumPerformance=true
+    local high=snapshotAsMesh wide
+    format "Maximum %\n" fast.lastWorkerCount
+    if fast.lastWorkerCount!=(amin 60 cpuCount) or high.numfaces!=autoMesh.numfaces do throw "Maximum"
+    for i=1 to high.numverts do if (getVert high i)!=(getVert autoMesh i) do throw "Maximum parity"
+    fast.maximumPerformance=false
+    fast.workerCount=0
+    fast.panelCacheMB=16
+    fast.proxyLimit=2000
+    fast.viewportQuality=3
+    local withinBudget=snapshotAsMesh wide
+    if fast.lastPreviewDetail!=0 or withinBudget.numfaces!=autoMesh.numfaces do throw "Unnecessary refinement"
+    if not (tools.clearCaches fast) do throw "Clear before sample"
+    fast.proxyLimit=96
+    local sampled=snapshotAsMesh wide
+    format "Sample % mode % built %\n" sampled.numfaces fast.lastPreviewDetail fast.panelsBuilt
+    if fast.lastPreviewDetail!=3 or sampled.numfaces<12 or sampled.numfaces>=high.numfaces or fast.panelsBuilt>96 do throw "Progressive sample"
+    if not (tools.refinePreview fast) do throw "Request refinement"
+    local fine=snapshotAsMesh wide
+    format "Refined % reused %\n" fine.numfaces fast.panelsReused
+    if fast.lastPreviewDetail!=0 or fine.numfaces!=high.numfaces or fast.panelsReused<1 do throw "Progressive refinement"
+    for i=1 to high.numverts do if (getVert high i)!=(getVert fine i) do throw "Progressive parity"
+    fast.thicknessMM=30
+    local newSample=snapshotAsMesh wide
+    if fast.lastPreviewDetail!=3 or newSample.numfaces!=sampled.numfaces do throw "Edit restart"
+    fast.thicknessMM=40
+    local latest=snapshotAsMesh wide
+    sleep 0.5
+    windows.processPostedMessages()
+    local settled=snapshotAsMesh wide
+    format "Settled % mode %\n" settled.numfaces fast.lastPreviewDetail
+    if fast.lastPreviewDetail!=0 or settled.numfaces!=high.numfaces or abs(wide.max.z/mm-40)>0.02 do throw "Automatic refinement"
+    fast.thicknessMM=45
+    local pending=snapshotAsMesh wide
+    delete wide
+    sleep 0.5
+    windows.processPostedMessages()
     local small=rectangle name:"TK_Bake" width:(300*mm) length:(200*mm) pos:([350,500,110]*mm)
     local other=makePattern widthMM:95 depthMM:95 gapMM:5 thicknessMM:10 viewportQuality:2 proxyLimit:1
     addModifier small other
@@ -82,6 +139,7 @@
     )
     if distance pieces[1].pos pieces[2].pos<90*mm do throw "Coincident"
     pat.viewportQuality=2
+    pat.maximumPerformance=true
     if not (saveMaxFile (folder+"\\performance.max") quiet:true) do throw "Save"
     local source=box width:10 length:15 height:4 mapCoords:true
     convertToMesh source
