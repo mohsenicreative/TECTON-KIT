@@ -4,7 +4,7 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers','repeat','motif','variants','surface')][string]$Test = 'grid',
+    [ValidateSet('sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
@@ -14,7 +14,6 @@ param(
     [string]$PreviousMotif,
     [string]$PreviousRepeat,
     [string]$PreviousLayers,
-    [string]$PreviousFields,
     [string]$PreviousGallery
 )
 $ErrorActionPreference = 'Stop'
@@ -24,9 +23,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v10"
+    $PluginDir = "$root\out\max2027\plugins\v11"
     $file = 'TectonKit.dlo'
-    if ($Test -in @('floor','influence','gallery','polygon','layers','repeat','motif','variants','surface')) { $file = 'TectonFloor.dlm' }
+    if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges')) { $file = 'TectonFloor.dlm' }
 }
 $plugin = Get-Item -LiteralPath "$PluginDir\$file"
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -38,7 +37,7 @@ try {
     $env:TK_PLUGIN_DIR = $plugin.DirectoryName
     $env:TK_TEST_DIR = $run
     $stages = @($Test)
-    if ($Test -in @('influence','layers')) {
+    if ($Test -in @('layers')) {
         # Write exact endpoints independently of Max's output color transform.
         Add-Type -AssemblyName System.Drawing
         $mask = [System.Drawing.Bitmap]::new(6,2)
@@ -52,8 +51,8 @@ try {
             $mask.Save("$run\gradient.png",[System.Drawing.Imaging.ImageFormat]::Png)
         } finally { $mask.Dispose() }
         $stages += "$Test-reopen"
-        if ($Test -eq 'layers' -and $PreviousFields) { Copy-Item -LiteralPath $PreviousFields -Destination "$run\v5.max" }
     }
+    if ($Test -eq 'edges') { $stages += 'edges-reopen' }
     if ($Test -eq 'surface') {
         $stages += 'surface-reopen'
         if ($PreviousVariants) { Copy-Item -LiteralPath $PreviousVariants -Destination "$run\v9.max" }

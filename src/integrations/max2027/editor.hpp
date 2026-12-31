@@ -4,7 +4,9 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
+#include <functional>
 #include <string>
+#include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/layers.hpp>
 #include <tectonkit/generators/surface.hpp>
 namespace tectonkit::editor {
@@ -19,5 +21,12 @@ struct Node {
     unsigned handle;
     std::wstring name;
 };
-bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy);
+struct Scene {
+    planar::Boundary rings;
+    PanelPattern options;
+    std::function<bool(const std::vector<Row>&, LayerStack&)> resolve;
+    bool available = true;
+};
+bool edit_edges(EdgeSettings&, const Scene& scene = {});
+bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& scene = {});
 } // namespace tectonkit::editor

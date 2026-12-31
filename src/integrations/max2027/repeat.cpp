@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "gallery.hpp"
+#include "preview.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -37,50 +38,9 @@ struct Controls {
     }
     Point read() const { return {fields[0]->value(), fields[1]->value(), fields[2]->value()}; }
 };
-bool preview(QLabel& label, const Lattice& lattice, double angle, const Repeat& r,
-             const Motif* motif) {
-    QPixmap image(680, 440);
-    image.fill(QColor("#1c252d"));
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const double extent =
-        motif ? std::max(motif->width, motif->depth) * 5
-              : std::max(double(lattice.width + lattice.gap), double(lattice.depth + lattice.gap)) *
-                    6 / planar::ticks_per_mm;
-    const double factor = image.width() / extent;
-    painter.setPen(QPen(QColor("#182329"), 1));
-    int count = 0;
-    auto panel = [&](const planar::Ring& ring, double z) {
-        if (++count > 3000)
-            return false;
-        QPolygonF poly;
-        for (auto p : ring)
-            poly << QPointF(p.x * factor, image.height() - p.y * factor);
-        painter.setBrush(QColor("#66beb5").lighter(int(100 + 45 * std::tanh(z / 20))));
-        painter.drawPolygon(poly);
-        return true;
-    };
-    const Bounds bounds{{0, 0}, {extent, image.height() / factor}};
-    bool ok = motif ? motif_layout(*motif, lattice, bounds, angle, r, 0,
-                                   [&](auto& ring, PanelKey, const Element&, Point, double z) {
-                                       return panel(ring, z);
-                                   })
-                    : polygon_layout(
-                          lattice, bounds, angle,
-                          [&](auto& ring, PanelKey key) {
-                              return panel(ring, r.count ? r.offset(r.index(key)).z : 0);
-                          },
-                          r);
-    painter.end();
-    if (ok)
-        label.setPixmap(image.scaled(340, 220, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    else
-        label.setText("Preview exceeds limit or dimensions are invalid.");
-    return ok && count;
-}
 } // namespace
 bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle,
-                 const Motif* motif) {
+                 const Motif* motif, const editor::Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
     dialog.setWindowTitle("TECTON KIT  /  Repeat and clipping");
     auto* layout = new QVBoxLayout(&dialog);
@@ -88,22 +48,41 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     layout->addLayout(body);
     auto* left = new QFormLayout;
     body->addLayout(left);
-    auto* image = new QLabel;
-    image->setFixedSize(340, 220);
-    image->setWordWrap(true);
-    image->setObjectName("preview");
+    auto* image = new editor::Preview(scene);
     left->addRow(image);
-    left->addRow(new QLabel("Layout before layers. Lighter panels sit higher."));
+    auto g = scene.options;
+    if (scene.rings.empty()) {
+        g.width_mm = double(lattice.width) / 10;
+        g.depth_mm = double(lattice.depth) / 10;
+        g.gap_mm = double(lattice.gap) / 10;
+        g.origin_u_mm = double(lattice.u) / 10;
+        g.origin_v_mm = double(lattice.v) / 10;
+        g.distribution.pattern = lattice.pattern;
+        g.distribution.seed = lattice.seed;
+        g.angle_degrees = angle;
+        if (motif)
+            g.motif = *motif;
+    }
+    auto* quick = new QHBoxLayout;
+    left->addRow(quick);
+    auto* bond = new QPushButton("Half bond");
+    auto* steps = new QPushButton("Stair steps");
+    auto* skipRows = new QPushButton("Alternate gaps");
+    for (auto* b : {bond, steps, skipRows}) {
+        b->setAutoDefault(false);
+        quick->addWidget(b);
+    }
     auto* axis = new QComboBox;
     axis->addItems({"Rows", "Columns", "Row + column", "Row - column"});
     axis->setCurrentIndex(int(repeat.by));
-    left->addRow("Advance by", axis);
+
     auto* count = new QSpinBox;
     count->setRange(0, Repeat::capacity);
     count->setSpecialValueText("Off");
     count->setObjectName("count");
     count->setValue(repeat.count);
     left->addRow("Cycle length", count);
+    left->addRow("Advance by", axis);
     auto* phase = new QSpinBox;
     phase->setRange(-1000000, 1000000);
     phase->setValue(repeat.phase);
@@ -111,15 +90,18 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     Controls delta;
     delta.init(repeat.step);
     int index = 0;
-    for (auto text : {"U per step (mm)", "V per step (mm)", "N per step (mm)"})
+    for (auto text : {"Across / U (mm)", "Along / V (mm)", "Lift / N (mm)"})
         left->addRow(text, delta.fields[index++]);
     delta.fields[2]->setObjectName("rise");
     auto* clip = new QCheckBox("Clip after layer transforms");
     clip->setObjectName("clip");
     clip->setChecked(clip_after);
     left->addRow(clip);
-    auto* right = new QVBoxLayout;
-    body->addLayout(right);
+    auto* advanced = new QCheckBox("Adjust individual steps");
+    left->addRow(advanced);
+    auto* detail = new QWidget;
+    auto* right = new QVBoxLayout(detail);
+    body->addWidget(detail);
     right->addWidget(new QLabel("Step adjustments (mm)"));
     right->addWidget(new QLabel("Offset = step number × increment + adjustment."));
     auto* table = new QTableWidget(Repeat::capacity, 4);
@@ -139,7 +121,14 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
         skip[i]->setChecked(repeat.omit[i]);
         table->setCellWidget(i, 3, skip[i]);
     }
+    for (int i = 0; i < repeat.count; ++i) {
+        auto a = repeat.extra[i];
+        if (a.x || a.y || a.z || repeat.omit[i])
+            advanced->setChecked(true);
+    }
     auto* hint = new QLabel;
+    hint->setFixedWidth(392);
+    hint->setWordWrap(true);
     layout->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
                                          QDialogButtonBox::Reset);
@@ -159,16 +148,25 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
             draft.omit[i] = skip[i]->isChecked();
         }
         buttons->button(QDialogButtonBox::Ok)->setEnabled(draft.valid());
-        if (!draft.valid()) {
-            image->clear();
-            hint->setText("Each combined offset must stay within +/-100,000 mm.");
-        } else if (!preview(*image, lattice, angle, draft, motif))
-            hint->setText("No preview. Check dimensions, skipped steps or large offsets.");
-        else
-            hint->setText(clip->isChecked()
-                              ? "Cut posed panels to the outline and holes. Large transforms may "
-                                "increase work."
-                              : "Cut first, then apply layers. Panels may overhang or overlap.");
+        bool active = draft.count > 0;
+        left->setRowVisible(axis, active);
+        left->setRowVisible(phase, active);
+        for (auto* field : delta.fields)
+            left->setRowVisible(field, active);
+        left->setRowVisible(advanced, active);
+        detail->setVisible(active && advanced->isChecked());
+        dialog.adjustSize();
+        image->request([&] {
+            if (!draft.valid())
+                return image->clear("Each combined offset must stay within +/-100,000 mm.");
+            g.repeat = draft;
+            g.clip_after = clip->isChecked();
+            image->draw(g);
+        });
+        hint->setText(clip->isChecked()
+                          ? "Cut posed panels to the outline and holes. Large transforms may "
+                            "increase work."
+                          : "Cut first, then apply layers. Panels may overhang or overlap.");
     };
     for (auto* s : dialog.findChildren<QDoubleSpinBox*>())
         QObject::connect(s, &QDoubleSpinBox::valueChanged, &dialog, refresh);
@@ -189,6 +187,24 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
         resetting = false;
         refresh();
     });
+    for (auto* b : {bond, steps, skipRows})
+        QObject::connect(b, &QPushButton::clicked, &dialog, [&, b] {
+            bool wasClip = clip->isChecked();
+            buttons->button(QDialogButtonBox::Reset)->click();
+            resetting = true;
+            clip->setChecked(wasClip);
+            count->setValue(b == steps ? 4 : 2);
+            if (b == bond)
+                delta.fields[0]->setValue((g.width_mm + g.gap_mm) * .5);
+            if (b == steps)
+                delta.fields[2]->setValue(g.thickness_mm);
+            if (b == skipRows) {
+                advanced->setChecked(true);
+                skip[1]->setChecked(true);
+            }
+            resetting = false;
+            refresh();
+        });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     refresh();

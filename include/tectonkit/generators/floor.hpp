@@ -8,7 +8,7 @@
 #include <tectonkit/core/planar.hpp>
 
 #include <tectonkit/generators/distribution.hpp>
-#include <tectonkit/generators/influence.hpp>
+#include <tectonkit/generators/edges.hpp>
 #include <tectonkit/generators/layers.hpp>
 #include <tectonkit/generators/motif.hpp>
 namespace tectonkit {
@@ -29,13 +29,13 @@ struct PanelPattern {
     bool stagger = false;
     double origin_u_mm = 0, origin_v_mm = 0, minimum_cut_mm = 0;
     Distribution distribution{};
-    Influences fields{};
     double angle_degrees = 0;
     LayerStack stack{};
     Repeat repeat{};
     bool clip_after = false;
     Motif motif{};
     SurfaceSettings surface{};
+    EdgeSettings edges{};
 };
 using FloorV1 = PanelPattern;
 enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };
@@ -45,6 +45,10 @@ struct SurfaceRange : SurfaceData {
 struct Floor {
     std::vector<SurfaceRange> surfaces;
     Mesh mesh;
+    std::vector<std::uint32_t> smoothing;
+    std::vector<std::array<Point, 3>> normals;
+    std::vector<std::int8_t> rim_chart;
+    std::size_t reduced_edges = 0, hard_edges = 0;
     // Edge bits AB, BC, CA. Internal tessellation is hidden.
     std::vector<std::uint8_t> visible;
     std::size_t occupied_tiles = 0, discarded_pieces = 0;

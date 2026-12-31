@@ -10,6 +10,24 @@
 
 namespace tectonkit {
 namespace {
+double bilinear(const GrayField& image, double u, double v) {
+    const double x = std::clamp(u, 0., 1.) * static_cast<double>(image.width - 1);
+    const double y = (1 - std::clamp(v, 0., 1.)) * static_cast<double>(image.height - 1);
+    const auto i = static_cast<std::size_t>(x), j = static_cast<std::size_t>(y);
+    auto line = [&](std::size_t row) {
+        auto first = row * image.width;
+        return std::lerp(double(image.pixels[first + i]),
+                         double(image.pixels[first + std::min(i + 1, image.width - 1)]),
+                         x - double(i));
+    };
+    return std::lerp(line(j), line(std::min(j + 1, image.height - 1)), y - double(j)) / 255.;
+}
+} // namespace
+double GrayField::sample(double u, double v) const noexcept {
+    return pixels.empty() ? 0 : bilinear(*this, u, v);
+}
+
+namespace {
 Point add(Point a, Point b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Point mul(Point a, double k) { return {a.x * k, a.y * k, a.z * k}; }
 Point diff(Point a, Point b) { return add(a, mul(b, -1)); }
@@ -201,15 +219,15 @@ bool LayerStack::valid() const noexcept {
             return false;
         if ((l.kind == SourceKind::pivot && l.guides.size() != 1) ||
             (l.kind == SourceKind::spline && l.guides.empty()) ||
-            l.guides.size() > Influences::max_segments)
+            l.guides.size() > LayerStack::max_segments)
             return false;
         for (auto s : l.guides)
             if (!bounded(s.a) || !bounded(s.b))
                 return false;
         const auto& im = l.image;
         if (l.kind == SourceKind::image &&
-            (im.width == 0 || im.height == 0 || im.width > Influences::max_side ||
-             im.height > Influences::max_side || im.width * im.height != im.pixels.size()))
+            (im.width == 0 || im.height == 0 || im.width > LayerStack::max_side ||
+             im.height > LayerStack::max_side || im.width * im.height != im.pixels.size()))
             return false;
         if (im.pixels.size() > pixels)
             return false;

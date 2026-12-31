@@ -28,7 +28,7 @@
         if not (loadMaxFile v3 quiet:true) do throw "v3 load"
         room = getNodeByName "TK_Floor"
         pat = room.modifiers[1]
-        if pat.objectSource != undefined or pat.splineSource != undefined or pat.imageSource != undefined or (snapshotAsMesh room).numfaces != 516 do throw "v3 defaults"
+        if (snapshotAsMesh room).numfaces != 516 do throw "v3 defaults"
         format "Legacy v3 passed\n"
     )
     local previous = folder + "\\previous.max"

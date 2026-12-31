@@ -2,6 +2,8 @@
 
 Open **Distribution → Edit layers** on Tecton Floor. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. Cancel discards edits. OK applies the draft in one Max hold.
 
+Try **Random lift** to vary panel elevations, **Scatter** to remove panels by seeded weight, or **Grid gaps** for a repeating mask. Each adds an editable row. The inspector shows the inputs for the selected source. Expand **Edit falloff and seed** to adjust the response curve, start and end. The [preview](edges.md#draft-previews) shows the whole draft stack. Use Solo to inspect one row.
+
 For example, add a Pivot / helper layer, select a point helper, set the radius to 500 mm, choose Smooth and set the N scale delta to −80%. Panels at the helper shrink to 20% thickness. At 250 mm they keep 60%. Beyond 500 mm they remain unchanged. Add a second Bitmap layer with Threshold to remove panels where the map is dark.
 
 ## Weights and presence
@@ -20,13 +22,13 @@ Each row samples the original, uncut panel center once. Sampling stays fixed as 
 
 Falloff start and end remap the range to 0–1. End must exceed start. Choose Linear, Smooth (smoothstep) or Step (midpoint), then optionally invert. This controls transition width in weight space. Image blur would require a separate filter.
 
-Chance defaults to 100%. A skipped row leaves the current result alone. Zero chance bypasses source evaluation. Presence can keep every surviving panel, keep weights ≥0.5, use ordered 4×4 Bayer dithering or use a seeded probability. Chance, source noise and probability use independent streams. A rejected panel stays absent. Base density, height variation and [legacy inputs](floor.md#legacy-influence-fields) run first.
+Chance defaults to 100%. A skipped row leaves the current result alone. Zero chance bypasses source evaluation. Presence can keep every surviving panel, keep weights ≥0.5, use ordered 4×4 Bayer dithering or use a seeded probability. Chance, source noise and probability use independent streams. A rejected panel stays absent. Base density and height variation run first.
 
 ## Transforms and limits
 
 Scale uses additive percentages from −99 to +900 per axis. Zero preserves size. Translation uses mm and rotation uses degrees. Each row multiplies its deltas by the weight, scales, rotates in X/Y/Z order and translates relative to the nominal base center. Later rows can rotate and scale earlier offsets. Normal scaling anchors the underside. Normal translation moves it. By default minimum cut and clipping precede all poses. [Repeat and clipping](floor.md#repeat-and-clipping) can move both operations after the pose. This removes overhang while allowing overlap between neighboring pieces.
 
-At most 16 slots, 1,024 segments per guide, 8,388,608 guide checks shared with legacy fields and 32 MiB of new grayscale snapshots, up to 4096 × 4096 per bitmap. Host decoding and cache storage are separate. Active missing or invalid sources return −14 and preserve the input. Mute or repair the affected row. Keep bitmap files available when moving scenes. Avoid instanced stacks across differently transformed nodes pending broader validation.
+At most 16 slots, 1,024 segments per guide, 8,388,608 guide checks and 32 MiB of new grayscale snapshots, up to 4096 × 4096 per bitmap. Host decoding and cache storage are separate. Active missing or invalid sources return −14 and preserve the input. Mute or repair the affected row. Keep bitmap files available when moving scenes. Avoid instanced stacks across differently transformed nodes pending broader validation.
 
 ## MAXScript
 

@@ -292,6 +292,34 @@ int main(int argc, char** argv) {
                        [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject(); });
     if (gallery::choose(PatternId::aligned, 0) != PatternId::legacy)
         return 2;
+    EdgeSettings edges;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* profile = d->findChild<QComboBox*>();
+        auto* diagram = d->findChild<QLabel*>("section");
+        auto before = diagram->pixmap().toImage();
+        profile->setCurrentIndex(3);
+        auto* segments = d->findChild<QSpinBox*>();
+        segments->setValue(8);
+        if (segments->isHidden() || before.isNull() || before == diagram->pixmap().toImage() ||
+            d->findChild<QLabel*>("preview")->pixmap().isNull())
+            std::abort();
+        for (auto* box : d->findChildren<QCheckBox*>())
+            box->click();
+        d->accept();
+    });
+    if (!editor::edit_edges(edges) || !edges.bottom || !edges.smooth || !edges.explicit_normals ||
+        edges.segments != 8)
+        return 24;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        d->findChild<QComboBox*>()->setCurrentIndex(0);
+        if (!d->findChild<QSpinBox*>()->isHidden())
+            std::abort();
+        d->reject();
+    });
+    if (editor::edit_edges(edges) || edges.profile != EdgeProfile::round)
+        return 25;
     Repeat cycle;
     bool clip = false;
     const Lattice grid{PatternId::aligned, 0, 1800, 650, 85, 0, 0};
@@ -325,12 +353,37 @@ int main(int argc, char** argv) {
     });
     if (gallery::edit_repeat(cycle, clip, grid, 0) || cycle.count != 3 || !clip)
         return 6;
+    editor::Scene scene;
+    scene.rings = {{{0, 0}, {800, 0}, {800, 700}, {0, 700}},
+                   {{200, 200}, {300, 200}, {300, 350}, {200, 350}}};
+    scene.options.stack.rows.emplace_back().move = {210, 50, 0};
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* image = d->findChild<QLabel*>("preview");
+        auto* view = d->findChild<QPushButton*>("view");
+        view->click();
+        auto before = image->pixmap().toImage();
+        d->findChild<QCheckBox*>("clip")->click();
+        view->click();
+        view->click();
+        if (before.isNull() || image->pixmap().isNull() || before == image->pixmap().toImage())
+            std::abort();
+        d->reject();
+    });
+    if (gallery::edit_repeat(cycle, clip, grid, 0, nullptr, scene) || !clip)
+        return 26;
     std::vector<editor::Row> rows;
     QTimer::singleShot(0, [] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         auto click = [&](const char* name) { dialog->findChild<QPushButton*>(name)->click(); };
         auto* list = dialog->findChild<QListWidget*>();
         auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        auto* image = dialog->findChild<QLabel*>("preview");
+        auto before = image->pixmap().toImage();
+        click("Random lift");
+        if (before.isNull() || image->pixmap().isNull() || before == image->pixmap().toImage())
+            std::abort();
+        click("Remove");
         click("Add");
         auto* chance = dialog->findChild<QSpinBox*>("Chance (%)");
         if (list->count() != 1 || chance->value() != 100)
@@ -359,7 +412,7 @@ int main(int argc, char** argv) {
             std::abort();
         ok->click();
     });
-    if (!editor::edit(rows, {{42, L"Guide"}}, true) || rows.size() != 2 || rows[0].slot != 1 ||
+    if (!editor::edit(rows, {{42, L"Guide"}}) || rows.size() != 2 || rows[0].slot != 1 ||
         rows[1].slot != 0 || rows[0].chance != 40 || rows[1].chance != 80 || rows[0].handle != 42)
         return 3;
     QTimer::singleShot(0, [] {
@@ -371,5 +424,5 @@ int main(int argc, char** argv) {
             std::abort();
         dialog->reject();
     });
-    return !editor::edit(rows, {{42, L"Guide"}}, false) && rows.size() == 2 ? 0 : 4;
+    return !editor::edit(rows, {{42, L"Guide"}}) && rows.size() == 2 ? 0 : 4;
 }

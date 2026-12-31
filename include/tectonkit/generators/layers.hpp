@@ -6,9 +6,13 @@
 #pragma once
 #include <tectonkit/core/mesh.hpp>
 #include <tectonkit/generators/distribution.hpp>
-#include <tectonkit/generators/influence.hpp>
 
 namespace tectonkit {
+struct GrayField {
+    std::size_t width = 0, height = 0;
+    std::vector<std::uint8_t> pixels;
+    double sample(double u, double v) const noexcept;
+};
 enum class SourceKind : int { uniform = 1, grid, random, image, spline, pivot, camera };
 enum class Selection : int { transform_only, threshold, ordered, probability };
 enum class Curve : int { linear, smooth, step };
@@ -40,6 +44,7 @@ struct Frame {
 };
 struct LayerStack {
     static constexpr int capacity = 16;
+    static constexpr std::size_t max_segments = 1024, max_side = 4096;
     static constexpr std::size_t pixel_limit = 32 * 1024 * 1024;
     Frame surface;
     std::vector<Layer> rows;

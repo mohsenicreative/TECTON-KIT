@@ -9,7 +9,6 @@
 #include "metadata.rcinc"
 STRINGTABLE
 BEGIN
-    IDS_SURFACE "UV and materials"
     IDS_TITLE "Panel Pattern"
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
@@ -25,21 +24,11 @@ BEGIN
     IDS_DENSITY "Density (%)"
     IDS_VARIATION "Height var (%)"
     IDS_PLANE "Local plane"
-    IDS_OBJECTSOURCE "Object pivot"
-    IDS_OBJECTRADIUSMM "Object pivot Radius (mm)"
-    IDS_OBJECTDENSITY "Object pivot Density (%)"
-    IDS_OBJECTHEIGHT "Object pivot Height (%)"
-    IDS_SPLINESOURCE "Spline"
-    IDS_SPLINERADIUSMM "Spline Radius (mm)"
-    IDS_SPLINEDENSITY "Spline Density (%)"
-    IDS_SPLINEHEIGHT "Spline Height (%)"
-    IDS_IMAGESOURCE "Bitmap"
-    IDS_IMAGEDENSITY "Bitmap Density (%)"
-    IDS_IMAGEHEIGHT "Bitmap Height (%)"
     IDS_DISTRIBUTION "Distribution"
     IDS_LAYERS "Distribution layers"
-    IDS_FIELDS "Legacy influences"
+    IDS_EDGES "Edge finishing"
     IDS_MOTIF "Motif data"
+    IDS_SURFACE "UV and materials"
     IDS_REPEAT "Pattern repeat"
     IDS_ANGLE "Pattern angle (degrees)"
 END
@@ -82,7 +71,7 @@ BEGIN
     PUSHBUTTON "Motif designer...", EDIT_MOTIF, 4, 193, 108, 15
     LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 213, 108, 35
 END
-ID_DISTRIBUTION DIALOGEX 0, 0, 116, 70
+ID_DISTRIBUTION DIALOGEX 0, 0, 116, 98
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -97,48 +86,15 @@ BEGIN
     CONTROL "", SEED_EDIT, "CustEdit", WS_TABSTOP, 62, 34, 42, 11
     CONTROL "", SEED_SPIN, "SpinnerControl", 0, 105, 34, 8, 11
 END
-ID_FIELDS DIALOGEX 0, 0, 116, 227
-STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
-FONT 8, "Microsoft Sans Serif"
-BEGIN
-    LTEXT "Object pivot", -1, 4, 4, 106, 10
-    CONTROL "Pick Object pivot", UI_OBJECTSOURCE, "CustButton", WS_TABSTOP, 4, 16, 85, 13
-    PUSHBUTTON "X", SP_OBJECTSOURCE, 92, 16, 20, 13
-    RTEXT "Radius (mm)", -1, 1, 35, 58, 9
-    CONTROL "", UI_OBJECTRADIUSMM, "CustEdit", WS_TABSTOP, 62, 33, 42, 11
-    CONTROL "", SP_OBJECTRADIUSMM, "SpinnerControl", 0, 105, 33, 8, 11
-    RTEXT "Density (%)", -1, 1, 50, 58, 9
-    CONTROL "", UI_OBJECTDENSITY, "CustEdit", WS_TABSTOP, 62, 48, 42, 11
-    CONTROL "", SP_OBJECTDENSITY, "SpinnerControl", 0, 105, 48, 8, 11
-    RTEXT "Height (%)", -1, 1, 65, 58, 9
-    CONTROL "", UI_OBJECTHEIGHT, "CustEdit", WS_TABSTOP, 62, 63, 42, 11
-    CONTROL "", SP_OBJECTHEIGHT, "SpinnerControl", 0, 105, 63, 8, 11
-    LTEXT "Spline", -1, 4, 82, 106, 10
-    CONTROL "Pick Spline", UI_SPLINESOURCE, "CustButton", WS_TABSTOP, 4, 94, 85, 13
-    PUSHBUTTON "X", SP_SPLINESOURCE, 92, 94, 20, 13
-    RTEXT "Radius (mm)", -1, 1, 113, 58, 9
-    CONTROL "", UI_SPLINERADIUSMM, "CustEdit", WS_TABSTOP, 62, 111, 42, 11
-    CONTROL "", SP_SPLINERADIUSMM, "SpinnerControl", 0, 105, 111, 8, 11
-    RTEXT "Density (%)", -1, 1, 128, 58, 9
-    CONTROL "", UI_SPLINEDENSITY, "CustEdit", WS_TABSTOP, 62, 126, 42, 11
-    CONTROL "", SP_SPLINEDENSITY, "SpinnerControl", 0, 105, 126, 8, 11
-    RTEXT "Height (%)", -1, 1, 143, 58, 9
-    CONTROL "", UI_SPLINEHEIGHT, "CustEdit", WS_TABSTOP, 62, 141, 42, 11
-    CONTROL "", SP_SPLINEHEIGHT, "SpinnerControl", 0, 105, 141, 8, 11
-    LTEXT "Bitmap", -1, 4, 160, 106, 10
-    CONTROL "Pick Bitmap", UI_IMAGESOURCE, "CustButton", WS_TABSTOP, 4, 172, 85, 13
-    PUSHBUTTON "X", SP_IMAGESOURCE, 92, 172, 20, 13
-    RTEXT "Density (%)", -1, 1, 191, 58, 9
-    CONTROL "", UI_IMAGEDENSITY, "CustEdit", WS_TABSTOP, 62, 189, 42, 11
-    CONTROL "", SP_IMAGEDENSITY, "SpinnerControl", 0, 105, 189, 8, 11
-    RTEXT "Height (%)", -1, 1, 206, 58, 9
-    CONTROL "", UI_IMAGEHEIGHT, "CustEdit", WS_TABSTOP, 62, 204, 42, 11
-    CONTROL "", SP_IMAGEHEIGHT, "SpinnerControl", 0, 105, 204, 8, 11
-END
-
 ID_SURFACE DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
     PUSHBUTTON "Edit UV and materials...", EDIT_SURFACE, 3, 3, 110, 15
+END
+ID_EDGES DIALOGEX 0, 0, 116, 22
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    PUSHBUTTON "Edit edges and normals...", EDIT_EDGES, 3, 3, 110, 15
 END

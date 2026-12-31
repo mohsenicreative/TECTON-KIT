@@ -76,6 +76,12 @@ bool project(const Floor& out, Mesh& uv, std::size_t first, std::size_t start, B
                     : std::abs(n.y) >= std::abs(n.x)                        ? 1
                                                                             : 2;
         bool flip = (plane == 0 ? n.z : plane == 1 ? -n.y : n.x) < 0;
+        // Continue a planar cap's chart down its rim, leaving a seam only at the wall.
+        if (f < out.rim_chart.size() && out.rim_chart[f] &&
+            out.rim_chart[f] * n.z > 1e-8 * std::sqrt(dot(n, n))) {
+            plane = 0;
+            flip = out.rim_chart[f] < 0;
+        }
         Triangle face{};
         for (int i = 0; i < 3; ++i) {
             auto& idx = cache[tri[i] - start][2 * plane + int(flip)];

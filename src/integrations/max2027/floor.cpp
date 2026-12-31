@@ -7,6 +7,7 @@
 #include "editor.hpp"
 #include "gallery.hpp"
 #include "resource.h"
+#include <MeshNormalSpec.h>
 #include <algorithm>
 #include <atomic>
 #include <bitmap.h>
@@ -44,17 +45,6 @@ enum Field {
     seed_id = 11,
     density_id = 12,
     variation_id = 13,
-    objectSource = 14,
-    objectRadiusMM = 15,
-    objectDensity = 16,
-    objectHeight = 17,
-    splineSource = 18,
-    splineRadiusMM = 19,
-    splineDensity = 20,
-    splineHeight = 21,
-    imageSource = 22,
-    imageDensity = 23,
-    imageHeight = 24,
     rotation_id = 25,
     layerType = 26,
     layerOrder = 27,
@@ -96,6 +86,15 @@ enum Field {
     materialWeights = 63,
     replaceIDs = 64,
     replaceUV = 65,
+    edgeProfile,
+    edgeWidthMM,
+    edgeDepthMM,
+    edgeSegments,
+    edgeBottom,
+    smoothEdges,
+    explicitNormals,
+    creaseAngle,
+    normalBias,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -125,10 +124,10 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,10,0,4,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,11,0,4,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
-    2,ID_FIELDS,IDS_FIELDS,0,APPENDROLL_CLOSED,&dialog,
+    2,ID_EDGES,IDS_EDGES,0,0,&dialog,
     3,ID_SURFACE,IDS_SURFACE,0,0,&dialog,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
@@ -166,28 +165,6 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
         p_default,100,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,DENSITY_EDIT,DENSITY_SPIN,1.0f,p_end,
     variation_id,L"heightVariationPercent",TYPE_INT,P_ANIMATABLE,IDS_VARIATION,
         p_default,0,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,VAR_EDIT,VAR_SPIN,1.0f,p_end,
-    objectSource,L"objectSource",TYPE_INODE,0,IDS_OBJECTSOURCE,
-        p_ui,2,TYPE_PICKNODEBUTTON,UI_OBJECTSOURCE,p_end,
-    objectRadiusMM,L"objectRadiusMM",TYPE_FLOAT,P_ANIMATABLE,IDS_OBJECTRADIUSMM,
-        p_default,500.0f,p_range,0.1f,1000000.0f,p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,UI_OBJECTRADIUSMM,SP_OBJECTRADIUSMM,1.0f,p_end,
-    objectDensity,L"objectDensity",TYPE_INT,P_ANIMATABLE,IDS_OBJECTDENSITY,
-        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_OBJECTDENSITY,SP_OBJECTDENSITY,1.0f,p_end,
-    objectHeight,L"objectHeight",TYPE_INT,P_ANIMATABLE,IDS_OBJECTHEIGHT,
-        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_OBJECTHEIGHT,SP_OBJECTHEIGHT,1.0f,p_end,
-    splineSource,L"splineSource",TYPE_INODE,0,IDS_SPLINESOURCE,
-        p_ui,2,TYPE_PICKNODEBUTTON,UI_SPLINESOURCE,p_end,
-    splineRadiusMM,L"splineRadiusMM",TYPE_FLOAT,P_ANIMATABLE,IDS_SPLINERADIUSMM,
-        p_default,500.0f,p_range,0.1f,1000000.0f,p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,UI_SPLINERADIUSMM,SP_SPLINERADIUSMM,1.0f,p_end,
-    splineDensity,L"splineDensity",TYPE_INT,P_ANIMATABLE,IDS_SPLINEDENSITY,
-        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_SPLINEDENSITY,SP_SPLINEDENSITY,1.0f,p_end,
-    splineHeight,L"splineHeight",TYPE_INT,P_ANIMATABLE,IDS_SPLINEHEIGHT,
-        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_SPLINEHEIGHT,SP_SPLINEHEIGHT,1.0f,p_end,
-    imageSource,L"imageSource",TYPE_TEXMAP,0,IDS_IMAGESOURCE,
-        p_ui,2,TYPE_TEXMAPBUTTON,UI_IMAGESOURCE,p_end,
-    imageDensity,L"imageDensity",TYPE_INT,P_ANIMATABLE,IDS_IMAGEDENSITY,
-        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_IMAGEDENSITY,SP_IMAGEDENSITY,1.0f,p_end,
-    imageHeight,L"imageHeight",TYPE_INT,P_ANIMATABLE,IDS_IMAGEHEIGHT,
-        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_IMAGEHEIGHT,SP_IMAGEHEIGHT,1.0f,p_end,
     rotation_id,L"patternAngle",TYPE_FLOAT,P_ANIMATABLE,IDS_ANGLE,
         p_default,0.0f,p_range,-360000.0f,360000.0f,p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,ANGLE_EDIT,ANGLE_SPIN,0.5f,p_end,
     layerType,L"layerType",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
@@ -230,6 +207,15 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     materialWeights,L"materialWeights",TYPE_INT_TAB,16,0,IDS_SURFACE,p_default,0,p_end,
     replaceIDs,L"replaceIDs",TYPE_BOOL,0,IDS_SURFACE,p_default,FALSE,p_end,
     replaceUV,L"replaceUV",TYPE_BOOL,0,IDS_SURFACE,p_default,FALSE,p_end,
+    edgeProfile,L"edgeProfile",TYPE_INT,0,IDS_EDGES,p_default,0,p_end,
+    edgeWidthMM,L"edgeWidthMM",TYPE_FLOAT,0,IDS_EDGES,p_default,2.f,p_end,
+    edgeDepthMM,L"edgeDepthMM",TYPE_FLOAT,0,IDS_EDGES,p_default,1.f,p_end,
+    edgeSegments,L"edgeSegments",TYPE_INT,0,IDS_EDGES,p_default,4,p_end,
+    edgeBottom,L"edgeBottom",TYPE_BOOL,0,IDS_EDGES,p_default,FALSE,p_end,
+    smoothEdges,L"smoothEdges",TYPE_BOOL,0,IDS_EDGES,p_default,FALSE,p_end,
+    explicitNormals,L"explicitNormals",TYPE_BOOL,0,IDS_EDGES,p_default,FALSE,p_end,
+    creaseAngle,L"creaseAngle",TYPE_FLOAT,0,IDS_EDGES,p_default,35.f,p_end,
+    normalBias,L"normalBias",TYPE_FLOAT,0,IDS_EDGES,p_default,0.f,p_end,
     p_end);
 // clang-format on
 
@@ -299,7 +285,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         auto& face = target.faces[i];
         face.setVerts(a, b, c);
         face.setMatID(0);
-        face.setSmGroup(0);
+        face.setSmGroup(floor.smoothing.empty() ? 0 : floor.smoothing[i]);
         const auto mask = floor.visible[i];
         face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
     }
@@ -337,6 +323,27 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
     }
     target.InvalidateTopologyCache();
     target.InvalidateGeomCache();
+    if (!floor.normals.empty()) {
+        target.SpecifyNormals();
+        auto* ns = target.GetSpecifiedNormals();
+        if (!ns)
+            return false;
+        ns->SetParent(&target);
+        if (!ns->SetNumFaces(nf) || !ns->SetNumNormals(nf * 3))
+            return false;
+        for (int i = 0; i < nf; ++i)
+            for (int j = 0; j < 3; ++j) {
+                const auto p = floor.normals[i][j];
+                Point3 v(float(p.x), float(p.y), float(p.z));
+                int k = i * 3 + j;
+                ns->Normal(k) = Point3(v[(3 - axis) % 3], v[(4 - axis) % 3], v[(5 - axis) % 3]);
+                ns->SetNormalExplicit(k, true);
+                ns->Face(i).SetNormalID(j, k);
+                ns->Face(i).SetSpecified(j, true);
+            }
+        ns->SetFlag(MESH_NORMAL_NORMALS_BUILT | MESH_NORMAL_NORMALS_COMPUTED |
+                    MESH_NORMAL_MODIFIER_SUPPORT);
+    }
     return true;
 }
 
@@ -351,19 +358,21 @@ enum Status {
     conversion = -8,
     failure = -9,
     bounds = -10,
-    field_error = -11,
-    bitmap_error = -12,
+
     board_error = -13,
     layer_error = -14,
     repeat_error = -15,
     motif_error = -16,
     surface_error = -17,
+    edge_error = -18,
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case edge_error:
+        return L"Check edge profile and angle settings.";
     case surface_error:
         return L"Check UV dimensions, transforms and material weights.";
     case motif_error:
@@ -374,10 +383,6 @@ const wchar_t* message(int status) {
         return L"Check layer settings, node, camera and bitmap sources.";
     case board_error:
         return L"Herringbone needs Width at least as large as Depth.";
-    case field_error:
-        return L"Check the object transform and spline. Up to 1024 line samples.";
-    case bitmap_error:
-        return L"Use a readable Bitmap at most 4096 x 4096. Check its file.";
     case waiting:
         return L"Waiting for the shape.";
     case source:
@@ -437,7 +442,7 @@ bool read_image(Texmap& map, TimeValue t, tectonkit::GrayField& image,
     if (!bitmap)
         return false;
     const int width = bitmap->Width(), height = bitmap->Height();
-    constexpr int limit = static_cast<int>(tectonkit::Influences::max_side);
+    constexpr int limit = static_cast<int>(tectonkit::LayerStack::max_side);
     if (width <= 0 || height <= 0 || width > limit || height > limit)
         return false;
     image.width = static_cast<std::size_t>(width);
@@ -463,7 +468,7 @@ bool read_guide(INode* path, TimeValue t, Project project, Lines& lines) {
     if (!obj || obj->SuperClassID() != SHAPE_CLASS_ID)
         return false;
     auto& shape = *static_cast<ShapeObject*>(obj);
-    constexpr int limit = static_cast<int>(tectonkit::Influences::max_segments);
+    constexpr int limit = static_cast<int>(tectonkit::LayerStack::max_segments);
     const int curves = shape.NumberOfCurves(t);
     if (curves < 1 || curves > limit || !shape.CanMakeBezier())
         return false;
@@ -497,29 +502,21 @@ bool read_guide(INode* path, TimeValue t, Project project, Lines& lines) {
     }
     return !lines.empty();
 }
-bool read_geometry_fields(INode& target, INode* pivot, INode* path, TimeValue t, int axis,
-                          double scale, tectonkit::Influences& fields) {
-    if (pivot == &target || path == &target)
-        return false;
-    const Matrix3 tm = target.GetObjTMBeforeWSM(t);
-    if (!(std::abs(DotProd(CrossProd(tm.GetRow(0), tm.GetRow(1)), tm.GetRow(2))) > 1e-12f))
-        return false;
-    const auto local = Inverse(tm);
-    auto project = [&](Point3 world) {
-        auto p = world * local;
-        return tectonkit::planar::Point2{p[axis] * scale, p[(axis + 1) % 3] * scale};
-    };
-    if (pivot) {
-        auto p = project(pivot->GetNodeTM(t).GetTrans());
-        fields.object.segments.push_back({p, p});
-    }
-    if (!path)
-        return true;
-    return read_guide(path, t, project, fields.spline.segments);
-}
-
 tectonkit::Point vector_mm(Point3 p, double scale) {
     return {p.x * scale, p.y * scale, p.z * scale};
+}
+tectonkit::EdgeSettings read_edges(IParamBlock2& pb, TimeValue t) {
+    tectonkit::EdgeSettings e;
+    e.profile = tectonkit::EdgeProfile(pb.GetInt(edgeProfile, t));
+    e.width = pb.GetFloat(edgeWidthMM, t);
+    e.depth = pb.GetFloat(edgeDepthMM, t);
+    e.segments = pb.GetInt(edgeSegments, t);
+    e.bottom = pb.GetInt(edgeBottom, t) != 0;
+    e.smooth = pb.GetInt(smoothEdges, t) != 0;
+    e.explicit_normals = pb.GetInt(explicitNormals, t) != 0;
+    e.angle = pb.GetFloat(creaseAngle, t);
+    e.bias = pb.GetFloat(normalBias, t);
+    return e;
 }
 tectonkit::SurfaceSettings read_surface(IParamBlock2& pb, TimeValue t) {
     tectonkit::SurfaceSettings s;
@@ -585,8 +582,10 @@ std::vector<Row> read_rows(IParamBlock2& pb, TimeValue t) {
     return rows;
 }
 
+std::wstring bitmap_path(Texmap* map);
 bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, double z, double scale,
-                     const std::vector<Row>& rows, tectonkit::LayerStack& stack) {
+                     const std::vector<Row>& rows, tectonkit::LayerStack& stack,
+                     bool draft = false) {
     using tectonkit::SourceKind;
     const bool solo =
         std::any_of(rows.begin(), rows.end(), [](auto& r) { return r.enabled() && r.solo; });
@@ -613,12 +612,22 @@ bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, doubl
         }
         if (r.kind == SourceKind::image) {
             auto* map = pb.GetTexmap(layerMap, t, r.slot);
+            auto release = [](BitmapTex* texture) { texture->DeleteThis(); };
+            std::unique_ptr<BitmapTex, decltype(release)> temp(nullptr, release);
+            if (draft && bitmap_path(map) != r.file) {
+                temp.reset(NewDefaultBitmapTex());
+                if (!temp)
+                    return false;
+                temp->SetMapName(r.file.c_str());
+                map = temp.get();
+            }
             if (!map || !read_image(*map, t, l.image, pixels))
                 return false;
             pixels -= l.image.pixels.size();
         } else if (r.kind >= SourceKind::spline) {
-            auto* ref = pb.GetINode(layerNode, t, r.slot);
-            if (!ref || ref == node)
+            auto* ref = draft ? GetCOREInterface()->GetINodeByHandle(r.handle)
+                              : pb.GetINode(layerNode, t, r.slot);
+            if (!ref || ref == node || (draft && ref->TestForLoop(FOREVER, &pb) == REF_SUCCEED))
                 return false;
             if (r.kind == SourceKind::pivot) {
                 auto p = mm(ref->GetNodeTM(t).GetTrans());
@@ -654,6 +663,14 @@ class FloorMod final : public Modifier {
 
   public:
     // Only the UI thread touches controls. Nonnegative values count removed pieces.
+    struct Input {
+        tectonkit::planar::Boundary rings;
+        tectonkit::PanelPattern options;
+        unsigned handle;
+        int axis;
+        double z, scale;
+    };
+    std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting};
     FloorMod() { descriptor.MakeAutoParamBlocks(this); }
     void DeleteThis() override { delete this; }
@@ -700,6 +717,7 @@ class FloorMod final : public Modifier {
         return valid;
     }
     void ModifyObject(TimeValue t, ModContext& context, ObjectState* os, INode* node) override try {
+        input.store(nullptr);
         status = evaluate(t, os, context, node);
     } catch (...) {
         status = failure;
@@ -745,6 +763,9 @@ class FloorMod final : public Modifier {
                 return motif_error;
             options.motif = std::move(design.motif);
         }
+        options.edges = read_edges(*block, t);
+        if (!options.edges.valid())
+            return edge_error;
         options.surface = read_surface(*block, t);
         if (!options.surface.valid())
             return surface_error;
@@ -753,39 +774,14 @@ class FloorMod final : public Modifier {
         if (!options.repeat.valid())
             return repeat_error;
         options.angle_degrees = block->GetFloat(rotation_id, t, valid);
-        auto& fields = options.fields;
-        auto strength = [&](ParamID density, ParamID height) {
-            return tectonkit::Strength{block->GetInt(density, t, valid),
-                                       block->GetInt(height, t, valid)};
-        };
-        fields.object.strength = strength(objectDensity, objectHeight);
-        fields.spline.strength = strength(splineDensity, splineHeight);
-        fields.image.strength = strength(imageDensity, imageHeight);
-        fields.object.radius_mm = block->GetFloat(objectRadiusMM, t, valid);
-        fields.spline.radius_mm = block->GetFloat(splineRadiusMM, t, valid);
-        auto* pivot = fields.object.strength.enabled() ? block->GetINode(objectSource, t) : nullptr;
-        auto* path = fields.spline.strength.enabled() ? block->GetINode(splineSource, t) : nullptr;
-        if (pivot || path) {
-            int index = 0;
-            if (!node)
-                node = GetNodeFromModContext(&context, index);
-            if (!node || !read_geometry_fields(*node, pivot, path, t, axis, scale, fields))
-                return field_error;
-            valid &= Interval(t, t);
-        }
-        if (auto* map =
-                fields.image.strength.enabled() ? block->GetTexmap(imageSource, t) : nullptr) {
-            if (!read_image(*map, t, fields.image))
-                return bitmap_error;
-            valid &= Interval(t, t);
-        }
-        if (!fields.valid())
-            return field_error;
         auto rows = read_rows(*block, t);
+        int index = 0;
+        if (!node)
+            node = GetNodeFromModContext(&context, index);
+        auto snapshot = std::make_shared<Input>(
+            Input{rings, options, node ? node->GetHandle() : 0u, axis, z, scale});
+        input.store(snapshot);
         if (!rows.empty()) {
-            int index = 0;
-            if (!node)
-                node = GetNodeFromModContext(&context, index);
             if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack))
                 return layer_error;
             valid &= Interval(t, t);
@@ -801,15 +797,24 @@ class FloorMod final : public Modifier {
         for (auto channel : {GEOM_CHAN_NUM, TOPO_CHAN_NUM, TEXMAP_CHAN_NUM, MTL_CHAN_NUM,
                              SELECT_CHAN_NUM, SUBSEL_TYPE_CHAN_NUM, DISP_ATTRIB_CHAN_NUM})
             output->SetChannelValidity(channel, valid);
+        if (!data->normals.empty()) {
+            int i = 0;
+            while (i < output->NumXTCObjects() &&
+                   output->GetXTCObject(i)->ExtensionID() != kTriObjNormalXTCID)
+                ++i;
+            if (i == output->NumXTCObjects())
+                output->AddXTCObject(new TriObjectNormalXTC());
+        }
         output->UnlockObject();
         os->obj = output.release();
         return diagnose(result);
     }
 };
-void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID, int, TimeValue time,
+void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue time,
                            Interval& valid) {
     valid = Interval(time, time);
-    value.i = owner ? static_cast<FloorMod*>(owner)->status.load() : waiting;
+    auto* mod = static_cast<FloorMod*>(owner);
+        value.i = mod ? mod->status.load() : waiting;
 }
 
 tectonkit::PatternId current_pattern(IParamBlock2& pb) {
@@ -1036,6 +1041,27 @@ void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
                         floorName, MB_OK | MB_ICONWARNING);
     }
 }
+tectonkit::editor::Scene preview_scene(IParamMap2& map, IParamBlock2& pb, TimeValue t) {
+    tectonkit::editor::Scene scene;
+    auto* owner = pb.GetOwner();
+    if (!owner || owner->ClassID() != floor_id)
+        return scene;
+    auto cache = static_cast<FloorMod*>(owner)->input.load();
+    if (!cache)
+        return scene;
+    scene.options = cache->options;
+    scene.rings = cache->rings;
+    auto* node = GetCOREInterface()->GetINodeByHandle(cache->handle);
+    scene.available = snapshot_layers(pb, t, node, cache->axis, cache->z, cache->scale,
+                                      read_rows(pb, t), scene.options.stack);
+    scene.resolve = [&map, &pb, t, cache](const std::vector<Row>& rows,
+                                          tectonkit::LayerStack& stack) {
+        return map.GetParamBlock() == &pb &&
+               snapshot_layers(pb, t, GetCOREInterface()->GetINodeByHandle(cache->handle),
+                               cache->axis, cache->z, cache->scale, rows, stack, true);
+    };
+    return scene;
+}
 void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     auto rows = read_rows(pb, t);
     for (auto& r : rows) {
@@ -1044,9 +1070,7 @@ void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
         r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
     }
     auto nodes = scene_nodes();
-    bool legacy = pb.GetINode(objectSource, t) || pb.GetINode(splineSource, t) ||
-                  pb.GetTexmap(imageSource, t);
-    if (tectonkit::editor::edit(rows, nodes, legacy) && IsWindow(hwnd) &&
+    if (tectonkit::editor::edit(rows, nodes, preview_scene(map, pb, t)) && IsWindow(hwnd) &&
         map.GetParamBlock() == &pb) {
         bool ok = false;
         if (!theHold.Holding())
@@ -1074,6 +1098,24 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         const int button = LOWORD(wp);
+        if (button == EDIT_EDGES) {
+            auto e = read_edges(*pb, t);
+            if (tectonkit::editor::edit_edges(e, preview_scene(*map, *pb, t)) && IsWindow(hwnd) &&
+                map->GetParamBlock() == pb && !theHold.Holding()) {
+                edit_control(t, L"Edit edges and normals", [&] {
+                    return pb->SetValue(edgeProfile, t, int(e.profile)) &&
+                           pb->SetValue(edgeWidthMM, t, float(e.width)) &&
+                           pb->SetValue(edgeDepthMM, t, float(e.depth)) &&
+                           pb->SetValue(edgeSegments, t, int(e.segments)) &&
+                           pb->SetValue(edgeBottom, t, int(e.bottom)) &&
+                           pb->SetValue(smoothEdges, t, int(e.smooth)) &&
+                           pb->SetValue(explicitNormals, t, int(e.explicit_normals)) &&
+                           pb->SetValue(creaseAngle, t, float(e.angle)) &&
+                           pb->SetValue(normalBias, t, float(e.bias));
+                });
+            }
+            return TRUE;
+        }
         if (button == EDIT_SURFACE) {
             auto s = read_surface(*pb, t);
             if (tectonkit::editor::edit_surface(s) && IsWindow(hwnd) &&
@@ -1119,7 +1161,8 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             if (custom && !tectonkit::designer::decode(pb->GetStr(motifData, t), draft))
                 return TRUE;
             if (tectonkit::gallery::edit_repeat(repeat, clip, grid, pb->GetFloat(rotation_id, t),
-                                                custom ? &draft.motif : nullptr) &&
+                                                custom ? &draft.motif : nullptr,
+                                                preview_scene(*map, *pb, t)) &&
                 IsWindow(hwnd) && map->GetParamBlock() == pb && !theHold.Holding()) {
                 edit_control(t, L"Edit pattern repeat", [&] {
                     if (!pb->SetValue(repeatCount, t, repeat.count) ||
@@ -1139,16 +1182,6 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         }
         if (button == EDIT_LAYERS) {
             edit_layers(*map, hwnd, t, *pb);
-            return TRUE;
-        }
-        if (button == SP_OBJECTSOURCE || button == SP_SPLINESOURCE || button == SP_IMAGESOURCE) {
-            edit_control(t, L"Clear influence", [&] {
-                if (button == SP_IMAGESOURCE)
-                    return pb->SetValue(imageSource, t, static_cast<Texmap*>(nullptr));
-                return pb->SetValue(
-                    static_cast<ParamID>(button == SP_OBJECTSOURCE ? objectSource : splineSource),
-                    t, static_cast<INode*>(nullptr));
-            });
             return TRUE;
         }
     }

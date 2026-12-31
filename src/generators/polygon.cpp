@@ -151,7 +151,7 @@ Cap fan(const Ring& panel) {
 }
 
 bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
-             std::size_t& budget) {
+             const EdgeSettings& edges, std::size_t& budget) {
     if (cap.triangles.empty())
         return true;
     std::vector<Bounds> bounds(cap.components, vacant());
@@ -166,6 +166,15 @@ bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
         keep.push_back(std::min(b.high.x - b.low.x, b.high.y - b.low.y) + 1e-6 >= minimum);
         if (!keep.back())
             ++out.discarded_pieces;
+    }
+    if (edges.profile != EdgeProfile::off &&
+        std::any_of(keep.begin(), keep.end(), [](bool v) { return v; })) {
+        auto result = detail::rim(out, cap, keep, h, edges, budget);
+        if (result == detail::EdgeResult::built)
+            return true;
+        if (result == detail::EdgeResult::budget)
+            return false;
+        ++out.hard_edges;
     }
     auto& mesh = out.mesh;
     const auto before = mesh.vertices.size();
@@ -433,7 +442,7 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
 }
 
 FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::size_t budget) try {
-    if (!g.surface.valid())
+    if (!g.surface.valid() || !g.edges.valid())
         return FloorError::invalid_dimensions;
     auto checked = normalize(input);
     if (auto* error = std::get_if<Error>(&checked))
@@ -459,7 +468,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     Floor out;
     FloorError failure = FloorError::work_limit;
     std::size_t work = 16000000, field_work = 8388608;
-    const auto checks = g.stack.cost() + g.fields.spline.segments.size() + g.fields.object.segments.size();
+    const auto checks = g.stack.cost();
     const double span = strips(grid.pattern)
                             ? double(strips(grid.pattern)) * mm(grid.depth + grid.gap)
                             : mm(grid.width);
@@ -483,15 +492,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         }
         center.x /= double(panel.size());
         center.y /= double(panel.size());
-        auto factors =
-            g.fields.sample(center, (center.x - bounds.low.x) / (bounds.high.x - bounds.low.x),
-                            (center.y - bounds.low.y) / (bounds.high.y - bounds.low.y));
-        auto adjusted = dist;
-        adjusted.density_percent =
-            static_cast<int>(std::lround(dist.density_percent * factors.density));
-        auto sample = sample_panel(
-            adjusted, key,
-            std::max<Tick>(1, std::llround(double(ticks(thickness)) * factors.height)));
+        auto sample = sample_panel(dist, key, ticks(thickness));
         Frame pose;
         const Point anchor{center.x, center.y, elevation};
         if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
@@ -499,6 +500,18 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         const double height = mm(sample.height);
         const auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         auto finish = [&](const SurfaceData* source) {
+            if (g.edges.profile != EdgeProfile::off &&
+                out.rim_chart.size() < out.mesh.triangles.size()) {
+                auto extra = out.mesh.triangles.size() - out.rim_chart.size();
+                if (extra > budget) {
+                    failure = FloorError::budget;
+                    return false;
+                }
+                budget -= extra;
+                out.rim_chart.resize(out.mesh.triangles.size());
+            }
+            if (!detail::shade(out, first, start, g.edges, budget, work, failure))
+                return false;
             if (!source && !g.surface.active())
                 return true;
             const double x = panel[1].x - panel[0].x, y = panel[1].y - panel[0].y;
@@ -558,7 +571,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             return false;
         }
         if (!extrude(out, std::get<Cap>(cut), mm(sample.height), mm(ticks(g.minimum_cut_mm)),
-                     {dx / length, dy / length}, budget)) {
+                     {dx / length, dy / length}, g.edges, budget)) {
             failure = FloorError::budget;
             return false;
         }

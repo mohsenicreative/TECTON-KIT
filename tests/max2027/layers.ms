@@ -8,14 +8,6 @@
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
     local mm = units.decodeValue "1mm"
-    if doesFileExist (folder+"\\v5.max") do (
-        if not (loadMaxFile (folder+"\\v5.max") quiet:true) do throw "v5 file"
-        local old = getNodeByName "TK_Field"
-        if old.modifiers[1].layerType[1]!=0 or abs ((getVert (snapshotAsMesh old) 10).z/mm-2.5)>0.02 do throw "v5 result"
-        format "Legacy fields passed\n"
-        resetMaxFile #noPrompt
-        mm = units.decodeValue "1mm"
-    )
     local makePattern = globalVars.get #TectonFloor
     local room = rectangle name:"TK_Stack" width:(280*mm) length:(60*mm) pos:([500,300,0]*mm)
     local pat = makePattern widthMM:80 depthMM:60 thicknessMM:20 gapMM:20

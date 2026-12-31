@@ -238,48 +238,6 @@ void expanded() {
     CHECK(row_shift(PatternId::zigzag, 0, 2, 200) == 133);
     CHECK(row_shift(PatternId::zigzag, 0, 3, 200) == 66);
 }
-void influence() {
-    PanelPattern p{8, 6, 5, 2};
-    auto& f = p.fields;
-    f.object = {{{{4, 3}, {4, 3}}}, 10, {100, 0}};
-    auto a = std::get<Floor>(generate_floor({rect(0, 0, 28, 6)}, p));
-    verify(a, 48);
-    f.object.strength = {-100, 0};
-    verify(std::get<Floor>(generate_floor({rect(0, 0, 28, 6)}, p)), 96);
-    f.object.strength = {0, 100};
-    f.object.radius_mm = 20;
-    auto b = std::get<Floor>(generate_floor({rect(0, 0, 28, 6)}, p));
-    CHECK(b.mesh.vertices[1].z == 5 && b.mesh.vertices[9].z == 2.5 && b.mesh.vertices[17].z == 0.1);
-    f.spline = {{{{0, 0}, {20, 0}}, {{20, 0}, {20, 20}}}, 10, {100, -100}};
-    auto value = f.sample({14, 3}, 0, 0);
-    CHECK(std::abs(value.density - 0.7) < 1e-8 && std::abs(value.height - 0.15) < 1e-8);
-    CHECK(f.sample({23, 24}, 0, 0).density == 0.5);
-    f.image = {2, 2, {255, 0, 0, 255}, {100, 100}};
-    value = f.sample({14, 3}, 0.5, 0.5);
-    CHECK(std::abs(value.density - 0.35) < 1e-8 && std::abs(value.height - 0.075) < 1e-8);
-    f.object = {};
-    f.spline = {};
-    CHECK(f.sample({}, 0, 1).height == 1 && f.sample({}, 0, 0).height == 0);
-    CHECK(f.sample({}, 2, -1).density == 1);
-    f.image = {1, 1, {0}, {100, 0}};
-    CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::empty);
-    f.image.strength = {0, 100};
-    verify(std::get<Floor>(generate_floor({rect(0, 0, 28, 6)}, p)), 144, 0.1);
-    f.image.width = 2;
-    CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::invalid_dimensions);
-    f.image = {};
-    f.object.radius_mm = NAN;
-    CHECK(!f.valid());
-    f.object.radius_mm = 1;
-    f.spline.strength.height = -101;
-    CHECK(!f.valid());
-    f.spline = {};
-    f.spline.segments.resize(1025);
-    CHECK(!f.valid());
-    f.spline.segments.resize(1024);
-    CHECK(std::get<FloorError>(generate_floor({rect(0, 0, 1000, 1000)}, p)) ==
-          FloorError::work_limit);
-}
 double area(const Floor& f) {
     double total = 0;
     for (auto [i, j, k] : f.mesh.triangles) {
@@ -507,6 +465,99 @@ void procedural() {
         }
         CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
+}
+void edges() {
+    auto g = single;
+    auto& e = g.edges;
+    e.profile = EdgeProfile::chamfer;
+    e.width = 1;
+    g.surface.maps[0].mode = Mapping::panel;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {8, 1};
+    auto out = std::get<Floor>(generate_floor(room, g));
+    CHECK(out.mesh.triangles.size() == 20 && out.mesh.vertices.size() == 12);
+    CHECK(std::abs(solid(out) - (40000 - 180 + 4. / 3)) < 1e-6);
+    CHECK(out.surfaces[0].uv.triangles.size() == 20);
+    for (auto id : out.surfaces[0].materials)
+        CHECK(id == 7);
+    e.profile = EdgeProfile::bevel;
+    e.depth = 2;
+    e.bottom = true;
+    auto bevel = std::get<Floor>(generate_floor(room, g));
+    CHECK(std::abs(solid(bevel) - (40000 - 4 * (180 - 4. / 3))) < 1e-6);
+    e.profile = EdgeProfile::round;
+    e.segments = 6;
+    e.smooth = e.explicit_normals = true;
+    auto round = std::get<Floor>(generate_floor(room, g));
+    CHECK(solid(round) > solid(out) && solid(round) < 40000);
+    CHECK(round.mesh.triangles.size() == 108 && round.normals.size() == 108);
+    CHECK(round.smoothing.size() == 108 && round.reduced_edges == 0);
+    bool blended = false;
+    for (auto& tri : round.normals)
+        for (auto n : tri) {
+            CHECK(std::abs(n.x * n.x + n.y * n.y + n.z * n.z - 1) < 1e-8);
+            blended |= n.z > .1 && n.z < .9;
+        }
+    CHECK(blended);
+    std::map<std::pair<int, unsigned>, unsigned> shared;
+    for (std::size_t i = 0; i < round.mesh.triangles.size(); ++i) {
+        auto chart = round.rim_chart.at(i);
+        if (!chart)
+            continue;
+        for (int j = 0; j < 3; ++j) {
+            auto v = round.mesh.triangles[i][j], uv = round.surfaces[0].uv.triangles[i][j];
+            auto [it, created] = shared.emplace(std::pair{int(chart), v}, uv);
+            CHECK(created || it->second == uv);
+        }
+    }
+    CHECK(shared.size() == 56);
+    e.bias = 100;
+    auto flat = std::get<Floor>(generate_floor(room, g));
+    CHECK(flat.mesh == round.mesh && flat.smoothing == round.smoothing &&
+          flat.normals != round.normals);
+    for (auto& n : flat.normals)
+        CHECK(n[0] == n[1] && n[1] == n[2]);
+    e.bias = 0;
+    auto hole = room;
+    hole.push_back(rect(20, 15, 60, 30));
+    auto cut = std::get<Floor>(generate_floor(hole, g));
+    CHECK(cut.hard_edges == 0 && solid(cut) > 0);
+    CHECK(cut.mesh == std::get<Floor>(generate_floor(hole, g)).mesh);
+    e.width = 100;
+    CHECK(std::get<Floor>(generate_floor(room, g)).reduced_edges == 1);
+    CHECK(std::get<FloorError>(generate_floor(room, g, 200)) == FloorError::budget);
+    e.width = 1;
+    g.stack.rows.emplace_back().turn = {5, 10, 20};
+    g.clip_after = true;
+    auto tilt = std::get<Floor>(generate_floor(room, g));
+    CHECK(solid(tilt) > 0 && tilt.hard_edges > 0 && tilt.hard_edges == tilt.occupied_tiles);
+    g.clip_after = false;
+    g.width_mm = 24;
+    g.depth_mm = 12;
+    g.angle_degrees = 19;
+    g.surface.maps[1].mode = Mapping::continuous;
+    for (int id = 0; id < 20; ++id) {
+        g.distribution.pattern = PatternId(id);
+        auto sample = std::get<Floor>(generate_floor(hole, g));
+        CHECK(solid(sample) > 0);
+        for (auto& range : sample.surfaces)
+            for (int ch : {0, 1}) {
+                auto& uv = range.map(ch);
+                for (auto t : uv.triangles) {
+                    auto a = uv.vertices.at(t[0]), b = uv.vertices.at(t[1]),
+                         c = uv.vertices.at(t[2]);
+                    CHECK((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0);
+                }
+            }
+    }
+    e.width = NAN;
+    CHECK(!e.valid());
+    e.width = 1;
+    e.segments = 17;
+    CHECK(!e.valid());
+    e.segments = 4;
+    e.bias = -1;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
 }
 void surfaces() {
     auto g = single;
@@ -904,12 +955,12 @@ int main(int argc, char** argv) {
         distribution();
     else if (suite == "expanded")
         expanded();
-    else if (suite == "influence")
-        influence();
     else if (suite == "polygon")
         polygon();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "edges")
+        edges();
     else if (suite == "surfaces")
         surfaces();
     else if (suite == "variants")

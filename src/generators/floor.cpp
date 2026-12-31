@@ -28,45 +28,28 @@ bool traverse(const planar::Region& r, Tick w, Tick d, Tick gap, const PanelPatt
               Tick u, Tick v, Tick thickness, Visit visit) {
     std::size_t candidates = 0, cells = 0;
     const auto& distribution = options.distribution;
-    const auto& fields = options.fields;
-    const auto checks = fields.spline.segments.size() + fields.object.segments.size();
-    const bool active = checks || !fields.image.pixels.empty();
     const auto pattern = distribution.resolve(options.stagger);
     const Lattice grid{pattern, distribution.seed, w, d, gap, u, v};
-    return place_panels(
-        grid, r.x.back() - r.x.front(), r.y.back() - r.y.front(), [&](Placement panel) {
-            if (++candidates > max_candidates)
-                return false;
-            if (!panel.occupied)
-                return true;
-            const Tick x = panel.x + r.x.front(), y = panel.y + r.y.front();
-            const auto yr = planar::overlap(r.y, y, y + panel.depth);
-            auto adjusted = distribution;
-            auto height = thickness;
-            if (active) {
-                if (candidates * checks > 8388608)
-                    return false;
-                const double cx = double(x) + double(panel.width) * 0.5,
-                             cy = double(y) + double(panel.depth) * 0.5;
-                const auto factors =
-                    fields.sample({cx / planar::ticks_per_mm, cy / planar::ticks_per_mm},
-                                  (cx - double(r.x.front())) / double(r.x.back() - r.x.front()),
-                                  (cy - double(r.y.front())) / double(r.y.back() - r.y.front()));
-                adjusted.density_percent =
-                    static_cast<int>(std::lround(distribution.density_percent * factors.density));
-                height = std::max<Tick>(1, std::llround(double(thickness) * factors.height));
-            }
-            const auto sample = sample_panel(adjusted, panel.key, height);
-            if (!sample.present)
-                return true;
-            const auto xr = planar::overlap(r.x, x, x + panel.width);
-            cells += (xr.end - xr.first) * (yr.end - yr.first);
-            if (cells > max_cells)
-                return false;
-            if (xr.end > xr.first && yr.end > yr.first)
-                visit(Tile{x, y, x + panel.width, y + panel.depth, sample.height, xr, yr, panel.key});
-            return true;
-        });
+    return place_panels(grid, r.x.back() - r.x.front(), r.y.back() - r.y.front(),
+                        [&](Placement panel) {
+                            if (++candidates > max_candidates)
+                                return false;
+                            if (!panel.occupied)
+                                return true;
+                            const Tick x = panel.x + r.x.front(), y = panel.y + r.y.front();
+                            const auto yr = planar::overlap(r.y, y, y + panel.depth);
+                            const auto sample = sample_panel(distribution, panel.key, thickness);
+                            if (!sample.present)
+                                return true;
+                            const auto xr = planar::overlap(r.x, x, x + panel.width);
+                            cells += (xr.end - xr.first) * (yr.end - yr.first);
+                            if (cells > max_cells)
+                                return false;
+                            if (xr.end > xr.first && yr.end > yr.first)
+                                visit(Tile{x, y, x + panel.width, y + panel.depth, sample.height,
+                                           xr, yr, panel.key});
+                            return true;
+                        });
 }
 
 // Classify edge-connected islands within each clipped panel. A hole can
@@ -198,7 +181,8 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
         if (!(mm >= 0.1 && mm <= 10000))
             return FloorError::invalid_dimensions;
-    if (!g.surface.valid() || !g.repeat.valid() || !g.stack.valid() || !g.fields.valid() || !g.distribution.valid() ||
+    if (!g.surface.valid() || !g.repeat.valid() || !g.stack.valid() || !g.edges.valid() ||
+        !g.distribution.valid() ||
         !(std::abs(g.origin_u_mm) <= 100000 && std::abs(g.origin_v_mm) <= 100000 &&
           g.minimum_cut_mm >= 0 && g.minimum_cut_mm <= 10000))
         return FloorError::invalid_dimensions;
@@ -207,7 +191,8 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     const Tick h = ticks(g.thickness_mm);
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
-    if (g.repeat.count || g.stack.active() ||
+    if (g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
+        g.repeat.count || g.stack.active() ||
         g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
         return polygon_floor(boundary, g, budget);
     for (const auto& ring : boundary)

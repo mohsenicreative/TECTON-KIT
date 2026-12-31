@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "editor.hpp"
+#include "preview.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -71,7 +72,7 @@ struct VectorInput {
     Point get() const { return {values[0]->value(), values[1]->value(), values[2]->value()}; }
 };
 } // namespace
-bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
+bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& scene) {
     auto draft = rows;
     QDialog dialog(QApplication::activeWindow());
     dialog.setWindowTitle("TECTON KIT   /   Distribution layers");
@@ -80,6 +81,8 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
     main->addLayout(body);
     auto* left = new QVBoxLayout;
     body->addLayout(left);
+    auto* preview = new Preview(scene, true);
+    left->addWidget(preview);
     auto* list = new QListWidget;
     list->setMinimumWidth(300);
     list->setSpacing(3);
@@ -99,11 +102,11 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
     auto* remove = button("Remove", 2);
     auto* up = button("Up", 3);
     auto* down = button("Down", 4);
-    if (legacy)
-        left->addWidget(new QLabel(
-            "Legacy influences run first.\nEdit them in the Legacy influences rollout."));
+    auto* lift = button("Random lift", 5);
+    auto* scatter = button("Scatter", 6);
+    auto* stripes = button("Grid gaps", 7);
     auto* inspector = new QWidget;
-    body->addWidget(inspector);
+    body->addWidget(inspector, 0, Qt::AlignTop);
     auto* form = new QFormLayout(inspector);
     form->setContentsMargins(8, 0, 0, 0);
     auto* flags = new QHBoxLayout;
@@ -146,6 +149,8 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
     auto* chance = number("Chance (%)");
     chance->setToolTip("Chance to apply this layer. Skipped panels keep their previous state.");
     auto* seed = number("Seed", 2147483647);
+    auto* advanced = new QCheckBox("Edit falloff and seed");
+    form->addRow(advanced);
     auto* low = number("Falloff start (%)", 99);
     auto* high = number("Falloff end (%)");
     auto* curve = combo("Curve", {"Linear", "Smooth", "Step"});
@@ -161,6 +166,23 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
     move.setup(*grid, 2, "Move (mm)", -1000000, 1000000);
     turn.setup(*grid, 3, "Rotate (deg)", -360000, 360000);
     form->addRow(group);
+    auto* coach = new QGroupBox("Selected layer");
+    auto* help = new QLabel;
+    help->setWordWrap(true);
+    help->setMinimumWidth(300);
+    auto* notes = new QVBoxLayout(coach);
+    notes->addWidget(help);
+    form->addRow(coach);
+    const QStringList tips = {
+        "Weight sets one strength for every panel. At 50%, a 20 mm lift moves each panel 10 mm.",
+        "Period sets the repeat distance of the grid. Try Threshold to leave openings in the "
+        "pattern.",
+        "Panels get a repeatable random weight. Change the seed for a new arrangement.",
+        "Bright areas apply more of the transform. Invert to favor the dark areas.",
+        "The nearest point on the spline has full strength. Radius sets where its influence ends.",
+        "Move a helper to move the strongest effect. Adjust Radius to extend its reach.",
+        "Depth is measured forward from the camera. Radius sets the distance at which weight "
+        "reaches zero."};
     auto* hint = new QLabel;
     main->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
@@ -170,15 +192,22 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
         const int index = list->currentRow(), count = int(draft.size());
         const bool selected = index >= 0 && index < count;
         const bool space = count < LayerStack::capacity;
-        add->setEnabled(space);
+        for (auto* b : {add, lift, scatter, stripes})
+            b->setEnabled(space);
         duplicate->setEnabled(space && selected);
         remove->setEnabled(selected);
         up->setEnabled(selected && index > 0);
         down->setEnabled(selected && index + 1 < count);
-        inspector->setEnabled(selected);
+        inspector->setVisible(selected);
         if (selected) {
             auto& r = draft[index];
             list->item(index)->setText(summary(r, *node));
+            coach->setTitle(
+                QString("Layer %1   /   %2").arg(r.slot + 1).arg(kinds.value(int(r.kind) - 1)));
+            help->setText(tips.value(int(r.kind) - 1) +
+                          QString("\n\nChoose Weights to see the effect. Set Guide slot to %1 in "
+                                  "Max to inspect the applied layer.")
+                              .arg(r.slot + 1));
             node->setEnabled(r.kind >= SourceKind::spline);
             file->setEnabled(r.kind == SourceKind::image);
             browse->setEnabled(file->isEnabled());
@@ -187,17 +216,34 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
             projection->setEnabled(r.kind == SourceKind::grid ||
                                    (r.kind >= SourceKind::image && r.kind != SourceKind::camera));
         }
+        if (selected) {
+            for (auto* w : std::array<QWidget*, 5>{node, file, level, radius, projection})
+                form->setRowVisible(w, w->isEnabled());
+            for (auto* w : std::array<QWidget*, 4>{seed, low, high, curve})
+                form->setRowVisible(w, advanced->isChecked());
+        }
         bool valid = true;
         for (auto& r : draft)
             if (!r.valid() || (r.enabled() && ((r.kind == SourceKind::image && r.file.empty()) ||
                                                (r.kind >= SourceKind::spline && !r.handle))))
                 valid = false;
         buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+        preview->request([&] {
+            if (!buttons->button(QDialogButtonBox::Ok)->isEnabled())
+                return preview->clear("Choose a source and check the falloff range.");
+            int row = list->currentRow();
+            preview->draw(scene.options, &draft,
+                          row >= 0 && row < int(draft.size()) ? draft[row].slot + 1 : 0);
+        });
+        hint->setFixedWidth(390);
+        hint->setWordWrap(true);
         hint->setText(
-            !valid ? "Check source references and falloff. Start must be below end."
-            : count
-                ? "Transforms follow clipping. Panels may overlap or extend beyond the boundary."
-                : "Add a layer to control presence or transforms.");
+            !valid  ? "Check source references and falloff. Start must be below end."
+            : count ? (scene.options.clip_after
+                           ? "Layers apply before the final cut. Gold marks the trimming boundary."
+                           : "Panels can overhang the gold outline. Enable final clipping in "
+                             "Repeat to trim them.")
+                    : "Add a layer to control presence or transforms.");
     };
     auto update = [&] {
         int i = list->currentRow();
@@ -241,6 +287,7 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
             projection->setCurrentIndex(int(r.projection));
             selection->setCurrentIndex(int(r.selection));
             curve->setCurrentIndex(int(r.curve));
+            advanced->setChecked(r.low || r.high != 100 || r.seed || r.curve != Curve::linear);
             low->setValue(r.low);
             high->setValue(r.high);
             chance->setValue(r.chance);
@@ -287,6 +334,17 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, bool legacy) {
         rebuild(int(draft.size()) - 1);
     };
     QObject::connect(add, &QPushButton::clicked, &dialog, [&] { append({}); });
+    for (auto* b : {lift, scatter, stripes})
+        QObject::connect(b, &QPushButton::clicked, &dialog, [&, b] {
+            Row row;
+            row.kind = b == stripes ? SourceKind::grid : SourceKind::random;
+            if (b == lift)
+                row.move.z = scene.options.thickness_mm * 2;
+            else
+                row.selection = Selection::threshold;
+            row.radius = scene.options.width_mm * 2.5;
+            append(row);
+        });
     QObject::connect(duplicate, &QPushButton::clicked, &dialog,
                      [&] { append(draft[list->currentRow()]); });
     QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
