@@ -9,6 +9,30 @@
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
     local mm = units.decodeValue "1mm"
     local makePattern = globalVars.get #TectonFloor
+    -- Compare one changed texel against a fresh evaluation in a separate layout.
+    local patch=rectangle width:(4000*mm) length:(2500*mm)
+    local field=makePattern widthMM:95 depthMM:95 thicknessMM:10 gapMM:5 viewportQuality:0
+    addModifier patch field
+    field.layerType[1]=4
+    field.layerMoveMM[1]=[0,0,50]
+    fn makeField name changed=(
+        local image=bitmap 17 13 color:black filename:name
+        if changed do setPixels image [8,6] #(white)
+        save image
+        close image
+        bitmapTexture filename:name
+    )
+    field.layerMap[1]=makeField (folder+"\\plain.png") false
+    local initial=snapshotAsMesh patch
+    field.layerMap[1]=makeField (folder+"\\pulse.png") true
+    local moved=snapshotAsMesh patch
+    format "Bitmap kept % generated % pages %\n" field.fieldSamplesReused field.panelsBuilt field.assemblyPagesReused
+    if initial.numfaces!=12000 or moved.numfaces!=12000 or field.fieldSamplesReused<950 or field.panelsBuilt<1 or field.assemblyPagesReused<1 do throw "Bitmap incremental update"
+    field.panelCacheMB=0
+    local reference=snapshotAsMesh patch
+    if reference.numverts!=moved.numverts or patch.max.z/mm<20 do throw "Bitmap height"
+    for v=1 to moved.numverts do if (getVert moved v)!=(getVert reference v) do throw "Bitmap stale point"
+    delete patch
     local room = rectangle name:"TK_Stack" width:(280*mm) length:(60*mm) pos:([500,300,0]*mm)
     local pat = makePattern widthMM:80 depthMM:60 thicknessMM:20 gapMM:20
     addModifier room pat

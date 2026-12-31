@@ -1330,11 +1330,33 @@ void single_benchmark() {
         auto end = Clock::now();
         CHECK(std::get<Floor>(hot).mesh == references[index]);
         if (pass) {
-            CHECK(run.stats.field_reused == 99968 && run.stats.reused == 99976);
+            CHECK(run.stats.field_reused == 99968 && run.stats.reused == 99976 &&
+                  run.stats.merged_pages > 350 && run.stats.retained <= run.cache_limit);
             moves.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
         }
     }
     report("helper edit", moves);
+    run.cache_limit = 16u << 20;
+    moves.clear();
+    for (int pass = 0; pass <= 30; ++pass) {
+        const auto index = pass % 2;
+        const Point p = index ? Point{21000, 13700, 0} : Point{18700, 11300, 0};
+        layer.guides = {{p, p}};
+        Inspection trace;
+        trace.execution = &run;
+        auto begin = Clock::now();
+        auto hot = generate_floor(domain, g, 64u << 20, &trace);
+        auto end = Clock::now();
+        CHECK(std::get<Floor>(hot).mesh == references[index] &&
+              run.stats.retained <= run.cache_limit);
+        if (pass) {
+            CHECK(run.stats.field_reused > 10000 && run.stats.generated > 50000);
+            moves.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+        }
+    }
+    report("partial helper edit", moves);
+    std::cout << "partial reused fields " << run.stats.field_reused << " retained bytes "
+              << run.stats.retained << std::endl;
 }
 void scale_benchmark() {
     using Clock = std::chrono::steady_clock;
@@ -1420,6 +1442,57 @@ void spatial_tests() {
     CHECK(run.stats.retained <= run.cache_limit);
     trace.cache.prepare({});
     CHECK(trace.cache.entries[0].distances.empty());
+
+    // Cache a prefix only. A missing candidate must still run the full sampler.
+    run.cache_limit = 256u << 10;
+    l.projection = Projection::xy;
+    verify(false);
+    l.guides[0].a.y += 100;
+    verify(true);
+    CHECK(run.stats.generated > 0 && run.stats.reused > 0 && run.stats.retained <= run.cache_limit);
+    l = {};
+    l.kind = SourceKind::image;
+    l.image = {17, 13, std::vector<std::uint8_t>(221, 0)};
+    l.move.z = 50;
+    verify(false);
+    l.image.pixels.back() = 255;
+    verify(true);
+    CHECK(run.stats.generated > 0 && run.stats.retained <= run.cache_limit);
+    run.cache_limit = 4u << 20;
+    l.image.pixels.front() = 255;
+    verify(true);
+    for (size_t i = 0; i < 32; ++i) {
+        l.image.pixels[(i * 37) % 221] ^= 255;
+        verify(true);
+        CHECK(run.stats.merged_pages >= 1 && run.stats.retained <= run.cache_limit);
+        for (size_t j = 0; j < trace.probes.size(); ++j) {
+            CHECK(trace.probes[j].first == 12 * j && trace.probes[j].end == 12 * (j + 1));
+        }
+    }
+    l.image = {1, 13, std::vector<std::uint8_t>(13, 0)};
+    verify(false);
+    l.image.pixels[6] = 255;
+    verify(true);
+    l.world = true;
+    l.projection = Projection::zx;
+    verify(false);
+    l.image.pixels[2] = 255;
+    verify(true);
+    // Inserting or dropping a panel changes later offsets, even on otherwise clean pages.
+    l.world = false;
+    l.projection = Projection::xy;
+    l.selection = Selection::threshold;
+    l.image = {17, 13, std::vector<std::uint8_t>(221, 255)};
+    verify(false);
+    l.image.pixels[12 * 17] = 0;
+    verify(true);
+    CHECK(run.stats.merged_pages == 0);
+    l.image.pixels[12 * 17] = 255;
+    verify(true);
+    run.cache_limit = 0;
+    l.image.pixels[0] = 0;
+    verify(false);
+    CHECK(!run.cache && !run.stats.retained);
 }
 void viewport_tests() {
     spatial_tests();
@@ -1513,8 +1586,18 @@ void viewport_tests() {
     cfg.selected = true;
     PanelPattern projected{195, 195, 10, 5};
     ProjectionReport expected, report;
-    auto cold = std::get<Floor>(conform(domain, projected, target, cfg, expected));
-    auto async = start_refinement(stamp, domain, projected, exec, &target, cfg);
+    std::shared_ptr<ProjectionCache> index;
+    auto cold = std::get<Floor>(
+        conform(domain, projected, target, cfg, expected, 64u << 20, nullptr, &index));
+    auto stale = target;
+    stale.mesh.vertices[0].z += 15;
+    auto miss = start_refinement(stamp, domain, projected, exec, &stale, cfg, index);
+    wait(miss);
+    Execution trimmed;
+    trimmed.cache_limit = 0;
+    CHECK(miss->take(stamp, domain, trimmed, result, &report) && !report.reused);
+    CHECK(!trimmed.cache && !trimmed.stats.retained);
+    auto async = start_refinement(stamp, domain, projected, exec, &target, cfg, index);
     CHECK(async && async->matches(projected, &target, cfg) && !async->matches(projected));
     target.selected[1] = 0;
     CHECK(!async->matches(projected, &target, cfg));
@@ -1525,7 +1608,7 @@ void viewport_tests() {
     wait(async);
     CHECK(!async->take(stamp, domain, exec, result));
     CHECK(async->take(stamp, domain, exec, result, &report));
-    CHECK(report.placed == expected.placed && report.faces == expected.faces &&
+    CHECK(report.reused && report.placed == expected.placed && report.faces == expected.faces &&
           std::get<Floor>(result).mesh == cold.mesh);
     auto invalid = start_refinement(stamp, {}, g, exec);
     wait(invalid);

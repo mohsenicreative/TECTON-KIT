@@ -89,6 +89,7 @@
     )
     if pat.refinementState!=2 or pat.projectionPlaced<1 do throw "Background projection"
     local refinedMesh=snapshotAsMesh board
+    if pat.projectionCacheHit!=1 do throw "Background projection index reuse"
     if refinedMesh.numfaces!=finished.numfaces or refinedMesh.numverts!=finished.numverts do throw "Refined topology"
     for i=1 to finished.numverts do if (getVert finished i)!=(getVert refinedMesh i) do throw "Refined positions"
     for ch in #(1,4) do if (meshop.getNumMapFaces refinedMesh ch)!=finished.numfaces do throw "Refined maps"

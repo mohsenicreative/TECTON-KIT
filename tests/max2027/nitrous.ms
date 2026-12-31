@@ -260,6 +260,8 @@
         if edited.numfaces!=1200000 or pat.reusedVertices<790000 or pat.reusedVertices>=800000 or pat.reusedFaces<1190000 or pat.reusedFaces>=1200000 do throw "Single edit reuse"
         format "Field samples reused % process conversion KiB %\n" pat.fieldSamplesReused pat.totalConversionKB to:output
         if pat.fieldSamplesReused<99900 or pat.totalConversionKB>262144 or pat.totalConversionKB<pat.meshCacheKB do throw "Spatial replay or conversion budget"
+        format "Assembly pages reused % panel KiB %\n" pat.assemblyPagesReused pat.panelCacheKB to:output
+        if pat.assemblyPagesReused<350 or pat.panelCacheKB>131072 do throw "Incremental assembly"
         if pat.panelsReused<99000 do throw "Single panel reuse"
         timedCamera board pat cam 4 (mm*100) output
         pat.panelCacheMB=0
