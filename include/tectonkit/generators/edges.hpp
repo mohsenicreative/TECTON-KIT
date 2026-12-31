@@ -8,6 +8,7 @@
 namespace tectonkit {
 enum class EdgeProfile : int { off, chamfer, bevel, round };
 struct EdgeSettings {
+    bool operator==(const EdgeSettings&) const = default;
     EdgeProfile profile{};
     double width = 2, depth = 1;
     int segments = 4;

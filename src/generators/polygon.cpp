@@ -3,6 +3,7 @@
 // TECTON KIT | Original author: Mohammadreza Mohseni
 // https://github.com/mohsenicreative/TECTON-KIT
 
+#include "jobs.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -562,48 +563,31 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     if (g.repeat.fit && grid.pattern == PatternId::aligned)
         radius *= 2;
     const auto margin = g.clip_after ? g.stack.reach(radius) : 0.;
-    auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
-                        double elevation) {
-        if (checks > field_work)
-            return false;
-        field_work -= checks;
-        Point2 center{};
-        for (auto p : panel) {
-            center.x += p.x;
-            center.y += p.y;
-        }
-        center.x /= double(panel.size());
-        center.y /= double(panel.size());
-        auto sample = sample_panel(dist, key, ticks(thickness));
-        Frame pose;
-        const Point anchor{center.x, center.y, elevation};
-        Probe* probe = nullptr;
-        if (inspect && inspect->capture) {
-            auto first = out.mesh.triangles.size();
-            probe = &inspect->probes.emplace_back(Probe{anchor, {inspect->layer}, first, first});
-            if (!sample.present)
-                probe->reading.state = SampleState::blocked;
-        }
-        if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose,
-                                                 probe ? &probe->reading : nullptr,
-                                                 inspect ? &inspect->cache : nullptr))
-            return true;
-        const double height = mm(sample.height);
-        const auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
+    std::vector<detail::Job> jobs;
+    bool scheduled = inspect && inspect->execution;
+    auto build = [&](const detail::Job& job, Floor& output, std::size_t& bytesLeft,
+                     std::size_t& workLeft, FloorError& reason) {
+        auto& panel = job.ring;
+        auto& pose = job.pose;
+        auto key = job.key;
+        auto anchor = job.anchor;
+        auto elevation = anchor.z;
+        auto height = job.height;
+        auto* element = job.element < 0 ? nullptr : &g.motif.elements[std::size_t(job.element)];
+
+        const auto first = output.mesh.triangles.size(), start = output.mesh.vertices.size();
         auto finish = [&](const SurfaceData* source) {
-            if (probe)
-                probe->end = out.mesh.triangles.size();
             if (g.edges.profile != EdgeProfile::off &&
-                out.rim_chart.size() < out.mesh.triangles.size()) {
-                auto extra = out.mesh.triangles.size() - out.rim_chart.size();
-                if (extra > budget) {
-                    failure = FloorError::budget;
+                output.rim_chart.size() < output.mesh.triangles.size()) {
+                auto extra = output.mesh.triangles.size() - output.rim_chart.size();
+                if (extra > bytesLeft) {
+                    reason = FloorError::budget;
                     return false;
                 }
-                budget -= extra;
-                out.rim_chart.resize(out.mesh.triangles.size());
+                bytesLeft -= extra;
+                output.rim_chart.resize(output.mesh.triangles.size());
             }
-            if (!detail::shade(out, first, start, g.edges, budget, work, failure))
+            if (!detail::shade(output, first, start, g.edges, bytesLeft, workLeft, reason))
                 return false;
             if (!source && !g.surface.active())
                 return true;
@@ -614,14 +598,14 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             };
             Point origin{anchor.x + pose.origin.x, anchor.y + pose.origin.y,
                          anchor.z + pose.origin.z};
-            return finish_surface(out, g.surface, key, first, start, origin, direction(x, y),
-                                  direction(-y, x), source, budget, failure);
+            return finish_surface(output, g.surface, key, first, start, origin, direction(x, y),
+                                  direction(-y, x), source, bytesLeft, reason);
         };
         if (element && !element->mesh.vertices.empty()) {
             const auto& shape = element->choose(key, grid.seed);
-            return emit_mesh(out, bands, g.projection_mask, shape, panel, anchor, height, pose,
-                             boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), work, budget,
-                             failure) &&
+            return emit_mesh(output, bands, g.projection_mask, shape, panel, anchor, height, pose,
+                             boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), workLeft,
+                             bytesLeft, reason) &&
                    finish(&shape);
         }
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
@@ -649,11 +633,11 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         }
         auto cut = whole ? std::variant<Cap, Error>(fan(panel))
                    : g.clip_after
-                       ? clip_prism(boundary, base, rise, work, excluded, g.projection_mask)
-                       : clip_panel(boundary, panel, work);
+                       ? clip_prism(boundary, base, rise, workLeft, excluded, g.projection_mask)
+                       : clip_panel(boundary, panel, workLeft);
         if (auto* error = std::get_if<Error>(&cut)) {
             if (*error != Error::limit)
-                failure =
+                reason =
                     *error == Error::allocation ? FloorError::allocation : FloorError::invalid_mesh;
             return false;
         }
@@ -668,27 +652,78 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         }
         const double length = std::hypot(dx, dy);
         if (!(length > 0)) {
-            failure = FloorError::invalid_mesh;
+            reason = FloorError::invalid_mesh;
             return false;
         }
-        if (!extrude(out, std::get<Cap>(cut), mm(sample.height), mm(ticks(g.minimum_cut_mm)),
-                     {dx / length, dy / length}, g.edges, budget)) {
-            failure = FloorError::budget;
+        if (!extrude(output, std::get<Cap>(cut), height, mm(ticks(g.minimum_cut_mm)),
+                     {dx / length, dy / length}, g.edges, bytesLeft)) {
+            reason = FloorError::budget;
             return false;
         }
         if (whole || (!g.clip_after && (!g.stack.rows.empty() || elevation != 0)))
-            for (auto i = start; i < out.mesh.vertices.size(); ++i) {
-                auto& p = out.mesh.vertices[i];
+            for (auto i = start; i < output.mesh.vertices.size(); ++i) {
+                auto& p = output.mesh.vertices[i];
                 p = pose.apply({p.x - anchor.x, p.y - anchor.y, p.z});
                 p.x += anchor.x;
                 p.y += anchor.y;
                 p.z += elevation;
                 if (!(std::abs(p.x) <= 1e7 && std::abs(p.y) <= 1e7 && std::abs(p.z) <= 1e7)) {
-                    failure = FloorError::invalid_dimensions;
+                    reason = FloorError::invalid_dimensions;
                     return false;
                 }
             }
         return finish(nullptr);
+    };
+    auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
+                        double elevation) {
+        if (scheduled && jobs.size() >= 65536)
+            return false;
+        if (scheduled && jobs.size() % 64 == 0 && cancelled(inspect)) {
+            failure = FloorError::cancelled;
+            return false;
+        }
+        if (checks > field_work)
+            return false;
+        field_work -= checks;
+        Point2 center{};
+        for (auto p : panel) {
+            center.x += p.x;
+            center.y += p.y;
+        }
+        center.x /= double(panel.size());
+        center.y /= double(panel.size());
+        auto sample = sample_panel(dist, key, ticks(thickness));
+        Frame pose;
+        const Point anchor{center.x, center.y, elevation};
+        Probe* probe = nullptr;
+        if (inspect && inspect->capture) {
+            auto first = out.mesh.triangles.size();
+            probe = &inspect->probes.emplace_back(Probe{anchor, {inspect->layer}, first, first});
+            if (!sample.present)
+                probe->reading.state = SampleState::blocked;
+        }
+        if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose,
+                                                 probe ? &probe->reading : nullptr,
+                                                 inspect ? &inspect->cache : nullptr)) {
+            if (scheduled)
+                jobs.push_back({{}, key, {}, anchor, 0, -1, false});
+            return true;
+        }
+        detail::Job job{panel,
+                        key,
+                        pose,
+                        anchor,
+                        mm(sample.height),
+                        element ? int(element - g.motif.elements.data()) : -1,
+                        true};
+        if (scheduled) {
+            jobs.push_back(std::move(job));
+            return true;
+        }
+        bool built = build(job, out, budget, work, failure);
+        if (probe)
+            probe->end = out.mesh.triangles.size();
+        return built;
     };
     const bool ok =
         grid.pattern == PatternId::motif
@@ -705,6 +740,8 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                   g.repeat, margin);
     if (!ok)
         return failure;
+    if (scheduled)
+        return detail::run_jobs(g, boundary, jobs, budget, *inspect, build);
     if (!out.occupied_tiles)
         return FloorError::empty;
     if (!valid_triangles(out.mesh))

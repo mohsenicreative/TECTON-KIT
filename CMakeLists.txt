@@ -25,6 +25,7 @@ tecton_defaults(tecton_core)
 
 add_library(tecton_generators STATIC
     src/generators/grid.cpp
+    src/generators/execution.cpp
     src/generators/distribution.cpp
     src/generators/openings.cpp
     src/generators/path.cpp
@@ -37,7 +38,8 @@ add_library(tecton_generators STATIC
     src/generators/surface.cpp
     src/generators/polygon.cpp
 )
-target_link_libraries(tecton_generators PUBLIC tecton_core)
+find_package(Threads REQUIRED)
+target_link_libraries(tecton_generators PUBLIC tecton_core PRIVATE Threads::Threads)
 tecton_defaults(tecton_generators)
 
 option(TECTON_MAX2027 "Build the 3ds Max 2027 plug-ins" OFF)
@@ -49,7 +51,7 @@ if(BUILD_TESTING)
     add_executable(floor_tests tests/floor.cpp)
     target_link_libraries(floor_tests PRIVATE tecton_generators)
     tecton_defaults(floor_tests)
-    foreach(suite IN ITEMS clipping invalid pattern distribution openings path bending conform direct inspection edges expanded polygon layers procedural motifs variants surfaces limits)
+    foreach(suite IN ITEMS clipping invalid pattern distribution openings path bending conform direct execution inspection edges expanded polygon layers procedural motifs variants surfaces limits)
         add_test(NAME floor.${suite} COMMAND floor_tests ${suite})
     endforeach()
     add_executable(grid_tests tests/grid.cpp)

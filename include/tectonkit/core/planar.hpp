@@ -10,6 +10,7 @@
 
 namespace tectonkit::planar {
 struct Point2 {
+    bool operator==(const Point2&) const = default;
     double x, y;
 };
 using Ring = std::vector<Point2>;

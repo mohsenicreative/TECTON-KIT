@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
@@ -179,6 +180,8 @@ void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
 
 FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g, std::size_t budget,
                            Inspection* inspect) try {
+    if (cancelled(inspect))
+        return FloorError::cancelled;
     if (inspect)
         inspect->reset();
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
@@ -246,6 +249,11 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
     traverse(r, w, d, gap, g, u, v, h, [&](const Tile& tile) {
         if (!ok)
             return;
+        if (cancelled(inspect)) {
+            ok = false;
+            failure = FloorError::cancelled;
+            return;
+        }
         auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         const auto& kept = filter.apply(r, tile, minimum, out.discarded_pieces);
         emit(out, kept, tile, static_cast<double>(tile.height) / planar::ticks_per_mm, cache);

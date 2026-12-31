@@ -7,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <tuple>
 
@@ -555,6 +556,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     auto width = route->width, height = options.path.height;
     Inspection trace;
     if (inspect) {
+        trace.execution = inspect->execution;
         trace.layer = inspect->layer;
         trace.cache = std::move(inspect->cache);
     }
@@ -598,6 +600,8 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     Sweep sweep{*route, options.path.bend, *flat, result, budget};
     std::size_t index = 0;
     for (auto& probe : trace.probes) {
+        if (cancelled(inspect))
+            return FloorError::cancelled;
         if (probe.first == probe.end) {
             probe.first = probe.end = result.mesh.triangles.size();
             continue;

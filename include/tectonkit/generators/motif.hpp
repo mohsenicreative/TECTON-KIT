@@ -9,6 +9,7 @@
 
 namespace tectonkit {
 struct SurfaceData {
+    bool operator==(const SurfaceData&) const = default;
     std::vector<std::uint16_t> materials;
     Mesh uv; // Channel 1. Degenerate texture triangles are legal.
     std::array<Mesh, SurfaceSettings::channels - 1> extra{};
@@ -22,11 +23,13 @@ struct SurfaceData {
     }
 };
 struct MeshChoice : SurfaceData {
+    bool operator==(const MeshChoice&) const = default;
     Mesh mesh{};
     std::vector<std::uint8_t> visible{};
     int weight = 100;
 };
 struct Element : MeshChoice {
+    bool operator==(const Element&) const = default;
     static constexpr int max_choices = 8;
     int id = 0;
     bool enabled = true;
@@ -39,6 +42,7 @@ struct Element : MeshChoice {
     Point dimensions(PanelKey key, int seed) const noexcept;
 };
 struct Motif {
+    bool operator==(const Motif&) const = default;
     static constexpr int capacity = 32;
     static constexpr std::size_t max_vertices = 8192, max_faces = 16384;
     double width = 600, depth = 300;

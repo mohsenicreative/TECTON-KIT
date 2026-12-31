@@ -11,8 +11,10 @@
 #include <map>
 #include <string_view>
 #include <tectonkit/generators/conform.hpp>
+#include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
+#include <thread>
 
 using namespace tectonkit;
 using namespace tectonkit::planar;
@@ -433,6 +435,17 @@ void direct_tests() {
     CHECK(near(solid(tri), 20000) && r.placed == 1 && r.marks.size() == 1 && !r.reused &&
           !r.refined);
     CHECK(run().mesh == tri.mesh && r.reused);
+    auto previous = cache;
+    Execution exec;
+    Inspection monitor;
+    monitor.execution = &exec;
+    int checks = 0;
+    exec.poll = [&] { return ++checks == 2; };
+    t.selected[1] = 1;
+    CHECK(std::get<FloorError>(conform({}, g, t, p, r, 64000000, &monitor, &cache)) ==
+          FloorError::cancelled);
+    CHECK(cache == previous);
+    t.selected[1] = 0;
     p.exact = true;
     CHECK(near(solid(run({rect(0, 0, 50, 80)})), 5000));
     t.selected[1] = 1;
@@ -1005,6 +1018,129 @@ void procedural() {
     }
 }
 // Opt-in benchmark. A timing result never decides whether the test passes.
+void execution_tests(bool benchmark) {
+    const Boundary domain{rect(0, 0, 3200, 2400)};
+    PanelPattern g{98, 78, 8, 2};
+    g.edges.profile = EdgeProfile::round;
+    g.edges.segments = 3;
+    g.edges.width = 1;
+    g.edges.smooth = g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::panel;
+    g.surface.maps[1].mode = Mapping::continuous;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {3, 1};
+    Inspection trace;
+    Execution execution;
+    trace.execution = &execution;
+    auto run = [&](Inspection* inspect) {
+        auto result = generate_floor(domain, g, 64 * 1024 * 1024, inspect);
+        CHECK(std::holds_alternative<Floor>(result));
+        return std::get<Floor>(std::move(result));
+    };
+    auto match = [](const Floor& a, const Floor& b) {
+        CHECK(a.mesh == b.mesh && a.visible == b.visible && a.normals == b.normals &&
+              a.smoothing == b.smoothing && a.rim_chart == b.rim_chart);
+        CHECK(a.occupied_tiles == b.occupied_tiles && a.discarded_pieces == b.discarded_pieces &&
+              a.surfaces.size() == b.surfaces.size());
+        for (std::size_t i = 0; i < a.surfaces.size(); ++i)
+            CHECK(a.surfaces[i].first_face == b.surfaces[i].first_face &&
+                  a.surfaces[i] == b.surfaces[i]);
+    };
+    auto reference = run(nullptr);
+    execution.workers = 4;
+    execution.cache_limit = 64 * 1024 * 1024;
+    auto parallel = run(&trace);
+    match(reference, parallel);
+    CHECK(execution.stats.workers == 4 && execution.stats.generated >= 960 &&
+          execution.stats.reused == 0);
+    auto built = execution.stats.generated;
+    match(reference, run(&trace));
+    CHECK(execution.stats.generated == 0 && execution.stats.reused == built &&
+          execution.stats.retained <= execution.cache_limit);
+    if (benchmark) {
+        for (int mode = 0; mode < 4; ++mode) {
+            execution.workers = mode == 1 ? 1 : 4;
+            std::vector<double> times;
+            for (int i = 0; i < 5; ++i) {
+                if (mode != 3)
+                    execution.cache.reset();
+                auto before = std::chrono::steady_clock::now();
+                auto f = run(mode == 0 ? nullptr : &trace);
+                times.push_back(std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - before)
+                                    .count());
+                match(reference, f);
+            }
+            std::sort(times.begin(), times.end());
+            std::cout << "mode " << mode << " median ms " << times[2] << " faces "
+                      << reference.mesh.triangles.size() << std::endl;
+        }
+        return;
+    }
+    auto cached = execution.cache;
+    std::stop_source stop;
+    execution.stop = stop.get_token();
+    stop.request_stop();
+    CHECK(std::get<FloorError>(generate_floor(domain, g, 100000000, &trace)) ==
+          FloorError::cancelled);
+    execution.stop = {};
+    auto owner = std::this_thread::get_id();
+    int polls = 0;
+    execution.poll = [&] {
+        CHECK(std::this_thread::get_id() == owner);
+        return ++polls >= 22;
+    };
+    g.edges.width = 1.5;
+    CHECK(std::get<FloorError>(generate_floor(domain, g, 100000000, &trace)) ==
+          FloorError::cancelled);
+    CHECK(cached == execution.cache);
+    execution.poll = {};
+    g.edges.width = 1;
+    CHECK(std::get<FloorError>(generate_floor(domain, g, 500, &trace)) == FloorError::budget);
+    g.repeat.count = 4;
+    g.repeat.extra[1].z = 4;
+    auto changed = run(&trace);
+    match(run(nullptr), changed);
+    CHECK(execution.stats.reused > 0 && execution.stats.generated > 0);
+    g.surface.maps[0].size.x = 83;
+    match(run(nullptr), run(&trace));
+    CHECK(!execution.stats.reused);
+    // Retaining a strict subset must still reconstruct the entire result in order.
+    execution.cache_limit = 1024 * 1024;
+    match(run(nullptr), run(&trace));
+    CHECK(execution.stats.retained <= execution.cache_limit);
+    match(run(nullptr), run(&trace));
+    CHECK(execution.stats.generated > 0 && execution.stats.reused > 0);
+    CHECK(execution.stats.retained <= execution.cache_limit);
+    execution.cache_limit = 1;
+    match(run(nullptr), run(&trace));
+    CHECK(!execution.cache && execution.stats.retained == 0);
+    execution.cache_limit = 0;
+    g = PanelPattern{98, 78, 8, 2};
+    g.repeat.count = 1;
+    auto identical = run(&trace);
+    CHECK(!execution.cache);
+    auto batch = std::get<Instances>(instances(identical, trace));
+    CHECK(batch.prototypes.size() == 1 && batch.placements.size() == 960);
+    for (auto& instance : batch.placements)
+        CHECK(instance.prototype == 0);
+    auto boxes = std::get<Floor>(proxies(identical, trace, 32));
+    CHECK(boxes.occupied_tiles == 32 && boxes.mesh.triangles.size() == 384 && solid(boxes) > 0);
+    CHECK(std::get<FloorError>(instances(identical, trace, 20)) == FloorError::work_limit);
+    CHECK(std::get<FloorError>(proxies(identical, trace, 0)) == FloorError::invalid_dimensions);
+    auto malformed = trace;
+    malformed.probes.front().first = 1;
+    CHECK(std::get<FloorError>(instances(identical, malformed)) == FloorError::invalid_mesh);
+    CHECK(std::get<FloorError>(proxies(identical, malformed, 32)) == FloorError::invalid_mesh);
+    identical.visible[0] ^= 1;
+    CHECK(std::get<Instances>(instances(identical, trace)).prototypes.size() == 2);
+    for (int i = 0; i <= 19; ++i) {
+        g.distribution.pattern = PatternId(i);
+        g.angle_degrees = 23;
+        g.repeat = {};
+        match(run(nullptr), run(&trace));
+    }
+}
 void projection_benchmark() {
     TargetMesh t;
     constexpr unsigned size = 320;
@@ -1735,6 +1871,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "execution" || suite == "execution_benchmark")
+        execution_tests(suite == "execution_benchmark");
     else if (suite == "projection_benchmark")
         projection_benchmark();
     else if (suite == "inspection_benchmark")

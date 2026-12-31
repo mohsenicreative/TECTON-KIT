@@ -41,6 +41,7 @@ struct Distribution {
     [[nodiscard]] PatternId resolve(bool stagger) const noexcept;
 };
 struct PanelKey {
+    bool operator==(const PanelKey&) const = default;
     planar::Tick row, column;
 };
 struct PanelSample {

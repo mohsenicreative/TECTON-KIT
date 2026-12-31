@@ -15,7 +15,9 @@ struct Probe {
 struct GuideLine {
     Point a, b;
 };
+class Execution;
 struct Inspection {
+    Execution* execution = nullptr;
     int layer = 0;
     bool capture = true;
     DistanceCache cache;

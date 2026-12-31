@@ -57,7 +57,8 @@ enum class FloorError {
     invalid_path,
     invalid_openings,
     invalid_target,
-    no_projection
+    no_projection,
+    cancelled
 };
 struct SurfaceRange : SurfaceData {
     std::size_t first_face = 0;

@@ -8,6 +8,7 @@
 #include <map>
 #include <numeric>
 #include <tectonkit/generators/conform.hpp>
+#include <tectonkit/generators/execution.hpp>
 
 namespace tectonkit {
 namespace {
@@ -19,6 +20,11 @@ Point cross(Point a, Point b) {
 }
 double len(Point p) { return std::hypot(p.x, p.y, p.z); }
 Point unit(Point p) { return mul(p, 1 / len(p)); }
+struct Interrupted {};
+void checkpoint(Inspection* inspect, std::size_t iteration = 0) {
+    if (iteration % 1024 == 0 && cancelled(inspect))
+        throw Interrupted{};
+}
 struct Face {
     std::size_t id;
     Point a, u, v, n;
@@ -47,7 +53,9 @@ struct Index {
     std::vector<Point> normals;
     std::vector<Box> boxes;
     Index(const Mesh& m, const ConformSettings& p) : mesh(m), settings(p) {}
-    std::size_t build(std::size_t first, std::size_t end) {
+    std::size_t build(std::size_t first, std::size_t end, Inspection* inspect) {
+        if (end - first >= 4096)
+            checkpoint(inspect);
         Box b;
         b.first = first;
         b.end = end;
@@ -66,12 +74,12 @@ struct Index {
                              [&](auto& a, auto& c) {
                                  return std::pair{center(a), a.id} < std::pair{center(c), c.id};
                              });
-            build(first, mid);
-            boxes[id].right = build(mid, end);
+            build(first, mid, inspect);
+            boxes[id].right = build(mid, end, inspect);
         }
         return id;
     }
-    bool init(const TargetMesh& target, ProjectionReport& report) {
+    bool init(const TargetMesh& target, ProjectionReport& report, Inspection* inspect) {
         if (mesh.vertices.size() > 500000 || mesh.triangles.empty() ||
             mesh.triangles.size() > 250000 ||
             (settings.selected && target.selected.size() != mesh.triangles.size()))
@@ -81,6 +89,7 @@ struct Index {
                 return false;
         normals.resize(mesh.vertices.size());
         for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+            checkpoint(inspect, i);
             if (settings.selected && !target.selected[i])
                 continue;
             auto tri = mesh.triangles[i];
@@ -105,7 +114,7 @@ struct Index {
         for (auto& n : normals)
             if (n.z > 0)
                 n = unit(n);
-        build(0, faces.size());
+        build(0, faces.size(), inspect);
         return true;
     }
     bool query(std::size_t node, Point p, Hit& hit, std::size_t& work) const {
@@ -189,11 +198,13 @@ void split_edges(std::vector<std::uint8_t>& bits) {
 
 // Orient all projected triangles consistently, then cancel shared interior edges.
 // Single-sided boundaries may contain holes or separate selected islands.
-bool perimeter(const Index& index, planar::Boundary& mask) {
+bool perimeter(const Index& index, planar::Boundary& mask, Inspection* inspect) {
     using Pair = std::pair<unsigned, unsigned>;
     std::map<Pair, int> edges;
     auto& m = index.mesh;
+    std::size_t visited = 0;
     for (auto& f : index.faces) {
+        checkpoint(inspect, visited++);
         auto tri = m.triangles[f.id];
         if (cross(f.u, f.v).z < 0)
             std::swap(tri[0], tri[1]);
@@ -260,6 +271,7 @@ bool perimeter(const Index& index, planar::Boundary& mask) {
     }
     auto same = [](P a, P b) { return a.x == b.x && a.y == b.y; };
     for (std::size_t i = 0; i < segments.size(); ++i) {
+        checkpoint(inspect, i);
         auto [a, b] = segments[i];
         for (std::size_t j = 0; j < i; ++j) {
             auto [c, d] = segments[j];
@@ -309,7 +321,7 @@ struct Basis {
     Point place(Point p, std::size_t id) const {
         return frames.empty() || id == SIZE_MAX ? p : frames[id].place(p);
     }
-    bool flatten(TargetMesh& t, const Mesh& m, bool selected) {
+    bool flatten(TargetMesh& t, const Mesh& m, bool selected, Inspection* inspect) {
         using Edge = std::pair<unsigned, unsigned>;
         std::map<Edge, std::size_t> owners;
         const auto count = m.triangles.size();
@@ -319,6 +331,7 @@ struct Basis {
         auto& uv = t.mesh.vertices;
         frames.resize(count);
         for (std::size_t i = 0; i < count; ++i) {
+            checkpoint(inspect, i);
             if (selected && !t.selected[i])
                 continue;
             auto tri = m.triangles[i];
@@ -340,6 +353,7 @@ struct Basis {
             }
         }
         for (std::size_t root = 0; root < count; ++root) {
+            checkpoint(inspect, root);
             if (visited[root] || (selected && !t.selected[root]))
                 continue;
             auto tri = m.triangles[root];
@@ -362,6 +376,7 @@ struct Basis {
             queue.push_back(root);
             visited[root] = true;
             for (std::size_t head = 0; head < queue.size(); ++head) {
+                checkpoint(inspect, head);
                 auto face = queue[head];
                 auto ids = m.triangles[face];
                 auto i = ids[0], j = ids[1], k = ids[2];
@@ -438,6 +453,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         (p.selected && target.selected.size() != target.mesh.triangles.size()) ||
         (p.preserve && !input.empty()))
         return FloorError::invalid_target;
+    checkpoint(inspect);
     bool direct = input.empty();
     auto cfg = p;
     cfg.exact |= direct;
@@ -453,14 +469,15 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                 if (!(std::abs(v.x) <= 1e7 && std::abs(v.y) <= 1e7 && std::abs(v.z) <= 1e7))
                     return FloorError::invalid_target;
             prepared->flat = target;
-            if (!prepared->basis.flatten(prepared->flat, target.mesh, p.selected))
+            if (!prepared->basis.flatten(prepared->flat, target.mesh, p.selected, inspect))
                 return FloorError::invalid_target;
         }
-        if (!prepared->index.init(p.preserve ? prepared->flat : prepared->source, report))
+        if (!prepared->index.init(p.preserve ? prepared->flat : prepared->source, report, inspect))
             return FloorError::invalid_target;
         prepared->ignored = report.ignored;
-        if (cfg.exact && !perimeter(prepared->index, prepared->mask))
+        if (cfg.exact && !perimeter(prepared->index, prepared->mask, inspect))
             return FloorError::invalid_target;
+        checkpoint(inspect);
         if (cache)
             *cache = prepared;
     }
@@ -479,6 +496,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
     }
     Inspection trace;
     if (inspect) {
+        trace.execution = inspect->execution;
         trace.layer = inspect->layer;
         trace.cache = std::move(inspect->cache);
     }
@@ -501,6 +519,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
 
     std::size_t surface = 0, work = 16000000;
     for (auto& probe : trace.probes) {
+        if (cancelled(inspect))
+            return FloorError::cancelled;
         auto first = probe.first, end = probe.end;
         probe.first = probe.end = out.mesh.triangles.size();
         if (first == end)
@@ -687,6 +707,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         inspect->guides = std::move(trace.guides);
     }
     return out;
+} catch (const Interrupted&) {
+    return FloorError::cancelled;
 } catch (const std::bad_alloc&) {
     return FloorError::allocation;
 }
