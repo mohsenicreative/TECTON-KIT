@@ -14,6 +14,7 @@
 #include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
+#include <tectonkit/generators/viewport.hpp>
 #include <thread>
 
 using namespace tectonkit;
@@ -1223,6 +1224,99 @@ void execution_tests(bool benchmark) {
     match(run(nullptr), run(&trace));
     CHECK(execution.stats.workers == 1);
 }
+void viewport_tests() {
+    CHECK(use_bounds(100, 1000, 1920, 320));
+    CHECK(use_bounds(100, 1000, 3500, 320, true));
+    CHECK(!use_bounds(100, 1000, 3900, 320, true));
+    Cluster points;
+    for (int i = 0; i < 128; ++i) {
+        double x = (i * 31) % 128;
+        points.push_back({{x, 0, 0}, {x + 1, 1, 1}});
+    }
+    auto chunks = partition_preview(points);
+    CHECK(chunks.size() == 2 && chunks == partition_preview(points));
+    CHECK(chunks[0].size() == 64 && chunks[1].front().low.x == 64);
+    std::array<ClipPlane, 4> planes{};
+    planes[0] = {{-1, 0, 0}, 63};
+    CHECK(outside(chunks[1].front(), planes));
+    CHECK(!outside(chunks[0].back(), planes));
+    CHECK(partition_preview(Cluster(20000, points.front())).size() == 32);
+    CHECK(partition_preview(Cluster(20001, points.front())).empty());
+    points.front().low.y = NAN;
+    CHECK(partition_preview(points).empty());
+    CHECK(!use_bounds(100, 500, 1920, 320));
+    CHECK(!use_bounds(200, 1000, 1920, 320));
+    CHECK(!use_bounds(100, 1000, 3200, 320));
+    CHECK(!use_bounds(0, 1000, 3200, 320));
+    CHECK(!use_bounds(100, 0, 3200, 320));
+    CHECK(!use_bounds(100, INFINITY, 3200, 320));
+    CHECK(!use_bounds(NAN, 1000, 3200, 320));
+    CHECK(!use_bounds(100, 1000, 0, 320));
+    auto owner = std::this_thread::get_id();
+    Execution exec;
+    exec.poll = [owner] {
+        CHECK(owner == std::this_thread::get_id());
+        return false;
+    };
+    PanelPattern g{98, 78, 8, 2};
+    g.edges.profile = EdgeProfile::round;
+    g.edges.width = 1;
+    g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::panel;
+    auto domain = Boundary{rect(0, 0, 3200, 2400)};
+    auto ref = std::get<Floor>(generate_floor(domain, g));
+    auto wait = [](auto& task) {
+        CHECK(task != nullptr);
+        auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!task->ready() && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(task->ready());
+    };
+    PreviewStamp stamp{12, 34, 56};
+    Inspection trace;
+    trace.execution = &exec;
+    exec.preview_limit = 96;
+    CHECK(std::holds_alternative<Floor>(generate_floor(domain, g, 64000000, &trace)));
+    auto ticket = start_refinement(stamp, domain, g, exec);
+    g.thickness_mm = 40;
+    wait(ticket);
+    FloorResult result = FloorError::cancelled;
+    CHECK(!ticket->take({13, 34, 56}, domain, exec, result));
+    CHECK(!ticket->take({12, 35, 56}, domain, exec, result));
+    CHECK(!ticket->take({12, 34, 57}, domain, exec, result));
+    CHECK(!ticket->take(stamp, room, exec, result));
+    CHECK(ticket->take(stamp, domain, exec, result));
+    CHECK(!ticket->take(stamp, domain, exec, result));
+    auto& actual = std::get<Floor>(result);
+    CHECK(actual.mesh == ref.mesh && actual.normals == ref.normals &&
+          actual.visible == ref.visible);
+    CHECK(actual.surfaces.size() == ref.surfaces.size() && exec.stats.reused > 0);
+    for (std::size_t i = 0; i < ref.surfaces.size(); i++)
+        CHECK(actual.surfaces[i] == ref.surfaces[i]);
+    auto stopped = start_refinement(stamp, domain, g, exec);
+    CHECK(stopped != nullptr);
+    stopped->cancel();
+    wait(stopped);
+    CHECK(!stopped->take(stamp, domain, exec, result));
+    g.stack.rows.emplace_back().move.z = 33;
+    auto layered = start_refinement(stamp, domain, g, exec);
+    CHECK(layered && layered->matches(g));
+    g.stack.rows.front().move.z = 0;
+    CHECK(!layered->matches(g));
+    wait(layered);
+    CHECK(layered->take(stamp, domain, exec, result));
+    CHECK(std::get<Floor>(result).mesh.vertices.front().z >= 33);
+    g.stack.rows.clear();
+    auto invalid = start_refinement(stamp, {}, g, exec);
+    wait(invalid);
+    CHECK(!invalid->take(stamp, {}, exec, result));
+    auto draining = start_refinement(stamp, domain, g, exec);
+    CHECK(draining != nullptr);
+    shutdown_refinements();
+    CHECK(draining->ready());
+    CHECK(!start_refinement(stamp, domain, g, exec));
+    shutdown_workers();
+}
 void projection_benchmark() {
     TargetMesh t;
     constexpr unsigned size = 320;
@@ -1955,6 +2049,8 @@ int main(int argc, char** argv) {
         procedural();
     else if (suite == "execution" || suite == "execution_benchmark")
         execution_tests(suite == "execution_benchmark");
+    else if (suite == "viewport")
+        viewport_tests();
     else if (suite == "projection_benchmark")
         projection_benchmark();
     else if (suite == "inspection_benchmark")

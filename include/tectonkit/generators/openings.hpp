@@ -8,11 +8,13 @@
 namespace tectonkit {
 enum class CutKind : int { door = 1, window, spline };
 struct Opening {
+    bool operator==(const Opening&) const = default;
     CutKind kind = CutKind::door;
     double u = 0, v = 0, width = 900, height = 2100;
     planar::Ring profile;
 };
 struct Openings {
+    bool operator==(const Openings&) const = default;
     static constexpr int capacity = 16;
     double border = 0, clearance = 0;
     std::vector<Opening> cuts;

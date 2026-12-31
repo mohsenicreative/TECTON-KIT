@@ -11,6 +11,7 @@
 
 namespace tectonkit {
 struct GrayField {
+    bool operator==(const GrayField&) const = default;
     std::size_t width = 0, height = 0;
     std::vector<std::uint8_t> pixels;
     double sample(double u, double v) const noexcept;
@@ -20,6 +21,7 @@ enum class Selection : int { transform_only, threshold, ordered, probability };
 enum class Curve : int { linear, smooth, step };
 enum class Projection : int { xy, yz, zx, xyz };
 struct LayerSettings {
+    bool operator==(const LayerSettings&) const = default;
     SourceKind kind = SourceKind::uniform;
     Selection selection{};
     Curve curve{};
@@ -36,6 +38,7 @@ struct Segment3 {
     bool operator==(const Segment3&) const = default;
 };
 struct Layer : LayerSettings {
+    bool operator==(const Layer&) const = default;
     int id = 1;
     std::vector<Segment3> guides; // world mm
     GrayField image;
@@ -68,6 +71,7 @@ struct DistanceCache {
     void prepare(const struct LayerStack&);
 };
 struct LayerStack {
+    bool operator==(const LayerStack&) const = default;
     static constexpr int capacity = 16;
     static constexpr std::size_t max_segments = 1024, max_side = 4096;
     static constexpr std::size_t pixel_limit = 32 * 1024 * 1024;

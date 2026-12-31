@@ -1,0 +1,178 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+// TECTON KIT | Original author: Mohammadreza Mohseni
+// https://github.com/mohsenicreative/TECTON-KIT
+
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <tectonkit/generators/viewport.hpp>
+#include <thread>
+
+namespace tectonkit {
+bool use_bounds(double span, double width, int pixels, int threshold, bool previous) noexcept {
+    return std::isfinite(span) && std::isfinite(width) && span > 0 && width > 0 && pixels > 0 &&
+           threshold > 0 && span / width * pixels < threshold * (previous ? 1.2 : 1.);
+}
+bool outside(const PreviewBox& box, const std::array<ClipPlane, 4>& planes) noexcept {
+    for (auto [n, d] : planes) {
+        auto x = n.x * (n.x >= 0 ? box.high.x : box.low.x);
+        auto y = n.y * (n.y >= 0 ? box.high.y : box.low.y);
+        auto z = n.z * (n.z >= 0 ? box.high.z : box.low.z);
+        double margin = 1e-5 * (1 + std::abs(x) + std::abs(y) + std::abs(z) + std::abs(d));
+        if (x + y + z + d < -margin)
+            return true;
+    }
+    return false;
+}
+std::vector<Cluster> partition_preview(Cluster boxes) {
+    if (boxes.empty() || boxes.size() > 20000)
+        return {};
+    for (auto b : boxes)
+        if (!(b.high.x > b.low.x && b.high.y > b.low.y && b.high.z > b.low.z &&
+              std::isfinite(b.high.x - b.low.x) && std::isfinite(b.high.y - b.low.y) &&
+              std::isfinite(b.high.z - b.low.z)))
+            return {};
+    std::vector<Cluster> out;
+    // Bound submissions for large views while keeping small edits local.
+    const auto capacity = std::max<std::ptrdiff_t>(64, (boxes.size() + 31) / 32);
+    auto split = [&](auto& self, auto first, auto last) -> void {
+        if (last - first <= capacity) {
+            out.emplace_back(first, last);
+            return;
+        }
+        auto center = [](const PreviewBox& b) {
+            return std::array{b.low.x * .5 + b.high.x * .5, b.low.y * .5 + b.high.y * .5,
+                              b.low.z * .5 + b.high.z * .5};
+        };
+        auto lo = center(*first), hi = lo;
+        for (auto it = first; it != last; ++it) {
+            auto v = center(*it);
+            for (int j = 0; j < 3; ++j) {
+                lo[j] = std::min(lo[j], v[j]);
+                hi[j] = std::max(hi[j], v[j]);
+            }
+        }
+        int axis = 0;
+        for (int j = 1; j < 3; ++j)
+            if (hi[j] - lo[j] > hi[axis] - lo[axis])
+                axis = j;
+        std::stable_sort(first, last,
+                         [&](auto& a, auto& b) { return center(a)[axis] < center(b)[axis]; });
+        auto mid = first + (last - first) / 2;
+        self(self, first, mid);
+        self(self, mid, last);
+    };
+    split(split, boxes.begin(), boxes.end());
+    return out;
+}
+Refinement::Refinement(PreviewStamp id, const planar::Boundary& rings, const PanelPattern& options,
+                       const Execution& source)
+    : pattern(options), stamp(id), input(rings) {
+    run.workers = source.workers;
+    run.maximum = source.maximum;
+    run.cache_limit = source.cache_limit;
+    run.cache = source.cache;
+    run.stop = stop.get_token();
+}
+void Refinement::compute() noexcept {
+    try {
+        Inspection trace;
+        trace.capture = false;
+        trace.execution = &run;
+        result = generate_floor(input, pattern, 64u << 20, &trace);
+    } catch (...) {
+        result = FloorError::allocation;
+    }
+    finished.store(true);
+}
+bool Refinement::take(PreviewStamp expected, const planar::Boundary& rings, Execution& dest,
+                      FloorResult& output) {
+    if (!ready() || stop.stop_requested() || stamp != expected || input != rings ||
+        consumed.exchange(true) || !std::holds_alternative<Floor>(result))
+        return false;
+    dest.stats = run.stats;
+    dest.cache = std::move(run.cache);
+    output = std::move(result);
+    return true;
+}
+class RefinementQueue {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<std::shared_ptr<Refinement>> pending;
+    std::shared_ptr<Refinement> active;
+    bool closed = false;
+    std::jthread coordinator;
+    void loop() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            changed.wait(lock, [&] { return closed || !pending.empty(); });
+            if (closed)
+                return;
+            active = std::move(pending.front());
+            pending.pop_front();
+            lock.unlock();
+            active->compute();
+            lock.lock();
+            active.reset();
+        }
+    }
+
+  public:
+    ~RefinementQueue() { shutdown(); }
+    void shutdown() {
+        {
+            std::lock_guard lock(mutex);
+            if (closed)
+                return;
+            closed = true;
+            if (active)
+                active->cancel();
+            for (auto& ticket : pending) {
+                ticket->cancel();
+                ticket->finished = true;
+            }
+            pending.clear();
+            changed.notify_all();
+        }
+        if (coordinator.joinable())
+            coordinator.join();
+    }
+    bool submit(const std::shared_ptr<Refinement>& job) {
+        std::lock_guard lock(mutex);
+        std::erase_if(pending, [](auto& item) {
+            if (!item->stop.stop_requested())
+                return false;
+            item->finished = true;
+            return true;
+        });
+        if (closed || pending.size() >= 2)
+            return false;
+        if (!coordinator.joinable())
+            coordinator = std::jthread([this] { loop(); });
+        pending.push_back(job);
+        changed.notify_one();
+        return true;
+    }
+};
+static RefinementQueue& queue() {
+    // The coordinator must be destroyed before the pool that serves it.
+    static RefinementQueue jobs;
+    return jobs;
+}
+std::shared_ptr<Refinement> start_refinement(PreviewStamp stamp, const planar::Boundary& input,
+                                             const PanelPattern& pattern,
+                                             const Execution& source) noexcept try {
+    if (source.cancelled() || !pattern.stack.valid() || pattern.stack.route ||
+        !pattern.projection_mask.empty())
+        return {};
+    (void)pool_size();
+    auto job = std::make_shared<Refinement>(stamp, input, pattern, source);
+    return queue().submit(job) ? job : nullptr;
+} catch (...) {
+    return {};
+}
+void shutdown_refinements() { queue().shutdown(); }
+} // namespace tectonkit
