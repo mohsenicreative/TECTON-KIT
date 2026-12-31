@@ -1,26 +1,36 @@
 # Roadmap
 
-TECTON KIT is a source-only development preview. The version numbers below identify scene parameter formats. They are not release tags. The initial public commits group the current implementation by development stage and dependency order. Earlier experimental builds are described here for compatibility testing.
+**v26 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
-The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
+The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
 ## Milestone status through v26
 
-| Milestone | Delivered | Remaining |
+| Milestone | Status | Delivered | Remaining work |
+| --- | --- | --- | --- |
+| 0 · Environment | Verified on reference setup | [Toolchain audit](compatibility.md), SDK headers, official sample build and load | Repeat the audit for new hosts or toolchains. |
+| 1 · Engineering foundation | Established | C++20 libraries, CMake presets, MSVC and GCC tests, five benchmark modes | Add sanitizer coverage, broader randomized geometry tests and automated CI. |
+| 2 · Native integration | Verified in Max 2027.1 | Grid object, Floor modifier, unit conversion, rendering, scene reload and symbols | Verify installation on a clean machine and test other host versions before claiming support. |
+| 3 · Panel workflows | Implemented, validation ongoing | [20 patterns](floor.md#pattern-reference), custom motifs, influences, openings, UVs, finishes, paths and mesh projection | Check high-DPI editing, instanced stacks, relinking, complex seams and folds. |
+| 4 · CPU performance | Measured, tuning ongoing | Worker pool, cancellation, partial caches, incremental assembly, background projection and a [100,000-panel test](performance.md#v26-cache-comparison) | Measure long sessions and cancellation latency. Extend reuse to mapped and beveled geometry and curved layouts. |
+| 5 · GPU | Viewport implemented, compute proposed | Nitrous instancing, level of detail, culling, material and UV batches, buffer reuse | Test more GPUs, simultaneous views and recovery. Evaluate optional Direct3D 12 and CUDA geometry kernels separately. |
+| 7 · Public release | In preparation | Public source, Apache 2.0 license, attribution, notices and illustrated guides | Finalize the support matrix, CI, SDK redistribution review, packaging, signing and release approval. |
+| 6 · Local intelligence | Deferred | Architecture proposal only | Revisit optional offline inference after the first release. |
+
+## Verification
+
+| v26 check | Result | Scope |
 | --- | --- | --- |
-| 0 · Environment | Windows toolchain audit, SDK sample and compatibility notes | Recheck when adding host versions or changing toolchains |
-| 1 · Engineering foundation | C++20 core, CMake, MSVC and GCC tests, opt-in benchmarks | Broader randomized geometry tests and sanitizer coverage |
-| 2 · Native integration | Grid and modifier, Max 2027 loading, rendering, units and reload | Validate future host versions independently |
-| 3 · Initial generators | Panels, patterns, influences, motifs, UVs, edges, openings, paths and mesh workflows | Check in-host UX, instance behavior, chart seams and difficult folds |
-| 4 · CPU robustness and performance | Shared worker pool, adaptive CPU limits, cancellation, background refinement, progressive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
-| 5 · Hybrid computing | CPU reference path, decision criteria and spatially grouped Nitrous GPU instances | Prototype acceleration, test parity and fallback, measure transfer costs |
-| 7 · Release | Public source, attribution, notices and documentation | CI, support matrix, installation, signing, release review and packaging |
-| 6 · Local intelligence (post-release) | Offline command and process design | Revisit optional inference only after the first release |
+| [CPU and native builds](development.md) | MSVC 25/25, GCC 25/25, native 26/26 | Native CTest includes offscreen Qt. Each standalone build also passed 30 repeated viewport tests. |
+| [Max Batch](max2027.md) | 19 workflows, 36 stages, 17 fresh-process reloads | Two early motif runs failed on shutdown. Three consecutive runs passed after explicit scene cleanup. The original cause is unresolved. |
+| [Full Max 2027.1](performance.md#v26-cache-comparison) | One modifier, 100,000 panels, 1.2 million triangles | One helper edit took 77 ms. All positions and triangle indices matched a cache-disabled rebuild. This workload used plain panels and a 128 MiB panel allowance. |
 
 ## Completed work
 
+The entries below record results and follow-up items at each stage. Use the summary above for current coverage.
+
 - **0 • Toolchain.** [Build prerequisites and SDK verification](compatibility.md) for Windows.
-- **1 • First CPU slice verified.** CMake 3.31.6, MSVC 19.44 v143 x64 with Windows SDK 19041, and GCC 15.1 UCRT64 with Ninja 1.12.1 each passed 4/4 CTest suites in RelWithDebInfo on Windows. Standalone Windows capability probe compiled and ran. No benchmark, sanitizer, GPU kernel, or Linux build has been performed.
+- **1 • First CPU slice verified.** CMake 3.31.6, MSVC 19.44 v143 x64 with Windows SDK 19041, and GCC 15.1 UCRT64 with Ninja 1.12.1 each passed 4/4 CTest suites in RelWithDebInfo on Windows. Standalone Windows capability probe compiled and ran. This initial check covered Windows CPU builds. Later stages added benchmarks and Nitrous tests.
 - **2 • Native proof verified in Batch, 2026-12-31.** Max 2027.1 loaded the official fp_basics sample and returned Hello world from its published factory demo. The TectonKit.dlo grid built with MSVC 14.38.33130, Windows SDK 19041, /MD and /Z7. [Batch tests](max2027.md) passed registration and class ID, default dimensions, winding, materials, transforms, edits, copy/instance, save/reset/reload, undo/redo, animation, Edit Mesh, 128 × 128 and shrinking to one panel. All four CPU suites passed on both MSVC toolsets and GCC.
 
 - **2 • Desktop and fresh-process validation passed, 2026-12-31.** Verified Create and Modify rollouts, single-click placement, spinner edits, shaded and edged display, Auto Key and matching PDB symbols in Max 2027.1. The two-process physical test checked six unit settings, restored the original scale, reopened a saved scene and rendered two grid sizes in Scanline. See [test scope and startup warning](max2027.md). Permanent deployment remains deferred.
@@ -156,11 +166,21 @@ The source distribution includes the [Apache 2.0 license](../LICENSE), original 
 
 ## Next work in order
 
-1. **3 • First workflow.** Check viewport overlays in each plane, guide colors and occlusion, high DPI and preview latency. Verify the UV and material dialog, in-host motif canvas, library and mesh picker, the repeat editor and nonmodal layer Apply, OK and undo, file picker, gallery clicks, source picking and clearing, spinners, plane selection, scroll layout and validation text. Keep the existing grid as a regression fixture. Continue randomized CPU invariants, a sanitizer lane and the measurement harness in [development](development.md).
-2. **3 • Generators.** Check target transforms, instanced stacks, curved guide accuracy, animated references, external bitmap relinking and cycle rejection. Extend [distribution layers](distribution-design.md) with grid phase and evaluate oblique plane frames. Explore seam-crossing openings, curved chart seams and difficult folded selections, tighter far-branch collision diagnostics and stable guide projection at neighboring runs. Profile subdivision and per-panel UV remapping on long routes. Evaluate vertical corner treatments and profile fitting on sloping cuts. Consider per-face material remapping and additional map channels as needed. Measure library scan latency before adding caching. Test concavity, holes, self-intersections, precision, normals, UVs, materials, seeded placement, undo/redo, clone, instance, save/reload and rendering.
-3. **4 • CPU scaling.** Profile real viewport edits, peak retained and temporary memory, camera navigation and Esc latency. Verify native undo and shared ownership with large scene stacks. Measure conversion and projection costs before expanding parallelism or adding SIMD.
-4. **5 • Hybrid computing.** Compare D3D12 and optionally CUDA to CPU including transfers. Require parity tests, bounded memory, missing runtime and device-loss fallback. Retain a CPU-only install.
-5. **7 • Release.** Confirm supported host matrix, SDK terms, dependency notices and Apache 2.0 attribution. Add public CPU CI, private SDK checks where permitted, packaging, signing evaluation, security and contributor policies, changelog and user documentation. Publish binaries only after a separate release review.
+1. **Complex geometry and sustained editing.** Benchmark mapped and beveled layouts, long curved paths and repeated edits with limited cache space. Test retaining useful regions beyond the first consecutive panels. Record memory peaks, cancellation latency and parity against fresh builds.
+2. **In-host workflows.** Check the pattern library, motif canvas, viewport picking, nonmodal layer edits, overlays, high DPI and undo. Exercise instanced modifiers, animated references, missing bitmap files, seam-crossing openings and folded targets. Investigate the intermittent motif shutdown error.
+3. **Validation across machines.** Add randomized geometry tests, a sanitizer build and public CPU CI. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
+4. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.
+
+### Generator backlog
+
+- Explore grid phase in [distribution layers](distribution-design.md), oblique plane frames and stable guide projection between adjacent runs. Check reference cycles and target transforms.
+- Profile subdivision and UV remapping on long routes. Evaluate vertical corner treatments, profiles on sloped cuts, collision diagnostics across distant branches and chart seams.
+- Measure library scan latency before caching. Review demand for per-face material remapping and additional map channels.
+- Keep the grid regression fixture and extend numerical, topology, shading and persistence checks using the [development guide](development.md).
+
+### Optional GPU computing
+
+Max currently displays GPU previews of CPU-generated geometry. Before adding a compute backend, compare CPU and GPU results, total transfer costs and failure recovery on the same workloads. See the [compute decision](decisions/003-compute.md).
 
 ## After the first release
 
