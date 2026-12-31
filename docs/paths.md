@@ -14,7 +14,7 @@ Build a curved panel surface using the same patterns and layers as the flat layo
 
 ![Offscreen Qt preview of a closed path with rounded corners](images/path-editor.png)
 
-In XY the wall rises along local Z. YZ rises along X and ZX rises along Y. Rotate the node to orient the result. A straight or Bézier path can be open or closed. A second spline in the same object is invalid in this mode. Disable Follow spline to use the usual flat outline and openings workflow.
+In XY the wall rises along local Z. YZ rises along X and ZX rises along Y. Rotate the node to orient the result. A straight or Bézier path can be open or closed. A second spline in the same object is invalid in this mode. Use [Architectural openings](openings.md) to place windows, doors and separate spline profiles on the developed wall.
 
 ## Alignment and corners
 

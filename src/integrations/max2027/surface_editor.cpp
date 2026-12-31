@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "editor.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -133,7 +134,7 @@ bool edit_surface(SurfaceSettings& value) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     refresh();
-    if (d.exec() != QDialog::Accepted)
+    if (tectonkit::editor::run(d) != QDialog::Accepted)
         return false;
     draft.seed = seed->value();
     if (!draft.valid())

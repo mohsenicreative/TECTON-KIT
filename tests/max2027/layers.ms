@@ -14,6 +14,13 @@
     addModifier room pat
     format "Defaults % % % %\n" pat.layerChance[16] pat.layerHigh[1] pat.layerRadiusMM[2] pat.layerScale[1]
     if pat.layerChance[16]!=100 or pat.layerHigh[1]!=100 do throw "Tab defaults"
+    local draft = makePattern()
+    draft.layerType[1]=3
+    draft.layerMoveMM[1]=[0,0,25]
+    if not ((globalVars.get #TectonMotifs).copyLayers draft pat) do throw "Editor write"
+    if room.max.z/mm <=20 or pat.layerMoveMM[1].z!=25 do throw "Editor output"
+    max undo
+    if pat.layerType[1]!=0 do throw "Editor undo"
     pat.layerType[1]=1
     pat.layerScale[1]=[0,0,-50]
     format "Scaled % status %\n" (room.max.z/mm) pat.lastEvaluation
@@ -91,6 +98,19 @@
     local edgePx=(getPixels img [1,1] 1)[1]
     close img
     if centerPx.r-edgePx.r<50 do throw "Stack coverage"
+    local probe=makePattern()
+    for i=1 to 5 do (
+        local one=copy pat
+        for j=1 to 5 where i!=j do one.layerType[j]=0
+        local singleResult=(globalVars.get #TectonMotifs).copyLayers one (makePattern())
+        format "Editor row % saved %\n" i singleResult
+        if not singleResult do throw "Individual editor source"
+    )
+    if not ((globalVars.get #TectonMotifs).copyLayers pat probe) do throw "Editor references"
+    if probe.layerNode[4]!=guide or probe.layerNode[2]!=pivot or probe.layerNode[5]!=cam or probe.layerMap[3]==undefined do throw "Editor sources"
+    probe.layerNode[4]=room
+    if ((globalVars.get #TectonMotifs).copyLayers probe pat) do throw "Cycle accepted"
+    if pat.layerNode[4]!=guide or abs (room.max.z/mm-12.5)>0.02 do throw "Cycle rollback"
     local other = copy room
     other.modifiers[1].layerMuted[1]=1
     if abs (other.max.z/mm-25)>0.02 or abs (room.max.z/mm-12.5)>0.02 do throw "Clone"

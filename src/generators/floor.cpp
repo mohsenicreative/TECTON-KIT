@@ -177,8 +177,8 @@ void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
 }
 } // namespace
 
-FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern& g,
-                           std::size_t budget, Inspection* inspect) try {
+FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g, std::size_t budget,
+                           Inspection* inspect) try {
     if (inspect)
         inspect->reset();
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
@@ -195,10 +195,20 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
     if (g.path.enabled)
-        return generate_path(boundary, g, budget, inspect);
-    if (g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
-        g.repeat.count || g.repeat.spaced() || g.stack.active() ||
-        g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
+        return generate_path(input, g, budget, inspect);
+    planar::Boundary trimmed;
+    if (g.openings.active()) {
+        auto result = cut_openings(input, g.openings);
+        if (auto* err = std::get_if<planar::Error>(&result))
+            return *err == planar::Error::allocation ? FloorError::allocation
+                                                     : FloorError::invalid_openings;
+        trimmed = std::get<planar::Boundary>(std::move(result));
+    }
+    const auto& boundary = g.openings.active() ? trimmed : input;
+    if (g.edges.profile != EdgeProfile::off ||
+        g.edges.smooth || g.edges.explicit_normals || g.repeat.count || g.repeat.spaced() ||
+        g.stack.active() || g.distribution.pattern >= PatternId::diagonal ||
+        std::remainder(g.angle_degrees, 360.) != 0)
         return polygon_floor(boundary, g, budget, inspect);
     for (const auto& ring : boundary)
         if (ring.size() == 3)

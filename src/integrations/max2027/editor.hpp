@@ -21,7 +21,16 @@ struct Node {
     unsigned handle;
     std::wstring name;
 };
+using Pick = std::function<void(SourceKind, std::function<void(Node)>)>;
+struct CutDraft {
+    Openings settings;
+    std::vector<Node> nodes;
+};
+bool edit_cuts(CutDraft&, const struct Scene&);
 struct Scene {
+    std::function<bool(unsigned, planar::Ring&)> profile;
+    Pick pick;
+    std::function<std::wstring(const std::vector<Row>&)> commit;
     planar::Boundary rings;
     PanelPattern options;
     std::function<bool(const std::vector<Row>&, LayerStack&)> resolve;

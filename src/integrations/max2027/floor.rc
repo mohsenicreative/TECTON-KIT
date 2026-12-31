@@ -10,6 +10,7 @@
 STRINGTABLE
 BEGIN
     IDS_TITLE "Panel Pattern"
+    IDS_OPENINGS "Architectural openings"
     IDS_PATH "Spline path"
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
@@ -33,7 +34,7 @@ BEGIN
     IDS_REPEAT "Pattern repeat"
     IDS_ANGLE "Pattern angle (degrees)"
 END
-ID_PANEL DIALOGEX 0, 0, 116, 249
+ID_PANEL DIALOGEX 0, 0, 116, 265
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -70,7 +71,8 @@ BEGIN
     CONTROL "", CUT_SPIN, "SpinnerControl", 0, 105, 159, 8, 11
     PUSHBUTTON "Repeat and clipping...", EDIT_REPEAT, 4, 174, 108, 15
     PUSHBUTTON "Motif designer...", EDIT_MOTIF, 4, 193, 108, 15
-    LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 213, 108, 35
+    CONTROL "Draft viewport", DRAFT_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 212, 108, 12
+    LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 229, 108, 35
 END
 ID_DISTRIBUTION DIALOGEX 0, 0, 116, 98
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
@@ -106,6 +108,12 @@ BEGIN
     CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 19, 42, 11
     CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 19, 8, 11
     PUSHBUTTON "Edit path and corners...", PATH_EDIT, 3, 36, 110, 16
+END
+ID_OPENINGS DIALOGEX 0, 0, 116, 22
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    PUSHBUTTON "Doors, windows and cuts...", EDIT_OPENINGS, 3, 3, 110, 15
 END
 ID_EDGES DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE

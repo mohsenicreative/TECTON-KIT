@@ -11,6 +11,7 @@
 #include <tectonkit/generators/edges.hpp>
 #include <tectonkit/generators/layers.hpp>
 #include <tectonkit/generators/motif.hpp>
+#include <tectonkit/generators/openings.hpp>
 #include <tectonkit/generators/path.hpp>
 namespace tectonkit {
 enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
@@ -42,6 +43,7 @@ struct PanelPattern {
     SurfaceSettings surface{};
     EdgeSettings edges{};
     PathSettings path{};
+    Openings openings{};
 };
 using FloorV1 = PanelPattern;
 enum class FloorError {
@@ -51,7 +53,8 @@ enum class FloorError {
     allocation,
     empty,
     invalid_mesh,
-    invalid_path
+    invalid_path,
+    invalid_openings
 };
 struct SurfaceRange : SurfaceData {
     std::size_t first_face = 0;

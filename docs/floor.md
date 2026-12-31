@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v13
+# Panel patterns in Tecton Floor v14
 
 ## Use it in 3ds Max 2027
 
@@ -6,7 +6,7 @@ Build both modules and run [the session loader](../scripts/load-max2027.ms) as d
 
 To follow an open or curved spline, use [Spline path](paths.md). For a flat panel layout use the default outline mode below.
 
-1. Draw a closed, flat spline with straight segments in one local plane. An opening must be another closed spline in that same shape. Keep all knots at the same local Z for XY. For a vertical spline select YZ (constant X) or ZX (constant Y).
+1. Draw a closed, flat spline with straight segments in one local plane. For a built-in hole, add a second closed spline to the same shape. For doors, windows or linked profiles, use [Architectural openings](openings.md). Keep all knots at the same local Z for XY. For a vertical spline select YZ (constant X) or ZX (constant Y).
 2. Select the shape and apply **Tecton Floor** from the modifier list. To use the Listener on the selected shape, run the line below after loading.
 
 ~~~maxscript
@@ -111,7 +111,7 @@ Open **Edge finishing → Edit edges and normals** for the [profile and shading 
 - For path mode, use a single planar spline and check its [turns and thickness](paths.md). In outline mode check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - In outline mode use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
 - Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.
-- Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Motif designer** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15), invalid motif (-16), invalid surface settings (-17), invalid edge controls (-18) or an invalid path (-19). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
+- Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Motif designer** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15), invalid motif (-16), invalid surface settings (-17), invalid edge controls (-18), an invalid path (-19) or invalid openings and clearances (-20). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
 
 ## Standalone contract
 
@@ -125,14 +125,16 @@ Active edge settings, repeats, layers, rotated and polygonal cases use the [poly
 
 ### Desktop checklist for a future authorized session
 
-Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session after building. The fixture creates a 3,200 × 2,100 mm L-shaped room with two openings. V1 desktop testing verified the editable openings and gap changes. V11 desktop testing is pending.
+Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session after building. The fixture creates a 3,200 × 2,100 mm L-shaped room with two openings. V1 desktop testing verified the editable openings and gap changes. V14 desktop testing is pending.
 
 1. Verify the repeat preview, reset, cancel, one-step undo and clip order. Check all twenty thumbnail labels and the selected highlight. Choose Third bond, undo and redo. Compare joint placement to the schematic.
 2. Set Random, density 65, height variation 75 and seed 73. Inspect heights in perspective. Change seed and restore 73.
 3. Set density to zero and check the recovery message. Restore 100. Move the left opening with Show End Result enabled. Check that unaffected panels retain their heights.
-4. Check layout at different display scales, including scrolling to the status text. Verify the four rollouts, edge diagram, profile options and source-specific controls.
+4. Check layout at different display scales, including scrolling to the status text. Verify the six rollouts, edge diagram, profile options and source-specific controls.
 
 ### Automated checks
+
+Run ./scripts/test-max2027.ps1 -Test openings to check door thresholds, windows, picked profile geometry, curved faces, draft render parity and saved references.
 
 Run ./scripts/test-max2027.ps1 -Test path to test the [spline workflow](paths.md), render a curved wall and reopen it in a second process.
 
@@ -144,7 +146,7 @@ Run `./scripts/test-max2027.ps1 -Test edges` for rim profiles, mapped triangles,
 
 Run `./scripts/test-max2027.ps1 -Test polygon` for a 5.67 m² outline with a sloped notch and triangular hole, 80 angle and pattern combinations, undo, Scanline rendering and fresh-process reopening. Optionally pass `-PreviousGallery` with the v4 gallery.max for a zero-angle compatibility check.
 
-Run `./scripts/test-max2027.ps1 -Test layers` for stack defaults, references, animated camera depth, Scanline coverage, order, chance, mute, solo, world transforms, undo/redo, cloning and fresh-process reload. The offscreen test drives the editor separately. Verify the actual Max button, undo of a modal edit, node selection and file dialog during a future authorized desktop session.
+Run `./scripts/test-max2027.ps1 -Test layers` for stack defaults, references, animated camera depth, Scanline coverage, order, chance, mute, solo, world transforms, undo/redo, cloning and fresh-process reload. The offscreen test drives the editor separately. Verify the actual Max button, undo of Apply and OK, node selection and file dialog during a future authorized desktop session.
 
 Run `./scripts/test-max2027.ps1 -Test repeat` in PowerShell to exercise offsets, skipping, invalid-input recovery, undo, all twenty transformed patterns with a hole, a Scanline render and a fresh-process reload. Pass `-PreviousLayers` with a trusted v6 layers.max to check migration. Keep the referenced bitmap available.
 

@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "preview.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -340,6 +341,9 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     auto* f = std::get_if<Floor>(&result);
     if (!f) {
         auto* error = std::get_if<FloorError>(&result);
+        if (error && *error == FloorError::invalid_openings)
+            return clear("Check opening positions and clearances. Leave space between cuts and the "
+                         "boundary.");
         if (error && *error == FloorError::invalid_path)
             return clear("Check the spline, bend radius, offset and thickness. The path must not "
                          "fold back on itself.");
@@ -505,7 +509,7 @@ bool edit_edges(EdgeSettings& settings, const Scene& scene) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     refresh();
-    if (dialog.exec() != QDialog::Accepted)
+    if (tectonkit::editor::run(dialog) != QDialog::Accepted)
         return false;
     settings = draft;
     return true;

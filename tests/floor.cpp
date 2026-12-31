@@ -353,6 +353,61 @@ double solid(const Floor& f) {
     CHECK(sum > 0);
     return sum / 6;
 }
+void openings() {
+    auto g = single;
+    auto& o = g.openings;
+    o.cuts = {{CutKind::door, 10, 0, 20, 45, {}}, {CutKind::window, 45, 20, 25, 30, {}}};
+    verify(std::get<Floor>(generate_floor(room, g)), 8000 - 900 - 750);
+    o.border = 2;
+    o.clearance = 1;
+    verify(std::get<Floor>(generate_floor(room, g)), 96 * 76 - 22 * 44 - 27 * 32);
+    auto reversed = room;
+    std::reverse(reversed.front().begin(), reversed.front().end());
+    verify(std::get<Floor>(generate_floor(reversed, g)), 96 * 76 - 22 * 44 - 27 * 32);
+    o.clearance = 0;
+    o.border = 0;
+    o.cuts.push_back({CutKind::spline, 78, 10, 1, 1, {{-1, 2}, {9, 2}, {4, 12}}});
+    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 6300 * 5) < 1e-5);
+    auto invalid = [&] {
+        return std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_openings;
+    };
+    o.cuts.back().u = 50;
+    o.cuts.back().v = 25;
+    CHECK(invalid());
+    o.cuts.pop_back();
+    o.cuts[0].u = 0;
+    CHECK(invalid());
+    o.cuts[0].u = 10;
+    o.border = 41;
+    CHECK(invalid());
+    o.border = 0;
+    o.clearance = -1;
+    CHECK(invalid());
+    o.clearance = 0;
+    o.cuts.resize(17);
+    CHECK(invalid());
+    o.cuts.clear();
+    o.clearance = 2;
+    verify(std::get<Floor>(generate_floor({rect(20, 20, 10, 20), room.front()}, g)),
+           8000 - 14 * 24);
+    o.clearance = 0;
+    o.cuts = {{CutKind::spline, 15, 12, 1, 1, {{0, 0}, {10, 10}, {0, 10}, {10, 0}}}};
+    CHECK(invalid());
+    o.cuts[0].profile.resize(max_points);
+    CHECK(invalid());
+    o.cuts = {{CutKind::window, 100, 10, 1, 1, {}}};
+    CHECK(invalid());
+    o.cuts = {{CutKind::door, 60, 0, 10, 15, {}}, {CutKind::door, 10, 0, 10, 20, {}}};
+    verify(std::get<Floor>(generate_floor(room, g)), 8000 - 150 - 200);
+    CHECK(std::get<FloorError>(generate_floor(room, g, 1)) == FloorError::budget);
+    o.cuts = {{CutKind::window, 35, 20, 30, 30, {}}};
+    g.path.enabled = true;
+    g.path.height = 80;
+    auto bent = std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g));
+    CHECK(std::abs(solid(bent) - 7100 * 5) < 1e-4);
+    CHECK(bent.mesh.vertices ==
+          std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
+}
 void paths() {
     auto g = single;
     g.path.enabled = true;
@@ -1270,6 +1325,8 @@ int main(int argc, char** argv) {
         expanded();
     else if (suite == "polygon")
         polygon();
+    else if (suite == "openings")
+        openings();
     else if (suite == "path")
         paths();
     else if (suite == "procedural")

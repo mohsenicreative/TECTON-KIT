@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "preview.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -53,6 +54,8 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     auto* radius = number("Radius (mm)", settings.radius, .1, 10000);
     auto* unwrap = new QCheckBox("Unwrap local influences");
     unwrap->setChecked(settings.unwrapped);
+    unwrap->setToolTip("Use distance along the path and height for local helpers and splines. "
+                       "Clear to use scene coordinates.");
     form->addRow(unwrap);
     auto* hint = new QLabel;
     hint->setWordWrap(true);
@@ -98,7 +101,7 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     refresh();
-    if (dialog.exec() != QDialog::Accepted)
+    if (tectonkit::editor::run(dialog) != QDialog::Accepted)
         return false;
     settings = draft;
     return true;

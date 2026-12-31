@@ -5,6 +5,7 @@
 
 #include "editor.hpp"
 #include "preview.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -130,6 +131,9 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     for (auto& n : nodes)
         node->addItem(QString::fromStdWString(n.name) + "  #" + QString::number(n.handle),
                       n.handle);
+    auto* pick = new QPushButton("Pick in viewport");
+    pick->setObjectName("pickSource");
+    form->addRow(pick);
     auto* file = new QLineEdit;
     auto* browse = new QPushButton("Browse...");
     form->addRow(browse, file);
@@ -186,6 +190,8 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     auto* hint = new QLabel;
     main->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* apply = scene.commit ? buttons->addButton(QDialogButtonBox::Apply) : nullptr;
+    bool applied = false;
     main->addWidget(buttons);
     bool loading = false;
     auto refresh = [&] {
@@ -209,6 +215,7 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
                                   "Max to inspect the applied layer.")
                               .arg(r.slot + 1));
             node->setEnabled(r.kind >= SourceKind::spline);
+            pick->setVisible(node->isEnabled() && bool(scene.pick));
             file->setEnabled(r.kind == SourceKind::image);
             browse->setEnabled(file->isEnabled());
             level->setEnabled(r.kind == SourceKind::uniform);
@@ -228,6 +235,9 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
                                                (r.kind >= SourceKind::spline && !r.handle))))
                 valid = false;
         buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+        applied = false;
+        if (apply)
+            apply->setEnabled(valid);
         preview->request([&] {
             if (!buttons->button(QDialogButtonBox::Ok)->isEnabled())
                 return preview->clear("Choose a source and check the falloff range.");
@@ -319,6 +329,21 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     for (auto* v : {mute, solo, invert})
         QObject::connect(v, &QCheckBox::toggled, &dialog, update);
     QObject::connect(file, &QLineEdit::textChanged, &dialog, update);
+    QObject::connect(pick, &QPushButton::clicked, &dialog, [&] {
+        if (!scene.pick || list->currentRow() < 0)
+            return;
+        hint->setText("Click a source in the viewport. Right-click to cancel.");
+        auto slot = draft[list->currentRow()].slot;
+        scene.pick(SourceKind(kind->currentIndex() + 1), [&, slot](Node selected) {
+            if (list->currentRow() < 0 || draft[list->currentRow()].slot != slot)
+                return;
+            if (node->findData(selected.handle) < 0)
+                node->addItem(QString::fromStdWString(selected.name) + "  #" +
+                                  QString::number(selected.handle),
+                              selected.handle);
+            node->setCurrentIndex(node->findData(selected.handle));
+        });
+    });
     QObject::connect(browse, &QPushButton::clicked, &dialog, [&] {
         auto path = QFileDialog::getOpenFileName(&dialog, "Choose a bitmap", file->text());
         if (!path.isEmpty())
@@ -358,10 +383,28 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
             std::swap(draft[i], draft[i + step]);
             rebuild(i + step);
         });
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    auto save = [&](bool close) {
+        if (scene.commit && !applied) {
+            auto error = scene.commit(draft);
+            if (!error.empty()) {
+                hint->setText(QString::fromStdWString(error));
+                return;
+            }
+        }
+        applied = true;
+        if (close)
+            dialog.accept();
+        else {
+            apply->setEnabled(false);
+            hint->setText("Applied to the modifier. Cancel discards further changes.");
+        }
+    };
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] { save(true); });
+    if (apply)
+        QObject::connect(apply, &QPushButton::clicked, &dialog, [&] { save(false); });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     rebuild(draft.empty() ? -1 : 0);
-    if (dialog.exec() != QDialog::Accepted)
+    if (tectonkit::editor::run(dialog) != QDialog::Accepted)
         return false;
     rows = std::move(draft);
     return true;

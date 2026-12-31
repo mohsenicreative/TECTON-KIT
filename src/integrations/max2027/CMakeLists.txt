@@ -19,15 +19,15 @@ function(tecton_max_plugin target source suffix)
         target_link_libraries(${target} PRIVATE "${MAX2027_SDK}/lib/x64/Release/${lib}.lib")
     endforeach()
     set_target_properties(${target} PROPERTIES SUFFIX "${suffix}"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v13"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v13")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v14"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v14")
 endfunction()
 tecton_max_plugin(TectonKit grid .dlo)
 tecton_max_plugin(TectonFloor floor .dlm)
 
 set(TECTON_QT_ROOT "C:/Qt/6.8.3/msvc2022_64" CACHE PATH "Max 2027 Qt kit")
 find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Widgets PATHS "${TECTON_QT_ROOT}" NO_DEFAULT_PATH)
-add_library(tecton_gallery STATIC gallery.cpp editor.cpp repeat.cpp preview.cpp path_editor.cpp surface_editor.cpp designer.cpp preset.cpp)
+add_library(tecton_gallery STATIC gallery.cpp editor.cpp repeat.cpp preview.cpp opening_editor.cpp path_editor.cpp surface_editor.cpp designer.cpp preset.cpp)
 tecton_defaults(tecton_gallery)
 target_link_libraries(tecton_gallery PUBLIC tecton_generators Qt6::Widgets)
 target_link_libraries(TectonFloor PRIVATE tecton_gallery)

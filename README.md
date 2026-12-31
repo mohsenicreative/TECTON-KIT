@@ -17,6 +17,7 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | Tool | Workflow |
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
+| [Architectural openings](docs/openings.md) | Cut doors, windows and editable profiles in flat panels and curved walls. Set perimeter and reveal clearances. |
 | [Follow spline](docs/paths.md) | Wrap panels around open paths and closed loops. Choose alignment, slide the seam, finish corners and map influences by distance along the curve. |
 | [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and UV channels 1–4. [Try the examples](presets). |
 | [Layout diagnostics](docs/inspection.md) | Inspect a layer as a heatmap, draw guides in Max and highlight possible panel overlaps. Switch to manual preview on heavy layouts. |

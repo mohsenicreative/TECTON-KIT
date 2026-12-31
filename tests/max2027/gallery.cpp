@@ -6,6 +6,7 @@
 #include "gallery.hpp"
 #include "designer.hpp"
 #include "editor.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -30,11 +31,88 @@
 using namespace tectonkit;
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    if (qEnvironmentVariableIsSet("TK_UI_CAPTURE") || qEnvironmentVariableIsSet("TK_PATH_CAPTURE"))
+    if (qEnvironmentVariableIsSet("TK_UI_CAPTURE") ||
+        qEnvironmentVariableIsSet("TK_PATH_CAPTURE") ||
+        qEnvironmentVariableIsSet("TK_OPENINGS_CAPTURE"))
         app.setFont(QFont("Segoe UI", 9));
+    editor::Scene pickTest;
+    int attempts = 0;
+    pickTest.pick = [](SourceKind type, auto receive) {
+        if (type != SourceKind::spline)
+            std::abort();
+        receive({91, L"Picked path"});
+    };
+    pickTest.commit = [&](auto& rows) -> std::wstring {
+        if (rows.size() != 1 || rows[0].handle != 91)
+            std::abort();
+        return ++attempts == 1 ? L"Please retry" : L"";
+    };
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        if (!d || d->isModal() || QApplication::activeModalWidget())
+            std::abort();
+        for (auto* b : d->findChildren<QPushButton*>())
+            if (b->text() == "Add")
+                b->click();
+        d->findChild<QComboBox*>("Source")->setCurrentIndex(4);
+        d->findChild<QPushButton*>("pickSource")->click();
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        if (!ok->isEnabled())
+            std::abort();
+        ok->click();
+        if (!d->isVisible())
+            std::abort();
+        auto* apply = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+        apply->click();
+        if (!d->isVisible() || apply->isEnabled())
+            std::abort();
+        ok->click();
+    });
+    std::vector<editor::Row> picked;
+    if (!editor::edit(picked, {}, pickTest) || attempts != 2)
+        return 31;
+    editor::CutDraft draftCuts;
+    editor::Scene wall;
+    wall.rings = {{{0, 0}, {4000, 0}, {4000, 2600}, {0, 2600}}};
+    wall.pick = pickTest.pick;
+    wall.profile = [](unsigned handle, planar::Ring& ring) {
+        if (handle != 91)
+            return false;
+        ring = {{0, 0}, {300, 0}, {100, 500}};
+        return true;
+    };
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        auto click = [&](const char* name) { d->findChild<QPushButton*>(name)->click(); };
+        click("Door");
+        click("Window");
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        if (ok->isEnabled())
+            std::abort();
+        auto* u = d->findChild<QDoubleSpinBox*>("Left / U");
+        u->setValue(1600);
+        click("Spline");
+        u->setValue(3200);
+        click("pickCut");
+        click("view");
+        if (d->findChild<QLabel*>("preview")->pixmap().isNull())
+            std::abort();
+        if (qEnvironmentVariableIsSet("TK_OPENINGS_CAPTURE")) {
+            d->adjustSize();
+            QApplication::processEvents();
+            if (!d->grab().save(qEnvironmentVariable("TK_OPENINGS_CAPTURE")))
+                std::abort();
+        }
+        if (!ok->isEnabled())
+            std::abort();
+        ok->click();
+    });
+    if (!editor::edit_cuts(draftCuts, wall) || draftCuts.settings.cuts.size() != 3 ||
+        draftCuts.nodes.back().handle != 91)
+        return 32;
     SurfaceSettings settings;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
         d->findChild<QCheckBox*>("weightedIDs")->click();
         if (ok->isEnabled())
@@ -55,7 +133,7 @@ int main(int argc, char** argv) {
         !settings.weighted)
         return 52;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         d->findChild<QCheckBox*>("weightedIDs")->click();
         d->reject();
     });
@@ -64,7 +142,7 @@ int main(int argc, char** argv) {
     designer::Design design;
     design.motif.elements.emplace_back().size.y = 56.123456;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* list = d->findChild<QListWidget*>();
         auto* name = d->findChild<QLineEdit*>("motifName");
         auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
@@ -137,7 +215,7 @@ int main(int argc, char** argv) {
         return 40;
     const auto json = designer::encode(design);
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         d->findChild<QListWidget*>()->setCurrentRow(1);
         d->findChild<QPushButton*>("Convert to panel")->click();
         d->reject();
@@ -164,7 +242,7 @@ int main(int argc, char** argv) {
     badFile.write("{}");
     badFile.close();
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* search = d->findChild<QLineEdit*>();
         auto* cards = d->findChild<QListWidget*>();
         auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
@@ -206,9 +284,9 @@ int main(int argc, char** argv) {
             return 50;
     }
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         QTimer::singleShot(0, [] {
-            auto* library = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* library = editor::current.data();
             auto* cards = library->findChild<QListWidget*>();
             if (cards->count() != 3)
                 std::abort();
@@ -247,7 +325,7 @@ int main(int argc, char** argv) {
         designer::encode(loaded) != json)
         return 44;
     QTimer::singleShot(0, [] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = editor::current.data();
         if (!dialog)
             std::abort();
         auto* list = dialog->findChild<QListWidget*>();
@@ -288,13 +366,12 @@ int main(int argc, char** argv) {
     });
     if (gallery::choose(PatternId::half, 73) != PatternId::herringbone)
         return 1;
-    QTimer::singleShot(0,
-                       [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject(); });
+    QTimer::singleShot(0, [] { editor::current.data()->reject(); });
     if (gallery::choose(PatternId::aligned, 0) != PatternId::legacy)
         return 2;
     EdgeSettings edges;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* profile = d->findChild<QComboBox*>();
         auto* diagram = d->findChild<QLabel*>("section");
         auto before = diagram->pixmap().toImage();
@@ -312,7 +389,7 @@ int main(int argc, char** argv) {
         edges.segments != 8)
         return 24;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         d->findChild<QComboBox*>()->setCurrentIndex(0);
         if (!d->findChild<QSpinBox*>()->isHidden())
             std::abort();
@@ -327,7 +404,7 @@ int main(int argc, char** argv) {
     pathScene.options.thickness_mm = 90;
     pathScene.options.distribution.pattern = PatternId::half;
     QTimer::singleShot(0, [] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = editor::current.data();
         auto* picture = dialog->findChild<QLabel*>("preview");
         auto before = picture->pixmap().toImage();
         auto* radius = dialog->findChild<QDoubleSpinBox*>("Radius (mm)");
@@ -353,7 +430,7 @@ int main(int argc, char** argv) {
         sweepSettings.alignment != Alignment::right)
         return 28;
     QTimer::singleShot(0, [] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = editor::current.data();
         dialog->findChild<QComboBox*>("corner")->setCurrentIndex(0);
         dialog->reject();
     });
@@ -367,7 +444,7 @@ int main(int argc, char** argv) {
     auto& scaleRow = live.options.stack.rows.emplace_back();
     scaleRow.scale.x = 20;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* summary = d->findChild<QLabel*>("summary");
         d->findChild<QPushButton*>("Overlaps")->click();
         if (!summary->text().contains("overlap pairs") || summary->text().contains("\n0 possible"))
@@ -404,7 +481,7 @@ int main(int argc, char** argv) {
     bool clip = false;
     const Lattice grid{PatternId::aligned, 0, 1800, 650, 85, 0, 0};
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* table = d->findChild<QTableWidget*>();
         auto* preview = d->findChild<QLabel*>("preview");
         auto before = preview->pixmap().toImage();
@@ -425,7 +502,7 @@ int main(int argc, char** argv) {
         cycle.extra[1].x != 23 || !cycle.omit[2] || !clip)
         return 5;
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
         if (d->findChild<QSpinBox*>("count")->value())
             std::abort();
@@ -438,7 +515,7 @@ int main(int argc, char** argv) {
                    {{200, 200}, {300, 200}, {300, 350}, {200, 350}}};
     scene.options.stack.rows.emplace_back().move = {210, 50, 0};
     QTimer::singleShot(0, [] {
-        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* d = editor::current.data();
         auto* image = d->findChild<QLabel*>("preview");
         auto* view = d->findChild<QPushButton*>("view");
         view->click();
@@ -454,7 +531,7 @@ int main(int argc, char** argv) {
         return 26;
     std::vector<editor::Row> rows;
     QTimer::singleShot(0, [] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = editor::current.data();
         auto click = [&](const char* name) { dialog->findChild<QPushButton*>(name)->click(); };
         auto* list = dialog->findChild<QListWidget*>();
         auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
@@ -508,7 +585,7 @@ int main(int argc, char** argv) {
         rows[1].slot != 0 || rows[0].chance != 40 || rows[1].chance != 80 || rows[0].handle != 42)
         return 3;
     QTimer::singleShot(0, [] {
-        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* dialog = editor::current.data();
         auto* add = dialog->findChild<QPushButton*>("Add");
         for (int i = 0; i < 14; ++i)
             add->click();

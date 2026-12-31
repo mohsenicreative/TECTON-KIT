@@ -7,6 +7,7 @@
 #include "editor.hpp"
 #include "gallery.hpp"
 #include "resource.h"
+#include "window.hpp"
 #include <MeshNormalSpec.h>
 #include <algorithm>
 #include <atomic>
@@ -112,7 +113,16 @@ enum Field {
     pathCorner,
     pathSize,
     pathTolerance,
-    pathUnwrap
+    pathUnwrap,
+    borderMM,
+    revealMM,
+    openingType,
+    openingU,
+    openingV,
+    openingWidth,
+    openingHeight,
+    openingNode,
+    viewportDraft,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -142,12 +152,13 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,13,0,5,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,14,0,6,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
     3,ID_SURFACE,IDS_SURFACE,0,0,&dialog,
     4,ID_PATH,IDS_PATH,0,0,&dialog,
+    5,ID_OPENINGS,IDS_OPENINGS,0,0,&dialog,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
         p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
@@ -251,6 +262,15 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     pathSize,L"pathRadiusMM",TYPE_FLOAT,0,IDS_PATH,p_default,100.f,p_end,
     pathTolerance,L"pathToleranceMM",TYPE_FLOAT,0,IDS_PATH,p_default,.5f,p_range,.01f,100.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,RES_EDIT,RES_SPIN,.01f,p_end,
     pathUnwrap,L"pathUnwrapped",TYPE_BOOL,0,IDS_PATH,p_default,TRUE,p_end,
+    borderMM,L"boundaryClearanceMM",TYPE_FLOAT,0,IDS_OPENINGS,p_default,0.f,p_end,
+    revealMM,L"openingClearanceMM",TYPE_FLOAT,0,IDS_OPENINGS,p_default,0.f,p_end,
+    openingType,L"openingType",TYPE_INT_TAB,16,0,IDS_OPENINGS,p_default,0,p_end,
+    openingU,L"openingUMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,0.f,p_end,
+    openingV,L"openingVMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,0.f,p_end,
+    openingWidth,L"openingWidthMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,900.f,p_end,
+    openingHeight,L"openingHeightMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,2100.f,p_end,
+    openingNode,L"openingNode",TYPE_INODE_TAB,16,0,IDS_OPENINGS,p_end,
+    viewportDraft,L"viewportDraft",TYPE_BOOL,0,IDS_TITLE,p_default,FALSE,p_ui,0,TYPE_SINGLECHECKBOX,DRAFT_ON,p_end,
     normalBias,L"normalBias",TYPE_FLOAT,0,IDS_EDGES,p_default,0.f,p_end,
     p_end);
 // clang-format on
@@ -354,6 +374,25 @@ bool extract(ShapeObject& shape, TimeValue t, double scale, tectonkit::planar::B
 }
 
 bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z, int axis) {
+    // Reject inconsistent side arrays before writing to SDK-owned buffers.
+    const auto facesCount = floor.mesh.triangles.size();
+    if (floor.visible.size() != facesCount ||
+        (!floor.smoothing.empty() && floor.smoothing.size() != facesCount) ||
+        (!floor.normals.empty() && floor.normals.size() != facesCount))
+        return false;
+    for (const auto& range : floor.surfaces) {
+        if (range.first_face > facesCount || range.materials.size() > facesCount - range.first_face)
+            return false;
+        for (int channel = 0; channel < tectonkit::SurfaceSettings::channels; ++channel) {
+            auto& channelMap = range.map(channel);
+            if (channelMap.triangles.size() > facesCount - range.first_face)
+                return false;
+            for (auto& face : channelMap.triangles)
+                for (auto index : face)
+                    if (index >= channelMap.vertices.size())
+                        return false;
+        }
+    }
     const int nv = static_cast<int>(floor.mesh.vertices.size());
     const int nf = static_cast<int>(floor.mesh.triangles.size());
     if (!target.setNumVerts(nv) || !target.setNumFaces(nf))
@@ -458,13 +497,16 @@ enum Status {
     motif_error = -16,
     surface_error = -17,
     edge_error = -18,
-    path_error = -19
+    path_error = -19,
+    opening_error = -20,
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case opening_error:
+        return L"Check openings, clearances and closed spline sources. Cuts must stay separate.";
     case path_error:
         return L"Use one planar spline. Check turns, length, offset and thickness.";
     case edge_error:
@@ -518,6 +560,8 @@ int diagnose(const tectonkit::FloorResult& result) {
         }
     }
     switch (std::get<FloorError>(result)) {
+    case FloorError::invalid_openings:
+        return opening_error;
     case FloorError::invalid_path:
         return path_error;
     case FloorError::empty:
@@ -684,6 +728,11 @@ std::vector<Row> read_rows(IParamBlock2& pb, TimeValue t) {
 }
 
 std::wstring bitmap_path(Texmap* map);
+// Follow the Max 2027 selmod and clstnode samples. The ref.h return
+// comment is reversed. Batch tests exercise both independent nodes and cycles.
+bool can_reference(INode* node, IParamBlock2* block) {
+    return node && block && node->TestForLoop(FOREVER, block) == REF_SUCCEED;
+}
 bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, double z, double scale,
                      const std::vector<Row>& rows, tectonkit::LayerStack& stack,
                      bool draft = false) {
@@ -728,7 +777,7 @@ bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, doubl
         } else if (r.kind >= SourceKind::spline) {
             auto* ref = draft ? GetCOREInterface()->GetINodeByHandle(r.handle)
                               : pb.GetINode(layerNode, t, r.slot);
-            if (!ref || ref == node || (draft && ref->TestForLoop(FOREVER, &pb) == REF_SUCCEED))
+            if (!ref || ref == node || (draft && !can_reference(ref, &pb)))
                 return false;
             if (r.kind == SourceKind::pivot) {
                 auto p = mm(ref->GetNodeTM(t).GetTrans());
@@ -749,6 +798,44 @@ bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, doubl
     return stack.valid();
 }
 
+using CutDraft = tectonkit::editor::CutDraft;
+CutDraft read_cuts(IParamBlock2& pb, TimeValue t) {
+    CutDraft draft;
+    auto& openings = draft.settings;
+    openings.border = pb.GetFloat(borderMM, t);
+    openings.clearance = pb.GetFloat(revealMM, t);
+    for (int i = 0; i < tectonkit::Openings::capacity; ++i) {
+        auto kind = pb.GetInt(openingType, t, i);
+        if (!kind)
+            continue;
+        auto& cut = openings.cuts.emplace_back();
+        cut.kind = tectonkit::CutKind(kind);
+        cut.u = pb.GetFloat(openingU, t, i);
+        cut.v = pb.GetFloat(openingV, t, i);
+        cut.width = pb.GetFloat(openingWidth, t, i);
+        cut.height = pb.GetFloat(openingHeight, t, i);
+        auto* node = pb.GetINode(openingNode, t, i);
+        draft.nodes.push_back(node ? tectonkit::editor::Node{node->GetHandle(), node->GetName()}
+                                   : tectonkit::editor::Node{});
+    }
+    return draft;
+}
+bool read_profile(INode* ref, TimeValue t, double scale, tectonkit::planar::Ring& ring) {
+    if (!ref)
+        return false;
+    auto* obj = ref->EvalWorldState(t).obj;
+    if (!obj || obj->SuperClassID() != SHAPE_CLASS_ID)
+        return false;
+    tectonkit::PathSettings path;
+    path.tolerance = 1;
+    tectonkit::planar::Boundary rings;
+    double z{};
+    if (!extract_route(*static_cast<ShapeObject*>(obj), t, scale, rings, z, 0, path) ||
+        !path.closed || rings.front().size() > tectonkit::planar::max_points)
+        return false;
+    ring = std::move(rings.front());
+    return true;
+}
 class FloorMod final : public Modifier {
     IParamBlock2* block = nullptr;
     void SetReference(int i, RefTargetHandle ref) override {
@@ -898,6 +985,18 @@ class FloorMod final : public Modifier {
             return nullptr;
         }
     }
+    int RenderBegin(TimeValue t, ULONG) override {
+        SetAFlag(A_PLUGIN1);
+        if (block && block->GetInt(viewportDraft, t))
+            NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+        return 0;
+    }
+    int RenderEnd(TimeValue t) override {
+        ClearAFlag(A_PLUGIN1);
+        if (block && block->GetInt(viewportDraft, t))
+            NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+        return 0;
+    }
     Interval LocalValidity(TimeValue t) override {
         if (!block || TestAFlag(A_MOD_BEING_EDITED))
             return NEVER;
@@ -943,6 +1042,8 @@ class FloorMod final : public Modifier {
         double z{};
         tectonkit::planar::Boundary rings;
         auto settings = read_path(*block, t);
+        if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t))
+            settings.tolerance = std::max(settings.tolerance, 2.);
         if (settings.enabled) {
             if (!extract_route(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis,
                                settings))
@@ -952,6 +1053,17 @@ class FloorMod final : public Modifier {
         dist.pattern = static_cast<tectonkit::PatternId>(id);
         tectonkit::PanelPattern options{w, d, h, g, offset != 0, u, v, cut, dist};
         options.path = settings;
+        auto cuts = read_cuts(*block, t);
+        for (size_t i = 0; i < cuts.settings.cuts.size(); ++i) {
+            auto& opening = cuts.settings.cuts[i];
+            if (opening.kind == tectonkit::CutKind::spline) {
+                valid &= Interval(t, t);
+                if (!read_profile(GetCOREInterface()->GetINodeByHandle(cuts.nodes[i].handle), t,
+                                  scale, opening.profile))
+                    return opening_error;
+            }
+        }
+        options.openings = std::move(cuts.settings);
         if (dist.pattern == tectonkit::PatternId::herringbone && w < d)
             return board_error;
         if (dist.pattern == tectonkit::PatternId::motif) {
@@ -981,7 +1093,13 @@ class FloorMod final : public Modifier {
         if (!rows.empty()) {
             if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack))
                 return layer_error;
-            valid &= Interval(t, t);
+            for (auto& row : options.stack.rows)
+                if (row.world || row.kind >= tectonkit::SourceKind::image)
+                    valid &= Interval(t, t);
+        }
+        if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t)) {
+            options.edges = {};
+            options.surface = {};
         }
         tectonkit::Inspection trace;
         trace.layer = block->GetInt(guideSlot, t);
@@ -991,8 +1109,8 @@ class FloorMod final : public Modifier {
         if (spatial && previous)
             trace.cache = std::move(*previous);
         trace.capture = trace.layer != 0;
-        const auto result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024,
-                                                      trace.capture || spatial ? &trace : nullptr);
+        auto* inspection = trace.capture || spatial ? &trace : nullptr;
+        const auto result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024, inspection);
         if (spatial) {
             hits = int(trace.cache.hits);
             distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
@@ -1087,7 +1205,7 @@ bool apply_rows(IParamBlock2& pb, TimeValue t, const std::vector<Row>& rows) {
         INode* ref = nullptr;
         if (r.kind >= SourceKind::spline && r.handle) {
             ref = GetCOREInterface()->GetINodeByHandle(r.handle);
-            if (!ref || ref->TestForLoop(FOREVER, &pb) == REF_SUCCEED)
+            if (!ref || !can_reference(ref, &pb))
                 return false;
         }
         if (pb.GetINode(layerNode, t, i) != ref && !pb.SetValue(layerNode, t, ref, i))
@@ -1138,22 +1256,79 @@ bool apply_rows(IParamBlock2& pb, TimeValue t, const std::vector<Row>& rows) {
     return true;
 }
 
-std::vector<tectonkit::editor::Node> scene_nodes() {
-    std::vector<tectonkit::editor::Node> nodes;
-    std::vector<INode*> pending{GetCOREInterface()->GetRootNode()};
-    while (!pending.empty()) {
-        auto* parent = pending.back();
-        pending.pop_back();
-        for (int i = 0; i < parent->NumberOfChildren(); ++i) {
-            auto* child = parent->GetChildNode(i);
-            pending.push_back(child);
-            nodes.push_back({child->GetHandle(), child->GetName()});
-        }
+// Hold no raw scene pointers while Max is processing viewport input.
+struct Target {
+    AnimHandle owner;
+    AnimHandle block;
+    IParamBlock2* get() const {
+        auto* a = Animatable::GetAnimByHandle(owner);
+        if (!a || a->ClassID() != floor_id)
+            return nullptr;
+        auto* pb = static_cast<FloorMod*>(a)->GetParamBlock(0);
+        return pb && Animatable::GetHandleByAnim(pb) == block ? pb : nullptr;
     }
-    std::sort(nodes.begin(), nodes.end(), [](auto& a, auto& b) { return a.name < b.name; });
-    return nodes;
+};
+class ViewPick final : public PickModeCallback, public PickNodeCallback {
+  public:
+    Target target{};
+    tectonkit::SourceKind kind{};
+    QPointer<QDialog> window;
+    std::function<void(tectonkit::editor::Node)> receive;
+    BOOL Filter(INode* n) override try {
+        auto* pb = target.get();
+        if (!pb || !window || !n || !can_reference(n, pb))
+            return FALSE;
+        if (kind == tectonkit::SourceKind::pivot)
+            return TRUE;
+        auto* obj = n->EvalWorldState(GetCOREInterface()->GetTime()).obj;
+        return obj && obj->SuperClassID() == SClass_ID(kind == tectonkit::SourceKind::camera
+                                                           ? CAMERA_CLASS_ID
+                                                           : SHAPE_CLASS_ID);
+    } catch (...) {
+        return FALSE;
+    }
+    PickNodeCallback* GetFilter() override { return this; }
+    BOOL HitTest(IObjParam* ip, HWND wnd, ViewExp*, IPoint2 pt, int) override try {
+        return ip->PickNode(wnd, pt, this) != nullptr;
+    } catch (...) {
+        return FALSE;
+    }
+    BOOL Pick(IObjParam*, ViewExp* view) override try {
+        auto* n = view && view->IsAlive() ? view->GetClosestHit() : nullptr;
+        if (!Filter(n) || !receive)
+            return FALSE;
+        tectonkit::editor::Node picked{n->GetHandle(), n->GetName()};
+        QTimer::singleShot(0, window.data(), [fn = receive, picked] {
+            try {
+                fn(picked);
+            } catch (...) {
+            }
+        });
+        return TRUE;
+    } catch (...) {
+        return TRUE;
+    }
+    BOOL RightClick(IObjParam*, ViewExp*) override { return TRUE; }
+    void ExitMode(IObjParam*) override {
+        window.clear();
+        receive = {};
+    }
+};
+ViewPick picker;
+tectonkit::editor::Pick pick_for(Target target) {
+    return [target](tectonkit::SourceKind kind, auto receive) {
+        auto* ip = GetCOREInterface();
+        if (!target.get() || !tectonkit::editor::current)
+            return;
+        if (ip->GetCurPickMode() == &picker)
+            ip->ClearPickMode();
+        picker.target = target;
+        picker.window = tectonkit::editor::current;
+        picker.kind = kind;
+        picker.receive = std::move(receive);
+        ip->SetPickMode(&picker);
+    };
 }
-
 bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try {
     if (!node)
         return false;
@@ -1209,6 +1384,32 @@ bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try 
     return false;
 }
 
+std::wstring commit_layers(Target target, TimeValue t, const std::vector<Row>& draft) {
+    try {
+        auto* dest = target.get();
+        if (!dest)
+            return L"The modifier was removed. Cancel this draft.";
+        if (theHold.Holding())
+            return L"Finish the current 3ds Max edit and try OK again.";
+        for (auto& row : draft) {
+            if (row.kind >= tectonkit::SourceKind::spline && row.handle) {
+                auto* n = GetCOREInterface()->GetINodeByHandle(row.handle);
+                if (!n)
+                    return L"Source was deleted. Pick a replacement.";
+                if (!can_reference(n, dest))
+                    return L"This source depends on the modifier. Pick another node.";
+            }
+        }
+        bool ok = false;
+        edit_control(t, L"Edit distribution layers",
+                     [&] { return ok = apply_rows(*dest, t, draft); });
+        if (!ok)
+            return L"Max rejected a layer setting. The edit was rolled back.";
+        return {};
+    } catch (...) {
+        return L"Could not save layers. Check source nodes and maps.";
+    }
+}
 // The same host-thread snapshot path is available to noninteractive authoring tools.
 // FP copies TYPE_STRING into the script value. Keep the buffer alive across the return.
 class MotifTools final : public FPStaticInterface {
@@ -1218,7 +1419,27 @@ class MotifTools final : public FPStaticInterface {
     DECLARE_DESCRIPTOR(MotifTools)
     BEGIN_FUNCTION_MAP
     FN_1(0, TYPE_STRING, captureMotif, TYPE_INODE)
+    FN_2(1, TYPE_BOOL, copyLayers, TYPE_REFTARG, TYPE_REFTARG)
     END_FUNCTION_MAP
+    BOOL copyLayers(RefTargetHandle from, RefTargetHandle to) noexcept try {
+        if (!from || !to || from->ClassID() != floor_id || to->ClassID() != floor_id)
+            return FALSE;
+        auto t = GetCOREInterface()->GetTime();
+        auto* src = from->GetParamBlock(0);
+        auto* dest = to->GetParamBlock(0);
+        if (!src || !dest)
+            return FALSE;
+        auto rows = read_rows(*src, t);
+        for (auto& row : rows) {
+            if (auto* node = src->GetINode(layerNode, t, row.slot))
+                row.handle = node->GetHandle();
+            row.file = bitmap_path(src->GetTexmap(layerMap, t, row.slot));
+        }
+        Target target{Animatable::GetHandleByAnim(to), Animatable::GetHandleByAnim(dest)};
+        return commit_layers(target, t, rows).empty();
+    } catch (...) {
+        return FALSE;
+    }
     const MCHAR* captureMotif(INode* node) noexcept try {
         tectonkit::designer::Design design;
         auto& e = design.motif.elements.emplace_back();
@@ -1231,9 +1452,11 @@ class MotifTools final : public FPStaticInterface {
     }
 };
 MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, nullptr, FP_CORE, 0,
-                      L"capture", 0, TYPE_STRING, 0, 1, L"source", 0, TYPE_INODE, p_end);
+                      L"capture", 0, TYPE_STRING, 0, 1, L"source", 0, TYPE_INODE, 1, L"copyLayers",
+                      0, TYPE_BOOL, 0, 2, L"source", 0, TYPE_REFTARG, L"target", 0, TYPE_REFTARG,
+                      p_end);
 
-void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
+void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
     if (!tectonkit::designer::decode(pb.GetStr(motifData, t), design)) {
         auto& e = design.motif.elements.emplace_back();
@@ -1244,17 +1467,16 @@ void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
         e.center = {e.size.x / 2, e.size.y / 2, 0};
     }
     auto capture = [&](unsigned handle, tectonkit::Element& element) {
-        if (!IsWindow(hwnd) || map.GetParamBlock() != &pb)
+        if (!target.get())
             return false;
         auto* node = GetCOREInterface()->GetINodeByHandle(handle);
-        return node && node->TestForLoop(FOREVER, &pb) != REF_SUCCEED &&
-               capture_element(node, t, element);
+        return node && can_reference(node, &pb) && capture_element(node, t, element);
     };
     wchar_t path[32768]{};
     auto length = GetModuleFileNameW(module, path, 32768);
-    if (tectonkit::designer::edit(design, scene_nodes(), capture, pb.GetInt(seed_id, t),
-                                  std::wstring(path, length)) &&
-        IsWindow(hwnd) && map.GetParamBlock() == &pb) {
+    if (tectonkit::designer::edit(design, {}, capture, pb.GetInt(seed_id, t),
+                                  std::wstring(path, length), pick_for(target)) &&
+        target.get()) {
         auto text = tectonkit::designer::encode(design);
         bool applied = false;
         if (!text.empty() && !theHold.Holding())
@@ -1267,7 +1489,7 @@ void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
                         floorName, MB_OK | MB_ICONWARNING);
     }
 }
-tectonkit::editor::Scene preview_scene(IParamMap2& map, IParamBlock2& pb, TimeValue t) {
+tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValue t) {
     tectonkit::editor::Scene scene;
     auto* owner = pb.GetOwner();
     if (!owner || owner->ClassID() != floor_id)
@@ -1280,61 +1502,90 @@ tectonkit::editor::Scene preview_scene(IParamMap2& map, IParamBlock2& pb, TimeVa
     auto* node = GetCOREInterface()->GetINodeByHandle(cache->handle);
     scene.available = snapshot_layers(pb, t, node, cache->axis, cache->z, cache->scale,
                                       read_rows(pb, t), scene.options.stack);
-    scene.resolve = [&map, &pb, t, cache](const std::vector<Row>& rows,
-                                          tectonkit::LayerStack& stack) {
-        return map.GetParamBlock() == &pb &&
-               snapshot_layers(pb, t, GetCOREInterface()->GetINodeByHandle(cache->handle),
+    scene.resolve = [target, t, cache](const std::vector<Row>& rows, tectonkit::LayerStack& stack) {
+        auto* current = target.get();
+        return current &&
+               snapshot_layers(*current, t, GetCOREInterface()->GetINodeByHandle(cache->handle),
                                cache->axis, cache->z, cache->scale, rows, stack, true);
     };
     return scene;
 }
-void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
+void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
     auto rows = read_rows(pb, t);
     for (auto& r : rows) {
         if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
             r.handle = sourceNode->GetHandle();
         r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
     }
-    auto nodes = scene_nodes();
-    if (tectonkit::editor::edit(rows, nodes, preview_scene(map, pb, t)) && IsWindow(hwnd) &&
-        map.GetParamBlock() == &pb) {
-        bool ok = false;
-        if (!theHold.Holding())
-            edit_control(t, L"Edit distribution layers",
-                         [&] { return ok = apply_rows(pb, t, rows); });
-        if (!ok && IsWindow(hwnd))
-            MessageBoxW(
-                hwnd,
-                L"Layers unchanged. Check cyclic or missing references and finish any other edit.",
-                floorName, MB_OK | MB_ICONWARNING);
-    }
+    std::vector<tectonkit::editor::Node> nodes;
+    for (auto& row : rows)
+        if (row.handle)
+            if (auto* n = GetCOREInterface()->GetINodeByHandle(row.handle))
+                nodes.push_back({row.handle, n->GetName()});
+    auto scene = preview_scene(target, pb, t);
+    scene.pick = pick_for(target);
+    scene.commit = [target, t](const std::vector<Row>& draft) {
+        return commit_layers(target, t, draft);
+    };
+    tectonkit::editor::edit(rows, nodes, scene);
 }
 
-INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
-                               LPARAM) try {
-    constexpr UINT_PTR timer = 0x544b;
-    if (msg == WM_INITDIALOG && GetDlgItem(hwnd, STATUS_TEXT))
-        SetTimer(hwnd, timer, 250, nullptr);
-    if (msg == WM_DESTROY && GetDlgItem(hwnd, STATUS_TEXT))
-        KillTimer(hwnd, timer);
-    if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
-        return FALSE;
-    auto* pb = map ? map->GetParamBlock() : nullptr;
+INT_PTR open_editor(Target target, int button, TimeValue t) {
+    auto* pb = target.get();
     if (!pb)
         return FALSE;
-    if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
-        const int button = LOWORD(wp);
+    auto hwnd = GetCOREInterface()->GetMAXHWnd();
+    {
+        if (button == EDIT_OPENINGS) {
+            auto draft = read_cuts(*pb, t);
+            auto scene = preview_scene(target, *pb, t);
+            scene.pick = pick_for(target);
+            scene.profile = [target, t](unsigned handle, tectonkit::planar::Ring& ring) {
+                auto* n = GetCOREInterface()->GetINodeByHandle(handle);
+                auto* block = target.get();
+                return block && n && can_reference(n, block) &&
+                       read_profile(n, t, GetSystemUnitScale(UNITS_MILLIMETERS), ring);
+            };
+            if (tectonkit::editor::edit_cuts(draft, scene) && target.get() && !theHold.Holding()) {
+                edit_control(t, L"Edit architectural openings", [&] {
+                    auto& o = draft.settings;
+                    if (!pb->SetValue(borderMM, t, float(o.border)) ||
+                        !pb->SetValue(revealMM, t, float(o.clearance)))
+                        return false;
+                    for (int i = 0; i < tectonkit::Openings::capacity; ++i) {
+                        auto* cut = i < int(o.cuts.size()) ? &o.cuts[i] : nullptr;
+                        INode* n = nullptr;
+                        if (cut && cut->kind == tectonkit::CutKind::spline) {
+                            n = GetCOREInterface()->GetINodeByHandle(draft.nodes[i].handle);
+                            if (!n || !can_reference(n, pb))
+                                return false;
+                        }
+                        if (pb->GetINode(openingNode, t, i) != n &&
+                            !pb->SetValue(openingNode, t, n, i))
+                            return false;
+                        if (!pb->SetValue(openingType, t, cut ? int(cut->kind) : 0, i))
+                            return false;
+                        if (cut && (!pb->SetValue(openingU, t, float(cut->u), i) ||
+                                    !pb->SetValue(openingV, t, float(cut->v), i) ||
+                                    !pb->SetValue(openingWidth, t, float(cut->width), i) ||
+                                    !pb->SetValue(openingHeight, t, float(cut->height), i)))
+                            return false;
+                    }
+                    return true;
+                });
+            }
+            return TRUE;
+        }
         if (button == PATH_EDIT) {
             auto path = read_path(*pb, t);
-            auto scene = preview_scene(*map, *pb, t);
+            auto scene = preview_scene(target, *pb, t);
             if (!path.enabled) {
                 if (scene.rings.size() != 1)
                     scene.rings.clear();
                 path.closed = !scene.rings.empty();
             } else
                 path.closed = scene.options.path.closed;
-            if (tectonkit::editor::edit_path(path, scene) && IsWindow(hwnd) &&
-                map->GetParamBlock() == pb && !theHold.Holding()) {
+            if (tectonkit::editor::edit_path(path, scene) && target.get() && !theHold.Holding()) {
                 edit_control(t, L"Edit spline path", [&] {
                     return pb->SetValue(pathHeight, t, float(path.height)) &&
                            pb->SetValue(pathDirection, t, int(path.reverse)) &&
@@ -1351,8 +1602,8 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         }
         if (button == EDIT_EDGES) {
             auto e = read_edges(*pb, t);
-            if (tectonkit::editor::edit_edges(e, preview_scene(*map, *pb, t)) && IsWindow(hwnd) &&
-                map->GetParamBlock() == pb && !theHold.Holding()) {
+            if (tectonkit::editor::edit_edges(e, preview_scene(target, *pb, t)) && target.get() &&
+                !theHold.Holding()) {
                 edit_control(t, L"Edit edges and normals", [&] {
                     return pb->SetValue(edgeProfile, t, int(e.profile)) &&
                            pb->SetValue(edgeWidthMM, t, float(e.width)) &&
@@ -1369,8 +1620,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         }
         if (button == EDIT_SURFACE) {
             auto s = read_surface(*pb, t);
-            if (tectonkit::editor::edit_surface(s) && IsWindow(hwnd) &&
-                map->GetParamBlock() == pb && !theHold.Holding()) {
+            if (tectonkit::editor::edit_surface(s) && target.get() && !theHold.Holding()) {
                 edit_control(t, L"Edit surface mapping", [&] {
                     for (int i = 0; i < s.channels; ++i) {
                         auto& row = s.maps[i];
@@ -1395,7 +1645,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return TRUE;
         }
         if (button == EDIT_MOTIF) {
-            edit_motif(*map, hwnd, t, *pb);
+            edit_motif(target, hwnd, t, *pb);
             return TRUE;
         }
         if (button == EDIT_REPEAT) {
@@ -1413,8 +1663,8 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                 return TRUE;
             if (tectonkit::gallery::edit_repeat(repeat, clip, grid, pb->GetFloat(rotation_id, t),
                                                 custom ? &draft.motif : nullptr,
-                                                preview_scene(*map, *pb, t)) &&
-                IsWindow(hwnd) && map->GetParamBlock() == pb && !theHold.Holding()) {
+                                                preview_scene(target, *pb, t)) &&
+                target.get() && !theHold.Holding()) {
                 edit_control(t, L"Edit pattern repeat", [&] {
                     if (!pb->SetValue(gapV, t, float(repeat.gap_v_mm)) ||
                         !pb->SetValue(rowPercent, t, float(repeat.row_percent)) ||
@@ -1435,17 +1685,55 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return TRUE;
         }
         if (button == EDIT_LAYERS) {
-            edit_layers(*map, hwnd, t, *pb);
+            edit_layers(target, t, *pb);
             return TRUE;
         }
     }
-    if (msg == WM_COMMAND && LOWORD(wp) == CHOOSE_PATTERN && HIWORD(wp) == BN_CLICKED) {
+    if (button == CHOOSE_PATTERN) {
         const auto chosen = tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id));
-        if (chosen != tectonkit::PatternId::legacy && IsWindow(hwnd) &&
-            map->GetParamBlock() == pb && pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
+        if (chosen != tectonkit::PatternId::legacy && target.get() &&
+            pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
             edit_control(t, L"Select panel pattern",
                          [&] { return pb->SetValue(pattern_id, t, static_cast<int>(chosen)); });
         }
+        return TRUE;
+    }
+    return FALSE;
+}
+INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
+                               LPARAM) try {
+    constexpr UINT_PTR timer = 0x544b;
+    if (msg == WM_INITDIALOG && GetDlgItem(hwnd, STATUS_TEXT))
+        SetTimer(hwnd, timer, 250, nullptr);
+    if (msg == WM_DESTROY && GetDlgItem(hwnd, STATUS_TEXT))
+        KillTimer(hwnd, timer);
+    if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
+        return FALSE;
+    auto* pb = map ? map->GetParamBlock() : nullptr;
+    if (!pb)
+        return FALSE;
+    if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
+        int button = LOWORD(wp);
+        if (button != EDIT_OPENINGS && button != EDIT_MOTIF && button != EDIT_LAYERS &&
+            button != EDIT_REPEAT && button != PATH_EDIT && button != EDIT_SURFACE &&
+            button != EDIT_EDGES && button != CHOOSE_PATTERN)
+            return FALSE;
+        Target target{Animatable::GetHandleByAnim(pb->GetOwner()), Animatable::GetHandleByAnim(pb)};
+        // Return to Max before starting an editor so its rollout undo scope has ended.
+        QTimer::singleShot(0, [target, button, t] {
+            try {
+                if (auto* active = tectonkit::editor::current.data()) {
+                    active->raise();
+                    active->activateWindow();
+                    return;
+                }
+                open_editor(target, button, t);
+            } catch (...) {
+            }
+            auto* ip = GetCOREInterface();
+            if (ip->GetCurPickMode() == &picker)
+                ip->ClearPickMode();
+        });
         return TRUE;
     }
     if (msg == WM_TIMER && wp == timer && map && map->GetParamBlock()) {

@@ -81,3 +81,7 @@
 #define PATH_EDIT 336
 #define RES_EDIT 337
 #define RES_SPIN 338
+#define ID_OPENINGS 339
+#define IDS_OPENINGS 340
+#define EDIT_OPENINGS 341
+#define DRAFT_ON 342

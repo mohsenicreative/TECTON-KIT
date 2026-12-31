@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "designer.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -299,10 +300,10 @@ bool browse(Design& design, const std::wstring& directory, int seed) {
     });
     QObject::connect(&buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     scan();
-    return d.exec() == QDialog::Accepted;
+    return tectonkit::editor::run(d) == QDialog::Accepted;
 }
 bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture& capture, int seed,
-          const std::wstring& modulePath) {
+          const std::wstring& modulePath, const editor::Pick& pick) {
     Design draft = design;
     auto& m = draft.motif;
     auto& rows = m.elements;
@@ -349,6 +350,17 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
         source->addItem(QString::fromStdWString(n.name) + "  #" + QString::number(n.handle),
                         n.handle);
     left->addWidget(source);
+    if (pick) {
+        auto* choose = new QPushButton("Pick mesh in viewport");
+        left->addWidget(choose);
+        QObject::connect(choose, &QPushButton::clicked, &d, [&] {
+            pick(SourceKind::pivot, [source](editor::Node selected) {
+                if (source->findData(selected.handle) < 0)
+                    source->addItem(QString::fromStdWString(selected.name), selected.handle);
+                source->setCurrentIndex(source->findData(selected.handle));
+            });
+        });
+    }
     auto* meshActions = new QHBoxLayout;
     left->addLayout(meshActions);
     auto* grab = button(*meshActions, "Capture mesh");
@@ -656,7 +668,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     rebuild(0);
-    if (d.exec() != QDialog::Accepted)
+    if (tectonkit::editor::run(d) != QDialog::Accepted)
         return false;
     design = std::move(draft);
     return true;

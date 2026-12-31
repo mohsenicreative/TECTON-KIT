@@ -31,7 +31,7 @@ The library scans one folder, skips symlinks and stops at 128 files or 32 MiB of
 
 ## Capture geometry
 
-Choose a scene node and **Capture mesh** to replace the selected panel with a static triangle snapshot at the current time. Use geometry with nonzero object-space X and Y extents. Bake node transforms into the mesh first if they should affect its orientation. Each bounding-box axis is independently fitted to the element size. A flat XY source stays flat. Capture again to update it, or use **Convert to panel** to discard the snapshot.
+Click **Pick mesh in viewport**, click the source, then choose **Capture mesh** to replace the selected panel with a static triangle snapshot at the current time. Use geometry with nonzero object-space X and Y extents. Bake node transforms into the mesh first if they should affect its orientation. Each bounding-box axis is independently fitted to the element size. A flat XY source stays flat. Capture again to update it, or use **Convert to panel** to discard the snapshot.
 
 The file contains geometry, edge visibility, face material IDs and UVW data on channels 1–4 when present. It omits node links, animation, other mapping channels, custom normals, smoothing groups, shader graphs and texture files. Check redistribution rights before sharing a preset. Validation checks triangle structure and indices. It does not repair nonmanifold or self-intersecting geometry.
 
@@ -52,7 +52,7 @@ Panels are cut to the spline. Mesh elements are placed whole if their projected 
 
 ### Automated capture
 
-With v13 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
+With v14 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
 
 ~~~maxscript
 localPattern = TectonFloor()

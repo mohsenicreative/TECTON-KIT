@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "gallery.hpp"
+#include "window.hpp"
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -149,7 +150,7 @@ PatternId choose(PatternId current, int seed) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     update();
-    if (dialog.exec() != QDialog::Accepted || !list->currentItem() ||
+    if (tectonkit::editor::run(dialog) != QDialog::Accepted || !list->currentItem() ||
         list->currentItem()->isHidden())
         return PatternId::legacy;
     return static_cast<PatternId>(list->currentItem()->data(Qt::UserRole).toInt());
