@@ -95,18 +95,20 @@ bool Motif::valid() const noexcept {
             total += choice.weight;
             vertices -= mesh.vertices.size();
             faces -= count;
-            const auto& uv = choice.uv;
-            if (!uv.vertices.empty() || !uv.triangles.empty()) {
-                if (!count || uv.vertices.empty() || uv.vertices.size() > 3 * count ||
-                    uv.triangles.size() != count)
-                    return false;
-                for (auto p : uv.vertices)
-                    if (!range(p, -1e6, 1e6))
+            for (int channel = 0; channel < SurfaceSettings::channels; ++channel) {
+                const auto& uv = choice.map(channel);
+                if (!uv.vertices.empty() || !uv.triangles.empty()) {
+                    if (!count || uv.vertices.empty() || uv.vertices.size() > 3 * count ||
+                        uv.triangles.size() != count)
                         return false;
-                for (auto tri : uv.triangles)
-                    for (auto i : tri)
-                        if (i >= uv.vertices.size())
+                    for (auto p : uv.vertices)
+                        if (!range(p, -1e6, 1e6))
                             return false;
+                    for (auto tri : uv.triangles)
+                        for (auto i : tri)
+                            if (i >= uv.vertices.size())
+                                return false;
+                }
             }
             if (mesh.vertices.empty() && !count)
                 return e.alternatives.empty();

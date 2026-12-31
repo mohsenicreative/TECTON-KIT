@@ -9,6 +9,7 @@
 #include "metadata.rcinc"
 STRINGTABLE
 BEGIN
+    IDS_SURFACE "UV and materials"
     IDS_TITLE "Panel Pattern"
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
@@ -133,4 +134,11 @@ BEGIN
     RTEXT "Height (%)", -1, 1, 206, 58, 9
     CONTROL "", UI_IMAGEHEIGHT, "CustEdit", WS_TABSTOP, 62, 204, 42, 11
     CONTROL "", SP_IMAGEHEIGHT, "SpinnerControl", 0, 105, 204, 8, 11
+END
+
+ID_SURFACE DIALOGEX 0, 0, 116, 22
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    PUSHBUTTON "Edit UV and materials...", EDIT_SURFACE, 3, 3, 110, 15
 END

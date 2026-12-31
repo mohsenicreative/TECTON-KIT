@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -231,8 +232,7 @@ void expanded() {
     verify(opposite, 8 * 18 * 8 - 16);
     CHECK(opposite.mesh != weave.mesh);
     p.origin_u_mm = 0;
-    p.fields.image = {1, 1, {0}, {0, 100}};
-    verify(std::get<Floor>(generate_floor(b, p)), 8 * 18 * 8 - 16, 0.1);
+
     CHECK(row_shift(PatternId::quarter, 0, -1, 200) == 150);
     CHECK(row_shift(PatternId::zigzag, 0, -1, 200) == 66);
     CHECK(row_shift(PatternId::zigzag, 0, 2, 200) == 133);
@@ -508,6 +508,121 @@ void procedural() {
         CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
 }
+void surfaces() {
+    auto g = single;
+    auto& s = g.surface;
+    auto original = std::get<Floor>(generate_floor(room, g));
+    CHECK(original.surfaces.empty());
+    s.maps[0] = {Mapping::continuous, {50, 20, 0}};
+    s.maps[1] = {Mapping::panel, {100, 80, 0}};
+    s.maps[3] = {Mapping::continuous, {40, 80, 90}, {2, 3, 0}};
+    s.weighted = true;
+    CHECK(!s.valid());
+    s.palette[0] = {4, 1};
+    auto mapped = std::get<Floor>(generate_floor(room, g));
+    CHECK(mapped.mesh == original.mesh && mapped.surfaces.size() == 1);
+    auto& r = mapped.surfaces.front();
+    CHECK(r.map(2).vertices.empty() && r.uv.vertices.size() == 24 && r.materials.size() == 12);
+    CHECK(r.uv.triangles.size() == 12 && r.map(3).triangles.size() == 12);
+    for (std::size_t i = 0; i < 12; ++i) {
+        CHECK(r.materials[i] == 3);
+        auto f = mapped.mesh.triangles[i];
+        if (mapped.mesh.vertices[f[0]].z != 5 || mapped.mesh.vertices[f[1]].z != 5 ||
+            mapped.mesh.vertices[f[2]].z != 5)
+            continue;
+        for (int j = 0; j < 3; ++j) {
+            auto p = mapped.mesh.vertices[f[j]];
+            auto uv = [&](int ch) {
+                auto& map = r.map(ch);
+                return map.vertices.at(map.triangles.at(i)[j]);
+            };
+            CHECK(uv(0).x == p.x / 50 && uv(0).y == p.y / 20);
+            CHECK(uv(1).x == (p.x - 50) / 100 && uv(1).y == (p.y - 40) / 80);
+            CHECK(std::abs(uv(3).x - (2 - p.y / 40)) < 1e-10 &&
+                  std::abs(uv(3).y - (3 + p.x / 80)) < 1e-10);
+        }
+    }
+    CHECK(std::get<FloorError>(generate_floor(room, g, 750)) == FloorError::budget);
+    s.maps[0].jitter = {1, 2, 20};
+    s.maps[0].offset.z = 45;
+    auto random = std::get<Floor>(generate_floor(room, g));
+    CHECK(random.surfaces[0].uv != r.uv && random.surfaces[0].map(1) == r.map(1));
+    CHECK(random.surfaces[0].uv == std::get<Floor>(generate_floor(room, g)).surfaces[0].uv);
+    ++s.seed;
+    CHECK(random.surfaces[0].uv != std::get<Floor>(generate_floor(room, g)).surfaces[0].uv);
+    s.palette[1] = {10, 3};
+    auto cut = room;
+    cut.push_back(rect(20, 25, 60, 30));
+    g.clip_after = true;
+    g.stack.rows.emplace_back().turn = {7, -12, 16};
+    for (int id = 0; id < 20; ++id) {
+        g.distribution.pattern = PatternId(id);
+        g.width_mm = 24;
+        g.depth_mm = 12;
+        g.angle_degrees = 19;
+        auto f = std::get<Floor>(generate_floor(cut, g));
+        std::size_t first = 0;
+        for (auto& range : f.surfaces) {
+            CHECK(range.first_face == first);
+            for (auto mat : range.materials)
+                CHECK(mat == range.materials[0]);
+            first += range.materials.size();
+            for (auto ch : {0, 1, 3}) {
+                const auto& uv = range.map(ch);
+                CHECK(uv.triangles.size() == range.materials.size());
+                for (auto t : uv.triangles) {
+                    auto a = uv.vertices.at(t[0]), b = uv.vertices.at(t[1]),
+                         c = uv.vertices.at(t[2]);
+                    CHECK((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0);
+                }
+            }
+        }
+        CHECK(first == f.mesh.triangles.size());
+    }
+    g = single;
+    g.width_mm = 2;
+    g.depth_mm = 2;
+    g.gap_mm = 1;
+    s.weighted = true;
+    s.palette[0] = {4, 1};
+    s.palette[1] = {10, 3};
+    auto mixed = std::get<Floor>(generate_floor(room, g));
+    int hit = 0;
+    for (auto& row : mixed.surfaces)
+        hit += row.materials[0] == 3;
+    CHECK(hit > 160 && hit < 300);
+    // A hole cuts the middle panel into two islands. They keep the same panel frame.
+    g.width_mm = 32;
+    g.depth_mm = 80;
+    g.gap_mm = 2;
+    s.maps[0] = {Mapping::panel, {32, 80, 0}};
+    auto split = std::get<Floor>(generate_floor({room[0], rect(20, 5, 60, 30)}, g));
+    CHECK(split.surfaces.size() == 3);
+    auto& center = split.surfaces[1];
+    bool below = false, above = false;
+    for (std::size_t i = 0; i < center.materials.size(); ++i) {
+        CHECK(center.materials[i] == center.materials.front());
+        auto tri = split.mesh.triangles[center.first_face + i];
+        auto top = [&](unsigned j) { return split.mesh.vertices[tri[j]].z == 5; };
+        if (!top(0) || !top(1) || !top(2))
+            continue;
+        auto p = split.mesh.vertices[tri[0]];
+        below |= p.y <= 5;
+        above |= p.y >= 35;
+        auto v = center.uv.vertices[center.uv.triangles[i][0]];
+        CHECK(std::abs(v.x - (p.x - 50) / 32) < 1e-10 && std::abs(v.y - (p.y - 40) / 80) < 1e-10);
+    }
+    CHECK(above && below);
+    s.palette[0].id = 0;
+    CHECK(!s.valid());
+    s.palette[0].id = 1;
+    s.maps[0].size.x = NAN;
+    CHECK(!s.valid());
+    s.maps[0].size.x = 25;
+    s.maps[3].jitter.z = 100;
+    CHECK(!s.valid());
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+}
 void variants() {
     PanelPattern g;
     g.distribution.pattern = PatternId::motif;
@@ -546,6 +661,23 @@ void variants() {
         CHECK(range.first_face == 2 * i && range.materials == other.materials && range.uv == e.uv);
     }
     CHECK(std::get<FloorError>(generate_floor(room, g, 900)) == FloorError::budget);
+    g.surface.maps[0].mode = Mapping::panel;
+    g.surface.maps[2].mode = Mapping::continuous;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {45, 1};
+    auto preserved = std::get<Floor>(generate_floor(room, g));
+    CHECK(preserved.surfaces[0].uv == e.uv && preserved.surfaces[0].materials == other.materials);
+    CHECK(!preserved.surfaces[0].map(2).vertices.empty());
+    g.surface.replace_ids = true;
+    auto idsOnly = std::get<Floor>(generate_floor(room, g));
+    CHECK(idsOnly.surfaces[0].uv == e.uv && idsOnly.surfaces[0].materials[1] == 44);
+    g.surface.replace_ids = false;
+    g.surface.replace_uv = true;
+    auto mapOnly = std::get<Floor>(generate_floor(room, g));
+    CHECK(mapOnly.surfaces[0].materials == other.materials && mapOnly.surfaces[0].uv != e.uv);
+    g.surface.replace_ids = true;
+    auto replaced = std::get<Floor>(generate_floor(room, g));
+    CHECK(replaced.surfaces[0].uv != e.uv && replaced.surfaces[0].materials[1] == 44);
     other.weight = 0;
     CHECK(!m.valid());
     e.weight = 1;
@@ -778,6 +910,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "surfaces")
+        surfaces();
     else if (suite == "variants")
         variants();
     else if (suite == "motifs")

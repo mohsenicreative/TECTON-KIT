@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v9
+# Panel patterns in Tecton Floor v10
 
 ## Use it in 3ds Max 2027
 
@@ -169,3 +169,5 @@ Run `./scripts/test-max2027.ps1 -Test repeat` in PowerShell to exercise offsets,
 Run `./scripts/test-max2027.ps1 -Test motif` to exercise the original two [example presets](../presets), seed variation, invalid data, undo, clone, repeat, render and fresh-process reload. Pass `-PreviousRepeat` with a trusted v7 repeat.max to check its 2,660 faces.
 
 Run `./scripts/test-max2027.ps1 -Test variants` to capture a Max box and edited mesh, delete the source, verify the rebuilt UV and material ID, then generate the mosaic example. The fixture checks weights, UV seams, both rendered colors and a fresh-process reload. Pass `-PreviousMotif` with a trusted v8 motif.max to verify legacy data.
+
+Run `./scripts/test-max2027.ps1 -Test surface` to check physical projection, independent channels, seeded material choices, undo, clone, invalid input, Scanline rendering, reload and captured overrides. Supply `-PreviousVariants` with a trusted v9 variants.max to check migration. The floor fixture also verifies texture scale across six system-unit settings.

@@ -30,6 +30,37 @@
 using namespace tectonkit;
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    if (qEnvironmentVariableIsSet("TK_UI_CAPTURE"))
+        app.setFont(QFont("Segoe UI", 9));
+    SurfaceSettings settings;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        d->findChild<QCheckBox*>("weightedIDs")->click();
+        if (ok->isEnabled())
+            std::abort();
+        auto* table = d->findChild<QTableWidget*>();
+        qobject_cast<QSpinBox*>(table->cellWidget(2, 0))->setValue(8);
+        qobject_cast<QSpinBox*>(table->cellWidget(2, 1))->setValue(30);
+        qobject_cast<QSpinBox*>(table->cellWidget(1, 1))->setValue(70);
+        if (table->item(2, 2)->text() != "30.00%" || !ok->isEnabled())
+            std::abort();
+        d->findChild<QSpinBox*>("surfaceSeed")->setValue(67);
+        d->findChild<QComboBox*>("mode4")->setCurrentIndex(2);
+        d->findChild<QDoubleSpinBox*>("4.Width (mm)")->setValue(500);
+        ok->click();
+    });
+    if (!editor::edit_surface(settings) || settings.seed != 67 || settings.maps[3].size.x != 500 ||
+        settings.maps[3].mode != Mapping::panel || settings.palette[2].id != 8 ||
+        !settings.weighted)
+        return 52;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        d->findChild<QCheckBox*>("weightedIDs")->click();
+        d->reject();
+    });
+    if (editor::edit_surface(settings) || !settings.weighted)
+        return 53;
     designer::Design design;
     design.motif.elements.emplace_back().size.y = 56.123456;
     QTimer::singleShot(0, [] {
@@ -156,7 +187,7 @@ int main(int argc, char** argv) {
         {L"\"weight\":3", L"\"weight\":-1"},
         {L"\"materials\":[9]", L"\"materials\":[65536]"},
         {L"[0,1,2]", L"[0,1,3]"},
-        {L"\"version\":2", L"\"version\":3"},
+        {L"\"version\":2", L"\"version\":4"},
         {L"\"id\":1", L"\"id\":0"},
         {L"[0,1,2,5]", L"[0,1,3,5]"},
         {L"\"angle\":0", L"\"angle\":999999"}};
@@ -198,6 +229,18 @@ int main(int argc, char** argv) {
         plain.motif.elements.at(0).alternatives.at(0).uv.vertices.size() != 6)
         return 51;
 
+    auto& mapped = plain.motif.elements[0];
+    mapped.map(3) = mapped.uv;
+    mapped.map(3).vertices[0].y = 5;
+    auto multi = designer::encode(plain);
+    designer::Design saved;
+    if (multi.find(L"\"version\":3") == std::wstring::npos ||
+        !designer::decode(multi.c_str(), saved) ||
+        saved.motif.elements.at(0).map(3) != mapped.map(3) || designer::encode(saved) != multi)
+        return 54;
+    multi.replace(multi.find(L"\"version\":3"), 11, L"\"version\":2");
+    if (designer::decode(multi.c_str(), saved))
+        return 55;
     QFile huge(QString::fromStdWString(path));
     if (!huge.resize(designer::byte_limit + 1) || designer::load(path, loaded) ||
         designer::decode(nullptr, loaded) || designer::decode(L"{", loaded) ||

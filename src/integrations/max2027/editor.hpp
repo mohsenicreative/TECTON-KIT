@@ -6,7 +6,9 @@
 #pragma once
 #include <string>
 #include <tectonkit/generators/layers.hpp>
+#include <tectonkit/generators/surface.hpp>
 namespace tectonkit::editor {
+bool edit_surface(SurfaceSettings&);
 struct Row : LayerSettings {
     int slot = 0;
     unsigned handle = 0;

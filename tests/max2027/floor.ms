@@ -28,13 +28,26 @@
             pat.minimumCutMM = 0
             if abs (unitRoom.max.z*test[3]-5) > 0.02 do throw "Recovery"
             if pat.lastEvaluation != 0 do throw "Recovery feedback"
+            pat.uvMode[1]=1
+            pat.uvWidthMM[1]=50
+            pat.uvHeightMM[1]=20
+            local projected=snapshotAsMesh unitRoom
+            for i=3 to projected.numfaces by 12 do (
+                local verts=getFace projected i
+                local tex=getTVFace projected i
+                for j=1 to 3 do (
+                    local pt=(getVert projected (verts[j] as integer))*test[3]
+                    local uv=getTVert projected (tex[j] as integer)
+                    if distance uv [pt.x/50,pt.y/20,0]>0.0001 do throw "Physical UV scale"
+                )
+            )
             delete unitRoom
         )
     ) catch (failure = getCurrentException())
     units.SystemType = oldType
     units.SystemScale = oldScale
     if failure != undefined do throw failure
-    format "Six physical scales and cut recovery passed\n"
+    format "Six physical scales, UV mapping and cut recovery passed\n"
     local mm = units.decodeValue "1mm"
     for axis in #(1,2) do (
         local vertical = splineShape()

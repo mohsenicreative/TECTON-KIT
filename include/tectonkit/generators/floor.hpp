@@ -35,6 +35,7 @@ struct PanelPattern {
     Repeat repeat{};
     bool clip_after = false;
     Motif motif{};
+    SurfaceSettings surface{};
 };
 using FloorV1 = PanelPattern;
 enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };
@@ -48,6 +49,10 @@ struct Floor {
     std::vector<std::uint8_t> visible;
     std::size_t occupied_tiles = 0, discarded_pieces = 0;
 };
+// Finalize only the most recently emitted panel. Source attributes are optional.
+bool finish_surface(Floor&, const SurfaceSettings&, PanelKey, std::size_t first_face,
+                    std::size_t first_vertex, Point center, Point edge, Point tangent,
+                    const SurfaceData* source, std::size_t& budget, FloorError& failure);
 using FloorResult = std::variant<Floor, planar::Error, FloorError>;
 [[nodiscard]] FloorResult generate_floor(const planar::Boundary& boundary,
                                          const PanelPattern& options = {},

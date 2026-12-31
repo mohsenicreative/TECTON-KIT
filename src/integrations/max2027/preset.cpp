@@ -25,7 +25,8 @@ bool parse(const QByteArray& data, Design& value) {
         return false;
     const auto root = QJsonDocument::fromJson(data).object();
     if (root.size() != 5 || root.value("format") != "tecton-motif" ||
-        (root.value("version").toInt() != 1 && root.value("version").toInt() != 2))
+        (root.value("version").toInt() != 1 && root.value("version").toInt() != 2 &&
+         root.value("version").toInt() != 3))
         return false;
     Design draft;
     auto& m = draft.motif;
@@ -80,8 +81,13 @@ bool parse(const QByteArray& data, Design& value) {
                         choice.materials.push_back(static_cast<std::uint16_t>(n));
                     }
                 }
-                if (obj.contains("uvw")) {
-                    auto uv = obj.take("uvw").toObject();
+                for (int channel = 0;
+                     channel < (root.value("version").toInt() == 3 ? SurfaceSettings::channels : 1);
+                     ++channel) {
+                    auto field = channel ? QString("uvw%1").arg(channel + 1) : QString("uvw");
+                    if (!obj.contains(field))
+                        continue;
+                    auto uv = obj.take(field).toObject();
                     auto verts = uv.value("vertices").toArray(),
                          indices = uv.value("faces").toArray();
                     if (uv.size() != 2 || verts.isEmpty() || indices.isEmpty() ||
@@ -89,13 +95,13 @@ bool parse(const QByteArray& data, Design& value) {
                         std::size_t(indices.size()) > faces)
                         return false;
                     for (auto v : verts)
-                        if (!vector3(v, choice.uv.vertices.emplace_back()))
+                        if (!vector3(v, choice.map(channel).vertices.emplace_back()))
                             return false;
                     for (auto f : indices) {
                         auto a = f.toArray();
                         if (a.size() != 3)
                             return false;
-                        auto& tri = choice.uv.triangles.emplace_back();
+                        auto& tri = choice.map(channel).triangles.emplace_back();
                         for (int i = 0; i < 3; ++i) {
                             auto n = a[i].toInt(-1);
                             if (n < 0 || n >= verts.size())
@@ -147,6 +153,7 @@ QByteArray serialize(const Design& value) {
         if (c.category() == QChar::Other_Control)
             return {};
     QJsonArray elements;
+    int version = 2;
     auto triple = [](Point p) { return QJsonArray{p.x, p.y, p.z}; };
     for (auto& e : m.elements) {
         QJsonObject o{{"id", e.id},
@@ -172,13 +179,18 @@ QByteArray serialize(const Design& value) {
                         ids.append(int(id));
                     entry["materials"] = ids;
                 }
-                if (!shape.uv.vertices.empty()) {
+                for (int channel = 0; channel < SurfaceSettings::channels; ++channel) {
+                    if (shape.map(channel).vertices.empty())
+                        continue;
+                    if (channel)
+                        version = 3;
                     QJsonArray verts, indices;
-                    for (auto p : shape.uv.vertices)
+                    for (auto p : shape.map(channel).vertices)
                         verts.append(triple(p));
-                    for (auto [a, b, c] : shape.uv.triangles)
+                    for (auto [a, b, c] : shape.map(channel).triangles)
                         indices.append(QJsonArray{int(a), int(b), int(c)});
-                    entry["uvw"] = QJsonObject{{"vertices", verts}, {"faces", indices}};
+                    entry[channel ? QString("uvw%1").arg(channel + 1) : QString("uvw")] =
+                        QJsonObject{{"vertices", verts}, {"faces", indices}};
                 }
                 choices.append(entry);
             };
@@ -190,7 +202,7 @@ QByteArray serialize(const Design& value) {
         elements.append(o);
     }
     auto bytes = QJsonDocument(QJsonObject{{"format", "tecton-motif"},
-                                           {"version", 2},
+                                           {"version", version},
                                            {"name", title},
                                            {"cellMM", QJsonArray{m.width, m.depth}},
                                            {"elements", elements}})

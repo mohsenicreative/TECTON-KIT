@@ -83,7 +83,19 @@ enum Field {
     repeatExtraMM = 50,
     repeatOmit = 51,
     clipAfter = 52,
-    motifData = 53
+    motifData = 53,
+    uvMode = 54,
+    uvWidth = 55,
+    uvHeight = 56,
+    uvAngle = 57,
+    uvOffset = 58,
+    uvJitter = 59,
+    surfaceSeed = 60,
+    weightedIDs = 61,
+    materialIDs = 62,
+    materialWeights = 63,
+    replaceIDs = 64,
+    replaceUV = 65,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -113,10 +125,11 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,8,0,3,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,10,0,4,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_FIELDS,IDS_FIELDS,0,APPENDROLL_CLOSED,&dialog,
+    3,ID_SURFACE,IDS_SURFACE,0,0,&dialog,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
         p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
@@ -205,6 +218,18 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     repeatOmit,L"repeatOmit",TYPE_INT_TAB,tectonkit::Repeat::capacity,0,IDS_REPEAT,p_default,0,p_end,
     clipAfter,L"clipAfter",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
     motifData,L"motifData",TYPE_STRING,0,IDS_MOTIF,p_default,L"",p_end,
+    uvMode,L"uvMode",TYPE_INT_TAB,4,0,IDS_SURFACE,p_default,0,p_end,
+    uvWidth,L"uvWidthMM",TYPE_FLOAT_TAB,4,0,IDS_SURFACE,p_default,1000.0f,p_end,
+    uvHeight,L"uvHeightMM",TYPE_FLOAT_TAB,4,0,IDS_SURFACE,p_default,1000.0f,p_end,
+    uvAngle,L"uvAngle",TYPE_FLOAT_TAB,4,0,IDS_SURFACE,p_default,0.0f,p_end,
+    uvOffset,L"uvOffset",TYPE_POINT3_TAB,4,0,IDS_SURFACE,p_end,
+    uvJitter,L"uvJitter",TYPE_POINT3_TAB,4,0,IDS_SURFACE,p_end,
+    surfaceSeed,L"surfaceSeed",TYPE_INT,0,IDS_SURFACE,p_default,0,p_end,
+    weightedIDs,L"weightedIDs",TYPE_BOOL,0,IDS_SURFACE,p_default,FALSE,p_end,
+    materialIDs,L"materialIDs",TYPE_INT_TAB,16,0,IDS_SURFACE,p_default,1,p_end,
+    materialWeights,L"materialWeights",TYPE_INT_TAB,16,0,IDS_SURFACE,p_default,0,p_end,
+    replaceIDs,L"replaceIDs",TYPE_BOOL,0,IDS_SURFACE,p_default,FALSE,p_end,
+    replaceUV,L"replaceUV",TYPE_BOOL,0,IDS_SURFACE,p_default,FALSE,p_end,
     p_end);
 // clang-format on
 
@@ -278,27 +303,36 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         const auto mask = floor.visible[i];
         face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
     }
-    int maps = 0;
     for (auto& range : floor.surfaces)
-        maps += int(range.uv.vertices.size());
-    if (maps) {
-        if (!target.setNumTVerts(maps + 1) || !target.setNumTVFaces(nf))
-            return false;
-        target.tVerts[0] = UVVert(0, 0, 0);
-        for (int i = 0; i < nf; ++i)
-            target.tvFace[i].setTVerts(0, 0, 0);
-    }
-    int next = 1;
-    for (auto& range : floor.surfaces) {
-        auto first = int(range.first_face);
         for (int i = 0; i < int(range.materials.size()); ++i)
-            target.faces[first + i].setMatID(range.materials[i]);
-        int base = next;
-        for (auto p : range.uv.vertices)
-            target.tVerts[next++] = UVVert(float(p.x), float(p.y), float(p.z));
-        for (int i = 0; i < int(range.uv.triangles.size()); ++i) {
-            auto [a, b, c] = range.uv.triangles[i];
-            target.tvFace[first + i].setTVerts(base + a, base + b, base + c);
+            target.faces[int(range.first_face) + i].setMatID(range.materials[i]);
+    for (int channel = 1; channel <= tectonkit::SurfaceSettings::channels; ++channel) {
+        int maps = 0;
+        for (auto& range : floor.surfaces)
+            maps += int(range.map(channel - 1).vertices.size());
+        if (!maps)
+            continue;
+        target.setMapSupport(channel, TRUE);
+        target.setNumMapVerts(channel, maps + 1);
+        target.setNumMapFaces(channel, nf);
+        auto* vertices = target.mapVerts(channel);
+        auto* faces = target.mapFaces(channel);
+        if (!vertices || !faces || target.getNumMapVerts(channel) != maps + 1 ||
+            target.getNumMapFaces(channel) != nf)
+            return false;
+        vertices[0] = UVVert(0, 0, 0);
+        for (int i = 0; i < nf; ++i)
+            faces[i].setTVerts(0, 0, 0);
+        int next = 1;
+        for (auto& range : floor.surfaces) {
+            auto& uv = range.map(channel - 1);
+            int base = next;
+            for (auto p : uv.vertices)
+                vertices[next++] = UVVert(float(p.x), float(p.y), float(p.z));
+            for (int i = 0; i < int(uv.triangles.size()); ++i) {
+                auto [a, b, c] = uv.triangles[i];
+                faces[int(range.first_face) + i].setTVerts(base + a, base + b, base + c);
+            }
         }
     }
     target.InvalidateTopologyCache();
@@ -322,13 +356,16 @@ enum Status {
     board_error = -13,
     layer_error = -14,
     repeat_error = -15,
-    motif_error = -16
+    motif_error = -16,
+    surface_error = -17,
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case surface_error:
+        return L"Check UV dimensions, transforms and material weights.";
     case motif_error:
         return L"Invalid motif. Open Motif designer and load a valid preset.";
     case repeat_error:
@@ -483,6 +520,24 @@ bool read_geometry_fields(INode& target, INode* pivot, INode* path, TimeValue t,
 
 tectonkit::Point vector_mm(Point3 p, double scale) {
     return {p.x * scale, p.y * scale, p.z * scale};
+}
+tectonkit::SurfaceSettings read_surface(IParamBlock2& pb, TimeValue t) {
+    tectonkit::SurfaceSettings s;
+    s.seed = pb.GetInt(surfaceSeed, t);
+    s.weighted = pb.GetInt(weightedIDs, t) != 0;
+    s.replace_uv = pb.GetInt(replaceUV, t) != 0;
+    s.replace_ids = pb.GetInt(replaceIDs, t) != 0;
+    for (int i = 0; i < s.channels; ++i) {
+        auto& row = s.maps[i];
+        row.mode = static_cast<tectonkit::Mapping>(pb.GetInt(uvMode, t, i));
+        row.size = {pb.GetFloat(uvWidth, t, i), pb.GetFloat(uvHeight, t, i),
+                    pb.GetFloat(uvAngle, t, i)};
+        row.offset = vector_mm(pb.GetPoint3(uvOffset, t, i), 1);
+        row.jitter = vector_mm(pb.GetPoint3(uvJitter, t, i), 1);
+    }
+    for (int i = 0; i < s.slot_count; ++i)
+        s.palette[i] = {pb.GetInt(materialIDs, t, i), pb.GetInt(materialWeights, t, i)};
+    return s;
 }
 tectonkit::Repeat read_repeat(IParamBlock2& pb, TimeValue t) {
     tectonkit::Repeat r;
@@ -690,6 +745,9 @@ class FloorMod final : public Modifier {
                 return motif_error;
             options.motif = std::move(design.motif);
         }
+        options.surface = read_surface(*block, t);
+        if (!options.surface.valid())
+            return surface_error;
         options.repeat = read_repeat(*block, t);
         options.clip_after = block->GetInt(clipAfter, t) != 0;
         if (!options.repeat.valid())
@@ -884,17 +942,21 @@ bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try 
     tectonkit::Mesh result;
     std::vector<std::uint8_t> visibility;
     tectonkit::SurfaceData surface;
-    if (mesh.mapSupport(1)) {
-        const int count = mesh.getNumMapVerts(1);
-        auto* verts = mesh.mapVerts(1);
-        auto* faces = mesh.mapFaces(1);
-        if (!verts || !faces || count < 1 || count > 3 * nf || mesh.getNumMapFaces(1) != nf)
+    for (int channel = 1;
+         channel <= tectonkit::SurfaceSettings::channels && channel < mesh.getNumMaps();
+         ++channel) {
+        if (!mesh.mapSupport(channel))
+            continue;
+        const int count = mesh.getNumMapVerts(channel);
+        auto* verts = mesh.mapVerts(channel);
+        auto* faces = mesh.mapFaces(channel);
+        if (!verts || !faces || count < 1 || count > 3 * nf || mesh.getNumMapFaces(channel) != nf)
             return false;
         for (int i = 0; i < count; ++i)
-            surface.uv.vertices.push_back(vector_mm(verts[i], 1));
+            surface.map(channel - 1).vertices.push_back(vector_mm(verts[i], 1));
         for (int i = 0; i < nf; ++i) {
             auto& indices = faces[i].t;
-            surface.uv.triangles.push_back({indices[0], indices[1], indices[2]});
+            surface.map(channel - 1).triangles.push_back({indices[0], indices[1], indices[2]});
         }
     }
     for (int i = 0; i < nv; ++i)
@@ -1012,6 +1074,33 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         const int button = LOWORD(wp);
+        if (button == EDIT_SURFACE) {
+            auto s = read_surface(*pb, t);
+            if (tectonkit::editor::edit_surface(s) && IsWindow(hwnd) &&
+                map->GetParamBlock() == pb && !theHold.Holding()) {
+                edit_control(t, L"Edit surface mapping", [&] {
+                    for (int i = 0; i < s.channels; ++i) {
+                        auto& row = s.maps[i];
+                        if (!pb->SetValue(uvMode, t, int(row.mode), i) ||
+                            !pb->SetValue(uvWidth, t, float(row.size.x), i) ||
+                            !pb->SetValue(uvHeight, t, float(row.size.y), i) ||
+                            !pb->SetValue(uvAngle, t, float(row.size.z), i) ||
+                            !pb->SetValue(uvOffset, t, max_vector(row.offset), i) ||
+                            !pb->SetValue(uvJitter, t, max_vector(row.jitter), i))
+                            return false;
+                    }
+                    for (int i = 0; i < s.slot_count; ++i)
+                        if (!pb->SetValue(materialIDs, t, s.palette[i].id, i) ||
+                            !pb->SetValue(materialWeights, t, s.palette[i].weight, i))
+                            return false;
+                    return pb->SetValue(surfaceSeed, t, s.seed) &&
+                           pb->SetValue(weightedIDs, t, int(s.weighted)) &&
+                           pb->SetValue(replaceIDs, t, int(s.replace_ids)) &&
+                           pb->SetValue(replaceUV, t, int(s.replace_uv));
+                });
+            }
+            return TRUE;
+        }
         if (button == EDIT_MOTIF) {
             edit_motif(*map, hwnd, t, *pb);
             return TRUE;

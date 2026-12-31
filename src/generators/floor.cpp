@@ -19,6 +19,7 @@ constexpr auto bytes_per_cell = 8 * sizeof(Point) + 12 * (sizeof(Triangle) + siz
 struct Tile {
     Tick left, bottom, right, top, height;
     planar::Range x, y;
+    PanelKey key;
 };
 
 // Count and emit from the same traversal. Integer pitches avoid cumulative drift.
@@ -63,7 +64,7 @@ bool traverse(const planar::Region& r, Tick w, Tick d, Tick gap, const PanelPatt
             if (cells > max_cells)
                 return false;
             if (xr.end > xr.first && yr.end > yr.first)
-                visit(Tile{x, y, x + panel.width, y + panel.depth, sample.height, xr, yr});
+                visit(Tile{x, y, x + panel.width, y + panel.depth, sample.height, xr, yr, panel.key});
             return true;
         });
 }
@@ -197,7 +198,7 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
         if (!(mm >= 0.1 && mm <= 10000))
             return FloorError::invalid_dimensions;
-    if (!g.repeat.valid() || !g.stack.valid() || !g.fields.valid() || !g.distribution.valid() ||
+    if (!g.surface.valid() || !g.repeat.valid() || !g.stack.valid() || !g.fields.valid() || !g.distribution.valid() ||
         !(std::abs(g.origin_u_mm) <= 100000 && std::abs(g.origin_v_mm) <= 100000 &&
           g.minimum_cut_mm >= 0 && g.minimum_cut_mm <= 10000))
         return FloorError::invalid_dimensions;
@@ -206,8 +207,8 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     const Tick h = ticks(g.thickness_mm);
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
-    if (g.repeat.count || g.stack.active() || g.distribution.pattern >= PatternId::diagonal ||
-        std::remainder(g.angle_degrees, 360.) != 0)
+    if (g.repeat.count || g.stack.active() ||
+        g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
         return polygon_floor(boundary, g, budget);
     for (const auto& ring : boundary)
         if (ring.size() == 3)
@@ -239,10 +240,24 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     out.mesh.triangles.reserve(12 * count);
     out.visible.reserve(12 * count);
     std::vector<Index> cache;
+    budget -= count * bytes_per_cell;
+    FloorError failure = FloorError::budget;
+    bool ok = true;
     traverse(r, w, d, gap, g, u, v, h, [&](const Tile& tile) {
+        if (!ok)
+            return;
+        auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         const auto& kept = filter.apply(r, tile, minimum, out.discarded_pieces);
         emit(out, kept, tile, static_cast<double>(tile.height) / planar::ticks_per_mm, cache);
+        if (g.surface.active()) {
+            Point center{double(tile.left + tile.right) / (2 * planar::ticks_per_mm),
+                         double(tile.bottom + tile.top) / (2 * planar::ticks_per_mm), 0};
+            ok = finish_surface(out, g.surface, tile.key, first, start, center, {1, 0, 0},
+                                {0, 1, 0}, nullptr, budget, failure);
+        }
     });
+    if (!ok)
+        return failure;
     if (!valid_triangles(out.mesh))
         return FloorError::invalid_mesh;
     return out;

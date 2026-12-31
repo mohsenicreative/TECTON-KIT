@@ -4,12 +4,13 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers','repeat','motif','variants')][string]$Test = 'grid',
+    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers','repeat','motif','variants','surface')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
     [string]$PreviousPattern,
     [string]$PreviousDistribution,
+    [string]$PreviousVariants,
     [string]$PreviousMotif,
     [string]$PreviousRepeat,
     [string]$PreviousLayers,
@@ -23,9 +24,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v9"
+    $PluginDir = "$root\out\max2027\plugins\v10"
     $file = 'TectonKit.dlo'
-    if ($Test -in @('floor','influence','gallery','polygon','layers','repeat','motif','variants')) { $file = 'TectonFloor.dlm' }
+    if ($Test -in @('floor','influence','gallery','polygon','layers','repeat','motif','variants','surface')) { $file = 'TectonFloor.dlm' }
 }
 $plugin = Get-Item -LiteralPath "$PluginDir\$file"
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -52,6 +53,10 @@ try {
         } finally { $mask.Dispose() }
         $stages += "$Test-reopen"
         if ($Test -eq 'layers' -and $PreviousFields) { Copy-Item -LiteralPath $PreviousFields -Destination "$run\v5.max" }
+    }
+    if ($Test -eq 'surface') {
+        $stages += 'surface-reopen'
+        if ($PreviousVariants) { Copy-Item -LiteralPath $PreviousVariants -Destination "$run\v9.max" }
     }
     if ($Test -eq 'variants') {
         $stages += 'variants-reopen'
@@ -86,7 +91,7 @@ try {
         if ($stage -ne $Test) { $logs = (New-Item -ItemType Directory "$run\reopen").FullName }
         & "$MaxRoot\3dsmaxbatch.exe" "$root\tests\max2027\$stage.ms" @options -listenerLog "$logs\listener.log" -log "$logs\max.log" > "$logs\batch.log"
         if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage " -Quiet)) {
-            throw "Max $stage test failed. Inspect $logs"
+            throw "Max $stage test failed (exit $LASTEXITCODE). Inspect $logs"
         }
         (Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage ").Line
     }

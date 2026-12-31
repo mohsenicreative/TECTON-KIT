@@ -5,12 +5,21 @@
 
 #pragma once
 #include <tectonkit/core/mesh.hpp>
-#include <tectonkit/generators/distribution.hpp>
+#include <tectonkit/generators/surface.hpp>
 
 namespace tectonkit {
 struct SurfaceData {
     std::vector<std::uint16_t> materials;
-    Mesh uv; // Channel 1 has independent indices. Degenerate UV triangles are legal.
+    Mesh uv; // Channel 1. Degenerate texture triangles are legal.
+    std::array<Mesh, SurfaceSettings::channels - 1> extra{};
+    Mesh& map(int i) noexcept { return i ? extra[i - 1] : uv; }
+    const Mesh& map(int i) const noexcept { return i ? extra[i - 1] : uv; }
+    bool mapped() const noexcept {
+        for (int i = 0; i < SurfaceSettings::channels; ++i)
+            if (!map(i).vertices.empty())
+                return true;
+        return false;
+    }
 };
 struct MeshChoice : SurfaceData {
     Mesh mesh{};

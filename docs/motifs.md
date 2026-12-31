@@ -33,7 +33,7 @@ The library scans one folder, skips symlinks and stops at 128 files or 32 MiB of
 
 Choose a scene node and **Capture mesh** to replace the selected panel with a static triangle snapshot at the current time. Use geometry with nonzero object-space X and Y extents. Bake node transforms into the mesh first if they should affect its orientation. Each bounding-box axis is independently fitted to the element size. A flat XY source stays flat. Capture again to update it, or use **Convert to panel** to discard the snapshot.
 
-The file contains geometry, edge visibility, face material IDs and channel‑1 UVW data when present. It omits node links, animation, other mapping channels, custom normals, smoothing groups, shader graphs and texture files. Check redistribution rights before sharing a preset. Validation checks triangle structure and indices. It does not repair nonmanifold or self-intersecting geometry.
+The file contains geometry, edge visibility, face material IDs and UVW data on channels 1–4 when present. It omits node links, animation, other mapping channels, custom normals, smoothing groups, shader graphs and texture files. Check redistribution rights before sharing a preset. Validation checks triangle structure and indices. It does not repair nonmanifold or self-intersecting geometry.
 
 Panels are cut to the spline. Mesh elements are placed whole if their projected bounding box fits, including around holes. This can omit a narrow or concave shape that would otherwise fit. By default the test precedes layer transforms, so moved elements can overhang. Enable **Clip after layer transforms** to test the posed box instead. Minimum cut checks both projected base edge lengths for meshes.
 
@@ -48,9 +48,11 @@ Panels are cut to the spline. Mesh elements are placed whole if their projected 
 3. Set the element size. Every choice fits that same envelope. Change the pattern seed to resample. Weight edits leave the dimensions and distribution samples unchanged.
 4. Assign a Multi/Sub-Object material to the target node with IDs matching the source faces. The preset stores the slot numbers. UVW vertices are independent of geometry indices, preserving seams and values outside the unit square. When mapped and unmapped faces coexist, unmapped faces use a shared zero coordinate.
 
+[UV and materials](surfaces.md) can generate missing channels and override captured assignments. Surface settings are per modifier. The file holds the original captured maps and IDs.
+
 ### Automated capture
 
-With v9 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
+With v10 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
 
 ~~~maxscript
 localPattern = TectonFloor()
@@ -69,7 +71,7 @@ UTF-8 JSON, maximum 2 MiB. See [ADR 012](decisions/012-motifs.md) and [ADR 013](
 
 | Field | Contract |
 | --- | --- |
-| format, version | `tecton-motif`, integer 2 on save. Version 1 remains readable |
+| format, version | `tecton-motif`, integer 2 on save, or 3 when a mesh contains channels 2–4. Versions 1 and 2 remain readable |
 | name | Nonempty after trimming, up to 80 UTF-16 code units, no control characters |
 | cellMM | Two pitches, each 0.1–100,000 mm |
 | elements | 1–32 entries, each with a unique integer id from 0 to 31 and Boolean enabled |
@@ -78,6 +80,6 @@ UTF-8 JSON, maximum 2 MiB. See [ADR 012](decisions/012-motifs.md) and [ADR 013](
 | choices | Optional array of 1–8 meshes with integer weight, vertices and faces. Omit for a panel. Version 1 uses a single mesh field without weights or surface data. |
 | vertices, faces | XYZ triples in the unit box. Each face has three zero-based vertex indices and a 0–7 edge visibility mask. Bits 0, 1 and 2 correspond to AB, BC and CA. |
 | materials | Optional ID per triangle, 0–65,535 internally. MAXScript displays IDs starting at 1. |
-| uvw | Optional object containing vertices and faces. Up to three UVW vertices per geometric triangle in total. Coordinates within ±1,000,000. One zero-based index triple per triangle. |
+| uvw, uvw2, uvw3, uvw4 | Each channel is an optional object containing vertices and faces. Up to three UVW vertices per geometric triangle in total. Coordinates within ±1,000,000. One zero-based index triple per triangle. |
 
 All elements and variants combined may store 8,192 vertices and 16,384 triangles. The generator considers up to 65,536 candidate addresses including margins. Oversized elements over a tiny pitch can exhaust this budget. Increase pitch or reduce reach. The [automated fixture](../tests/max2027/motif.ms) demonstrates MAXScript assignment and rendering.

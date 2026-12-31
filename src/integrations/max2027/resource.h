@@ -102,3 +102,6 @@
 
 #define IDS_MOTIF 323
 #define EDIT_MOTIF 324
+#define ID_SURFACE 325
+#define IDS_SURFACE 326
+#define EDIT_SURFACE 327

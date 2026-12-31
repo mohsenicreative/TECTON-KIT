@@ -90,10 +90,7 @@ bool emit_mesh(Floor& out, const MeshChoice& e, const Ring& panel, Point anchor,
                const Frame& pose, const Boundary& boundary, bool after, double minimum,
                std::size_t& work, std::size_t& budget, FloorError& failure) {
     const auto& mesh = e.mesh;
-    const bool mapped = !e.materials.empty() || !e.uv.vertices.empty();
     const auto cost =
-        (mapped ? sizeof(SurfaceRange) : 0) + e.materials.size() * sizeof(std::uint16_t) +
-        e.uv.vertices.size() * sizeof(Point) + e.uv.triangles.size() * sizeof(Triangle) +
         mesh.vertices.size() * sizeof(Point) + mesh.triangles.size() * (sizeof(Triangle) + 1);
     std::size_t checks = 0;
     for (auto& ring : boundary)
@@ -134,8 +131,6 @@ bool emit_mesh(Floor& out, const MeshChoice& e, const Ring& panel, Point anchor,
         }
         out.mesh.vertices.push_back(q);
     }
-    if (mapped)
-        out.surfaces.push_back({static_cast<const SurfaceData&>(e), out.mesh.triangles.size()});
     for (auto [a, b, c] : mesh.triangles)
         out.mesh.triangles.push_back({a + offset, b + offset, c + offset});
     out.visible.insert(out.visible.end(), e.visible.begin(), e.visible.end());
@@ -438,6 +433,8 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
 }
 
 FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::size_t budget) try {
+    if (!g.surface.valid())
+        return FloorError::invalid_dimensions;
     auto checked = normalize(input);
     if (auto* error = std::get_if<Error>(&checked))
         return *error;
@@ -462,8 +459,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     Floor out;
     FloorError failure = FloorError::work_limit;
     std::size_t work = 16000000, field_work = 8388608;
-    const auto checks =
-        g.stack.cost() + g.fields.spline.segments.size() + g.fields.object.segments.size();
+    const auto checks = g.stack.cost() + g.fields.spline.segments.size() + g.fields.object.segments.size();
     const double span = strips(grid.pattern)
                             ? double(strips(grid.pattern)) * mm(grid.depth + grid.gap)
                             : mm(grid.width);
@@ -501,10 +497,26 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
             return true;
         const double height = mm(sample.height);
-        if (element && !element->mesh.vertices.empty())
-            return emit_mesh(out, element->choose(key, grid.seed), panel, anchor, height, pose,
-                             boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), work, budget,
-                             failure);
+        const auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
+        auto finish = [&](const SurfaceData* source) {
+            if (!source && !g.surface.active())
+                return true;
+            const double x = panel[1].x - panel[0].x, y = panel[1].y - panel[0].y;
+            auto direction = [&](double u, double v) {
+                return Point{u * pose.x.x + v * pose.y.x, u * pose.x.y + v * pose.y.y,
+                             u * pose.x.z + v * pose.y.z};
+            };
+            Point origin{anchor.x + pose.origin.x, anchor.y + pose.origin.y,
+                         anchor.z + pose.origin.z};
+            return finish_surface(out, g.surface, key, first, start, origin, direction(x, y),
+                                  direction(-y, x), source, budget, failure);
+        };
+        if (element && !element->mesh.vertices.empty()) {
+            const auto& shape = element->choose(key, grid.seed);
+            return emit_mesh(out, shape, panel, anchor, height, pose, boundary, g.clip_after,
+                             mm(ticks(g.minimum_cut_mm)), work, budget, failure) &&
+                   finish(&shape);
+        }
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
         std::vector<Point> base;
         bool whole = false;
@@ -545,7 +557,6 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             failure = FloorError::invalid_mesh;
             return false;
         }
-        const auto start = out.mesh.vertices.size();
         if (!extrude(out, std::get<Cap>(cut), mm(sample.height), mm(ticks(g.minimum_cut_mm)),
                      {dx / length, dy / length}, budget)) {
             failure = FloorError::budget;
@@ -563,7 +574,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                     return false;
                 }
             }
-        return true;
+        return finish(nullptr);
     };
     const bool ok =
         grid.pattern == PatternId::motif
