@@ -205,7 +205,8 @@ enum Field {
     stat_vertices,
     stat_faces,
     stat_fieldReuse,
-    stat_totalConversion
+    stat_totalConversion,
+    stat_pages
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -274,6 +275,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_materials,L"detailMaterials",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_meshKB,L"meshCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_vertices,L"reusedVertices",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_faces,L"reusedFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1223,7 +1225,7 @@ class FloorMod final : public Modifier {
     }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
     std::atomic<std::shared_ptr<ConversionCache>> converted;
-    std::atomic<int> fieldReuse{0};
+    std::atomic<int> fieldReuse{0}, pagesReused{0};
     std::atomic<int> meshCacheKB{0}, reusedVertices{0}, reusedFaces{0};
     std::atomic<int> generationUS{0}, conversionUS{0};
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
@@ -1422,6 +1424,7 @@ class FloorMod final : public Modifier {
         built = 0;
         reused = 0;
         reusedVertices = 0;
+        pagesReused = 0;
         fieldReuse = 0;
         reusedFaces = 0;
         detailMode = 0;
@@ -1776,8 +1779,9 @@ class FloorMod final : public Modifier {
                 if (!old || old->stamp != stamp || old->input != rings ||
                     !old->matches(options, projectionTarget, cfg)) {
                     stopTask();
-                    auto job = tectonkit::start_refinement(stamp, rings, options, run,
-                                                           projectionTarget, cfg);
+                    auto job = tectonkit::start_refinement(
+                        stamp, rings, options, run, projectionTarget, cfg,
+                        project ? projectionCache.load() : nullptr);
                     if (job) {
                         task.store(job);
                         stage = 1;
@@ -1788,6 +1792,7 @@ class FloorMod final : public Modifier {
         }
         output->UnlockObject();
         os->obj = output.release();
+        pagesReused = int(run.stats.merged_pages);
         fieldReuse = int(run.stats.field_reused);
         workers = int(run.stats.workers);
         built = int(run.stats.generated);
@@ -1811,6 +1816,8 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
         value.i = mod ? mod->meshCacheKB.load() : 0;
     else if (id == stat_vertices)
         value.i = mod ? mod->reusedVertices.load() : 0;
+    else if (id == stat_pages)
+        value.i = mod ? mod->pagesReused.load() : 0;
     else if (id == stat_fieldReuse)
         value.i = mod ? mod->fieldReuse.load() : 0;
     else if (id == stat_totalConversion)
