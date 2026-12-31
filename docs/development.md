@@ -1,0 +1,58 @@
+# Development and verification
+
+For the optional native object, see [3ds Max 2027 development and Batch tests](max2027.md).
+
+## CPU builds
+
+CMake 3.27+, C++20 and CTest. No dependency fetching. Run at the root. Use separate build directories for distinct compilers. Presets set RelWithDebInfo for the documented builds. This standardizes build inputs without promising byte-identical binaries.
+
+On Windows use `pwsh -NoProfile -File scripts/test-vs2022.ps1`. It locates bundled CMake via vswhere, so no global PATH edit is needed. With CMake and CTest already on PATH the equivalent is
+
+~~~powershell
+cmake --preset vs2022
+cmake --build --preset vs2022
+ctest --preset vs2022
+~~~
+
+The VS preset uses v143 and the [generator platform SDK selector](https://cmake.org/cmake/help/latest/variable/CMAKE_GENERATOR_PLATFORM.html). See [manual prerequisites](compatibility.md). No Max SDK is needed for CPU tests.
+
+For [Ninja](https://ninja-build.org/) and GCC in a configured shell
+
+~~~sh
+cmake --preset ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+cmake --build --preset ninja
+ctest --preset ninja
+~~~
+
+If using MSYS2 UCRT64 with other Windows tools, put its bin directory first in a temporary PowerShell session to prevent compiler subprocess DLL conflicts. For the VS-bundled Ninja and CMake, run this first
+
+~~~powershell
+$locator = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $locator -latest -products '*' -version '[17.0,18.0)' -property installationPath
+$tools = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake"
+$env:Path = "$(Split-Path (Get-Command g++).Source);$tools\CMake\bin;$tools\Ninja;$env:Path"
+~~~
+
+Use `cmake --fresh --preset ninja ...` to recreate a stale configuration. Build products belong in out/. Use CMakeUserPresets.json for private overrides. Format C++ with clang-format 19. Run thirteen CPU suites after changes. The Max build adds offscreen Qt gallery and layer editor checks in a single test. The layer suite covers weighted transforms, singular and reflected frames, source sampling, ordered occupancy, stable gates and invalid data. Polygon tests cover 72 pattern and angle combinations, hole area, signed volume, edge pairing, split cuts, periodicity, resource limits and separating axes between neighboring panels. Influence and placement tests cover signed distance strengths, image interpolation, field combinations, work limits, open checker cells and alternating two-strip blocks. Distribution tests pin signed seed samples, joint positions, density monotonicity, height limits and invalid options. Floor tests check hole and concavity clipping, edge pairing, signed volume, deterministic order, resource limits and 34 layouts and 117 signed offset combinations against independent area sampling, two-row periodicity, cut thresholds and split-piece removal. The four grid suites remain regression fixtures. Grid tests cover fixture dimensions, edge pairing and winding, invalid parameters and malformed meshes, index/extent/payload limits and two identical 10,000-panel runs. Assertions are active in optimized builds. Determinism means identical results within each build. No cross-compiler bitwise comparison has been made.
+
+## Local inventory
+
+PowerShell 7, no elevation normally needed. The script reads standard install locations, environment hints, executable metadata and hardware queries. Restricted CIM or custom paths can produce incomplete results. Review before sharing.
+
+~~~powershell
+New-Item -ItemType Directory -Force .local | Out-Null
+./scripts/audit.ps1 | Set-Content .local/audit.txt
+~~~
+
+Optional D3D12 check from an x64 VS 2022 Native Tools prompt with Windows SDK 10.0.26100.0 selected, after creating out/ with a build
+
+~~~bat
+cl /nologo /EHsc /W4 /std:c++20 tools\d3d12_probe.cpp /Foout\probe.obj /Feout\probe.exe d3d12.lib
+out\probe.exe
+~~~
+
+This queries the default adapter via [CheckFeatureSupport](https://learn.microsoft.com/en-us/windows/desktop/api/d3d12/ne-d3d12-d3d12_feature). Shader model queries stop at 6.7. DXC, [PIX](https://devblogs.microsoft.com/pix/download/), [CUDA](https://developer.nvidia.com/cuda-downloads) and Nsight are future profiling or backend tools. Check the [CUDA compiler matrix](https://docs.nvidia.com/cuda/archive/13.0.2/pdf/CUDA_Installation_Guide_Windows.pdf) and local crt/host_config.h before enabling NVCC. Never bypass compiler guards.
+
+## Benchmark plan
+
+Before optimizing, add a separate release harness for 1, 1,000, 10,000 and 100,000 panels within an explicit budget. Verify counts and geometry before timing. Record revision, compiler flags, hardware, memory peak, cold latency and median/p95 of at least 30 warm runs. Separate generation, validation, conversion and viewport timings. Include transfers, device allocation, fallback and cancellation when supported. CTest wall times are not benchmarks.
