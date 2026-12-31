@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+# SPDX-License-Identifier: Apache-2.0
+# TECTON KIT | Original author: Mohammadreza Mohseni
+# https://github.com/mohsenicreative/TECTON-KIT
+
+param(
+    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers')][string]$Test = 'grid',
+    [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
+    [string]$PluginDir,
+    [string]$LegacyFloor,
+    [string]$PreviousPattern,
+    [string]$PreviousDistribution,
+    [string]$PreviousFields,
+    [string]$PreviousGallery
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+if ($Test -eq 'sample') {
+    if (!$PluginDir) { $PluginDir = "$root\out\sdk2027-v143-1438\bin" }
+    $file = 'fp_basics.gup'
+} else {
+    if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
+    $PluginDir = "$root\out\max2027\plugins\v6"
+    $file = 'TectonKit.dlo'
+    if ($Test -in @('floor','influence','gallery','polygon','layers')) { $file = 'TectonFloor.dlm' }
+}
+$plugin = Get-Item -LiteralPath "$PluginDir\$file"
+$run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
+New-Item -ItemType Directory $run | Out-Null
+"Logs: $run"
+$oldDir = $env:TK_PLUGIN_DIR
+$oldRun = $env:TK_TEST_DIR
+try {
+    $env:TK_PLUGIN_DIR = $plugin.DirectoryName
+    $env:TK_TEST_DIR = $run
+    $stages = @($Test)
+    if ($Test -in @('influence','layers')) {
+        # Write exact endpoints independently of Max's output color transform.
+        Add-Type -AssemblyName System.Drawing
+        $mask = [System.Drawing.Bitmap]::new(6,2)
+        try {
+            foreach ($y in 0..1) {
+                foreach ($x in 0..5) {
+                    $color = if ($x -lt 3) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::White }
+                    $mask.SetPixel($x,$y,$color)
+                }
+            }
+            $mask.Save("$run\gradient.png",[System.Drawing.Imaging.ImageFormat]::Png)
+        } finally { $mask.Dispose() }
+        $stages += "$Test-reopen"
+        if ($Test -eq 'layers' -and $PreviousFields) { Copy-Item -LiteralPath $PreviousFields -Destination "$run\v5.max" }
+    }
+    if ($Test -eq 'polygon') {
+        $stages += 'polygon-reopen'
+        if ($PreviousGallery) { Copy-Item -LiteralPath $PreviousGallery -Destination "$run\v4.max" }
+    }
+    if ($Test -eq 'physical') { $stages += 'reopen' }
+    if ($Test -eq 'floor') {
+        $stages += 'pattern-reopen'
+        if ($PreviousDistribution) { Copy-Item -LiteralPath $PreviousDistribution -Destination "$run\v3.max" }
+        if ($PreviousPattern) { Copy-Item -LiteralPath $PreviousPattern -Destination "$run\previous.max" }
+        if ($LegacyFloor) { Copy-Item -LiteralPath $LegacyFloor -Destination "$run\legacy.max" }
+    }
+    $options = @()
+    if ($file -eq 'TectonFloor.dlm') {
+        @('[Directories]',"TECTON KIT=$PluginDir") | Set-Content -Encoding Unicode "$run\plugin.ini"
+        $options = @('-p', "$run\plugin.ini")
+    }
+    foreach ($stage in $stages) {
+        $logs = $run
+        if ($stage -ne $Test) { $logs = (New-Item -ItemType Directory "$run\reopen").FullName }
+        & "$MaxRoot\3dsmaxbatch.exe" "$root\tests\max2027\$stage.ms" @options -listenerLog "$logs\listener.log" -log "$logs\max.log" > "$logs\batch.log"
+        if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage " -Quiet)) {
+            throw "Max $stage test failed. Inspect $logs"
+        }
+        (Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage ").Line
+    }
+} finally {
+    $env:TK_PLUGIN_DIR = $oldDir
+    $env:TK_TEST_DIR = $oldRun
+}

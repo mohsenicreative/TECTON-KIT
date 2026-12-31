@@ -1,0 +1,107 @@
+-- SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+-- SPDX-License-Identifier: Apache-2.0
+-- TECTON KIT | Original author: Mohammadreza Mohseni
+-- https://github.com/mohsenicreative/TECTON-KIT
+
+(
+    local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
+    if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
+    fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
+    local mm = units.decodeValue "1mm"
+    if doesFileExist (folder+"\\v5.max") do (
+        if not (loadMaxFile (folder+"\\v5.max") quiet:true) do throw "v5 file"
+        local old = getNodeByName "TK_Field"
+        if old.modifiers[1].layerType[1]!=0 or abs ((getVert (snapshotAsMesh old) 10).z/mm-2.5)>0.02 do throw "v5 result"
+        format "Legacy fields passed\n"
+        resetMaxFile #noPrompt
+        mm = units.decodeValue "1mm"
+    )
+    local makePattern = globalVars.get #TectonFloor
+    local room = rectangle name:"TK_Stack" width:(280*mm) length:(60*mm) pos:([500,300,0]*mm)
+    local pat = makePattern widthMM:80 depthMM:60 thicknessMM:20 gapMM:20
+    addModifier room pat
+    format "Defaults % % % %\n" pat.layerChance[16] pat.layerHigh[1] pat.layerRadiusMM[2] pat.layerScale[1]
+    if pat.layerChance[16]!=100 or pat.layerHigh[1]!=100 do throw "Tab defaults"
+    pat.layerType[1]=1
+    pat.layerScale[1]=[0,0,-50]
+    format "Scaled % status %\n" (room.max.z/mm) pat.lastEvaluation
+    if abs (room.max.z/mm-10)>0.02 do throw "Scale"
+    undo "Layer edit" on (pat.layerMoveMM[1]=[0,0,30])
+    if abs (room.max.z/mm-40)>0.02 do throw "Move"
+    max undo
+    if abs (room.max.z/mm-10)>0.02 do throw "Undo"
+    max redo
+    if abs (room.max.z/mm-40)>0.02 do throw "Redo"
+    pat.layerMoveMM[1]=[20,0,0]
+    room.rotation = angleaxis 90 [0,0,1]
+    local localX = room.max.x/mm
+    pat.layerWorld[1]=1
+    if abs (room.max.x/mm-localX-20)>0.02 do throw "World frame"
+    pat.layerMoveMM[1]=[0,0,0]
+    pat.layerWorld[1]=0
+    room.rotation = quat 0 0 0 1
+    pat.layerType[2]=6
+    pat.layerChance[2]=0
+    if abs (room.max.z/mm-10)>0.02 do throw "Zero chance"
+    pat.layerChance[2]=100
+    local bad = room.max
+    if pat.lastEvaluation != -14 do throw "Missing source"
+    local pivot = point name:"TK_Pivot" pos:([400,300,80]*mm)
+    pat.layerNode[2]=pivot
+    pat.layerRadiusMM[2]=95
+    pat.layerSelection[2]=1
+    if abs (room.max.x/mm-440)>0.02 do throw "Pivot"
+    pivot.pos=[600,300,0]*mm
+    if abs (room.min.x/mm-560)>0.02 do throw "Moved pivot"
+    pat.layerMuted[2]=1
+    pat.layerType[3]=4
+    pat.layerMap[3]=bitmapTexture filename:(folder+"\\gradient.png")
+    pat.layerSelection[3]=1
+    if abs (room.min.x/mm-460)>0.02 do throw "Bitmap"
+    pat.layerMuted[3]=1
+    local guide = splineShape name:"TK_Path"
+    addNewSpline guide
+    for p in #([0,-90,0],[0,90,0]) do addKnot guide 1 #corner #line (p*mm)
+    updateShape guide
+    guide.pos=[500,300,0]*mm
+    pat.layerType[4]=5
+    pat.layerNode[4]=guide
+    pat.layerSelection[4]=1
+    pat.layerRadiusMM[4]=80
+    if abs (room.min.x/mm-460)>0.02 or abs (room.max.x/mm-540)>0.02 do throw "Guide"
+    local cam = freeCamera name:"TK_Camera" pos:([500,300,100]*mm)
+    pat.layerType[5]=7
+    pat.layerNode[5]=cam
+    pat.layerRadiusMM[5]=200
+    pat.layerMoveMM[5]=[0,0,20]
+    format "Camera % status %\n" (room.max.z/mm) pat.lastEvaluation
+    if abs (room.max.z/mm-20)>0.02 do throw "Camera"
+    cam.pos.z=150*mm
+    if abs (room.max.z/mm-15)>0.02 do throw "Camera move"
+    pat.layerOrder[1]=6
+    if abs (room.max.z/mm-12.5)>0.02 do throw "Order"
+    pat.layerSolo[2]=1
+    if abs (room.max.z/mm-12.5)>0.02 do throw "Muted solo"
+    pat.layerSolo[2]=0
+    pat.layerSolo[1]=1
+    if abs (room.max.x/mm-640)>0.02 do throw "Solo"
+    pat.layerSolo[1]=0
+    animate on (at time 10f (cam.pos.z=100*mm))
+    at time 10f (if abs (room.max.z/mm-15)>0.02 do throw "Animated depth")
+    at time 0f (if abs (room.max.z/mm-12.5)>0.02 do throw "Time replay")
+    cam.fov=60
+    room.material=standardMaterial diffuse:white selfIllumAmount:100
+    backgroundColor=black
+    renderers.current=Default_Scanline_Renderer()
+    local img=render camera:cam outputSize:[128,128] outputFile:(folder+"\\layers.png") vfb:false quiet:true
+    if img==undefined do throw "Stack render"
+    local centerPx=(getPixels img [64,64] 1)[1]
+    local edgePx=(getPixels img [1,1] 1)[1]
+    close img
+    if centerPx.r-edgePx.r<50 do throw "Stack coverage"
+    local other = copy room
+    other.modifiers[1].layerMuted[1]=1
+    if abs (other.max.z/mm-25)>0.02 or abs (room.max.z/mm-12.5)>0.02 do throw "Clone"
+    if not (saveMaxFile (folder+"\\layers.max") quiet:true) do throw "Save"
+    format "TECTON_PASS layers z=%\n" (room.max.z/mm)
+)
