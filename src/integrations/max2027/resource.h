@@ -126,3 +126,7 @@
 #define PERF_BAKE 394
 #define VIEW_PROGRESS 395
 #define PERF_MAX 396
+#define VIEW_NITROUS 397
+#define LOD_EDIT 398
+#define LOD_SPIN 399
+#define BG_CHECK 400

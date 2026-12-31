@@ -19,11 +19,15 @@ function(tecton_max_plugin target source suffix)
         target_link_libraries(${target} PRIVATE "${MAX2027_SDK}/lib/x64/Release/${lib}.lib")
     endforeach()
     set_target_properties(${target} PROPERTIES SUFFIX "${suffix}"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v19"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v19")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v21"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v21")
 endfunction()
 tecton_max_plugin(TectonKit grid .dlo)
 tecton_max_plugin(TectonFloor floor .dlm)
+target_sources(TectonFloor PRIVATE nitrous.cpp)
+target_link_libraries(TectonFloor PRIVATE "${MAX2027_SDK}/lib/x64/Release/GraphicsDriver.lib")
+target_link_libraries(TectonFloor PRIVATE "${MAX2027_SDK}/lib/x64/Release/GraphicsUtility.lib" "${MAX2027_SDK}/lib/x64/Release/optimesh.lib")
+target_link_libraries(TectonFloor PRIVATE "${MAX2027_SDK}/lib/x64/Release/DataBridge.lib")
 
 set(TECTON_QT_ROOT "C:/Qt/6.8.3/msvc2022_64" CACHE PATH "Max 2027 Qt kit")
 find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Widgets PATHS "${TECTON_QT_ROOT}" NO_DEFAULT_PATH)
