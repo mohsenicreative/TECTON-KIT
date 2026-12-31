@@ -123,6 +123,10 @@ enum Field {
     openingHeight,
     openingNode,
     viewportDraft,
+    pathBend,
+    pathSplit,
+    pathSplitAngle,
+    pathJoint,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -152,7 +156,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,14,0,6,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,15,0,6,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
@@ -261,6 +265,10 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     pathCorner,L"pathCorner",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
     pathSize,L"pathRadiusMM",TYPE_FLOAT,0,IDS_PATH,p_default,100.f,p_end,
     pathTolerance,L"pathToleranceMM",TYPE_FLOAT,0,IDS_PATH,p_default,.5f,p_range,.01f,100.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,RES_EDIT,RES_SPIN,.01f,p_end,
+    pathBend,L"pathBendMode",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
+    pathSplit,L"pathSplitCorners",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
+    pathSplitAngle,L"pathSplitAngle",TYPE_FLOAT,0,IDS_PATH,p_default,35.f,p_end,
+    pathJoint,L"pathJointMM",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
     pathUnwrap,L"pathUnwrapped",TYPE_BOOL,0,IDS_PATH,p_default,TRUE,p_end,
     borderMM,L"boundaryClearanceMM",TYPE_FLOAT,0,IDS_OPENINGS,p_default,0.f,p_end,
     revealMM,L"openingClearanceMM",TYPE_FLOAT,0,IDS_OPENINGS,p_default,0.f,p_end,
@@ -287,6 +295,10 @@ tectonkit::PathSettings read_path(IParamBlock2& pb, TimeValue t) {
     p.radius = pb.GetFloat(pathSize, t);
     p.tolerance = pb.GetFloat(pathTolerance, t);
     p.unwrapped = pb.GetInt(pathUnwrap, t) != 0;
+    p.bend = tectonkit::Bend(pb.GetInt(pathBend, t));
+    p.split_corners = pb.GetInt(pathSplit, t) != 0;
+    p.split_angle = pb.GetFloat(pathSplitAngle, t);
+    p.corner_gap = pb.GetFloat(pathJoint, t);
     return p;
 }
 bool extract_route(ShapeObject& shape, TimeValue t, double scale,
@@ -1595,6 +1607,10 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
                            pb->SetValue(pathCorner, t, int(path.join)) &&
                            pb->SetValue(pathSize, t, float(path.radius)) &&
                            pb->SetValue(pathUnwrap, t, int(path.unwrapped)) &&
+                           pb->SetValue(pathBend, t, int(path.bend)) &&
+                           pb->SetValue(pathSplit, t, int(path.split_corners)) &&
+                           pb->SetValue(pathSplitAngle, t, float(path.split_angle)) &&
+                           pb->SetValue(pathJoint, t, float(path.corner_gap)) &&
                            pb->SetValue(followSpline, t, TRUE);
                 });
             }

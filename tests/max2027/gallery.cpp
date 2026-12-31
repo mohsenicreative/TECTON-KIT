@@ -417,24 +417,45 @@ int main(int argc, char** argv) {
         if (radius->isHidden() || picture->pixmap().isNull() ||
             picture->pixmap().toImage() == before)
             std::abort();
+        auto* angle = dialog->findChild<QDoubleSpinBox*>("Minimum turn (deg)");
+        auto* gap = dialog->findChild<QDoubleSpinBox*>("Corner joint (mm)");
+        if (!angle->isHidden() || !gap->isHidden())
+            std::abort();
+        dialog->findChild<QComboBox*>("bend")->setCurrentIndex(1);
+        dialog->findChild<QCheckBox*>("split")->click();
+        angle->setValue(45);
+        gap->setValue(12);
+        if (angle->isHidden() || gap->isHidden() || picture->pixmap().isNull())
+            std::abort();
+        dialog->findChild<QComboBox*>("bend")->setCurrentIndex(2);
+        if (picture->pixmap().isNull())
+            std::abort();
+        dialog->findChild<QComboBox*>("corner")->setCurrentIndex(0);
+        if (!dialog->findChild<QLabel*>("summary")->text().contains("Corner joint bands"))
+            std::abort();
         if (qEnvironmentVariableIsSet("TK_PATH_CAPTURE")) {
             dialog->adjustSize();
             QApplication::processEvents();
             if (!dialog->grab().save(qEnvironmentVariable("TK_PATH_CAPTURE")))
                 std::abort();
         }
+        dialog->findChild<QComboBox*>("corner")->setCurrentIndex(2);
         dialog->accept();
     });
     if (!editor::edit_path(sweepSettings, pathScene) || !sweepSettings.enabled ||
         sweepSettings.seam != 15 || sweepSettings.join != Join::round ||
-        sweepSettings.alignment != Alignment::right)
+        sweepSettings.alignment != Alignment::right || !sweepSettings.split_corners ||
+        sweepSettings.split_angle != 45 || sweepSettings.corner_gap != 12 ||
+        sweepSettings.bend != Bend::chord)
         return 28;
     QTimer::singleShot(0, [] {
         auto* dialog = editor::current.data();
         dialog->findChild<QComboBox*>("corner")->setCurrentIndex(0);
+        dialog->findChild<QComboBox*>("bend")->setCurrentIndex(0);
         dialog->reject();
     });
-    if (editor::edit_path(sweepSettings) || sweepSettings.join != Join::round)
+    if (editor::edit_path(sweepSettings) || sweepSettings.join != Join::round ||
+        sweepSettings.bend != Bend::chord)
         return 29;
     Repeat cycle;
     editor::Scene live;

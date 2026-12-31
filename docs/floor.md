@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v14
+# Panel patterns in Tecton Floor v15
 
 ## Use it in 3ds Max 2027
 
@@ -136,7 +136,7 @@ Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session
 
 Run ./scripts/test-max2027.ps1 -Test openings to check door thresholds, windows, picked profile geometry, curved faces, draft render parity and saved references.
 
-Run ./scripts/test-max2027.ps1 -Test path to test the [spline workflow](paths.md), render a curved wall and reopen it in a second process.
+Run ./scripts/test-max2027.ps1 -Test path to test the [spline workflow](paths.md), render a curved wall and reopen it in a second process. Run ./scripts/test-max2027.ps1 -Test bending to check flat panels, corner joints and mode switching.
 
 Run ./scripts/test-max2027.ps1 -Test inspection to exercise fitted panels, shift undo, guide snapshots and cache invalidation with a moving helper. A fresh process verifies saved controls and recomputed overlap counts.
 

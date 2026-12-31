@@ -1,6 +1,6 @@
 # Follow a spline
 
-Build a curved panel surface using the same patterns and layers as the flat layout. This mode sweeps the layout along a single planar spline. Each panel can bend through multiple segments.
+Build a curved panel surface using the same patterns and layers as the flat layout. Use a single planar spline and choose whether each panel should bend or stay flat.
 
 ![Circular wall with a helper-driven projection and two materials, rendered in 3ds Max](images/path.png)
 
@@ -12,9 +12,25 @@ Build a curved panel surface using the same patterns and layers as the flat layo
 4. Choose Aligned, leave the pattern angle at zero and enable **Fit whole rows and columns** in Repeat and clipping. Move the loop seam to 12% and switch to Top view to see the start.
 5. For a test with a bend, replace the circle with an open L-shaped spline. Try Miter, Bevel and Round. The gold line shows the input and coral marks the layout start.
 
-![Offscreen Qt preview of a closed path with rounded corners](images/path-editor.png)
+![Path editor with panel placement and corner joint controls](images/path-editor.png)
 
 In XY the wall rises along local Z. YZ rises along X and ZX rises along Y. Rotate the node to orient the result. A straight or Bézier path can be open or closed. A second spline in the same object is invalid in this mode. Use [Architectural openings](openings.md) to place windows, doors and separate spline profiles on the developed wall.
+
+## Panel placement
+
+In **Spline path → Edit path and corners**, choose **Panel placement**.
+
+| Mode | When to use it | What happens on a bend |
+| --- | --- | --- |
+| Flexible sweep (default) | Continuous curved cladding | Faces subdivide at path stations. Finer curve tolerances add triangles. |
+| Rigid tangent | Fixed-size boards and captured objects | Each piece keeps its dimensions and follows the tangent at its midpoint. Long panels can stand away from the curve or overlap. |
+| Flat chord fit | Faceted walls with joints aligned to the path | A straight panel connects its end stations on the reference path. Width adjusts to the chord. Height and thickness stay unchanged. UVs follow the original layout, so the texture can compress horizontally. |
+
+![Flat chord placement around a circular wall with a window, rendered in Max Batch](images/bending.png)
+
+To make two square-ended boards at an elbow, draw a right angle, choose **Miter** and **Rigid tangent**, then turn on **Split panels at corners**. Set **Minimum turn (deg)** to 35 and **Corner joint (mm)** to 12. A board spanning the turn becomes two pieces with a 12 mm clearance at the inner faces for the nominal thickness. The outer gap will be wider. A zero override inherits the panel gap. Flexible sweep measures the gap along the developed path.
+
+The threshold applies after curve sampling and corner treatment. A rounded corner may have no qualifying turn. Lower thresholds can split at many sampled points. Look at the joint count in the preview. Neighboring cuts merge and may consume short runs. Each source panel keeps its placement choices and counts once even if cut into several pieces.
 
 ## Alignment and corners
 
@@ -22,7 +38,7 @@ Look along the direction of travel with the rise axis pointing up. Right alignme
 
 Miter uses the intersection of adjacent offset lines. Bevel cuts back both legs by the requested distance. Round inserts a circular fillet. Bevel and Round affect turns of at least 15 degrees in the sampled path and limit each setback to 45% of the shorter leg. Decrease Tolerance to refine curves. A finer tolerance increases the mesh size. Edge finishing controls the individual panel rims separately.
 
-The loop seam moves the starting station by a percentage of the treated path length. Zero and 100% coincide. Closed loops reserve one U joint at the seam and always apply final clipping to the developed rectangle. Other pattern cuts and offsets can widen this opening. Open paths respect the Repeat clipping option.
+The loop seam moves the starting station by a percentage of the treated path length. Zero and 100% coincide. Closed loops reserve one U joint at the seam and always apply final clipping to the developed rectangle. Other pattern cuts and offsets can widen this opening. Open paths with corner joint cuts also force final clipping after layer transforms. Otherwise they respect the Repeat clipping option.
 
 ## Influence mapping
 
@@ -54,10 +70,14 @@ addModifier wall panels
 | pathCorner | 0 | 0 miter, 1 bevel, 2 round |
 | pathRadiusMM | 100 | 0.1–10,000 mm bevel setback or round radius |
 | pathToleranceMM | 0.5 | 0.01–100 mm curve approximation tolerance |
+| pathBendMode | 0 | 0 flexible sweep, 1 rigid tangent, 2 flat chord fit |
+| pathSplitCorners | false | Reserve joints at qualifying turns |
+| pathSplitAngle | 35 | 1–170 degrees |
+| pathJointMM | 0 | 0 inherits panel gap, otherwise 0.1–10,000 mm |
 | pathUnwrapped | true | Use developed distances for local helpers and splines |
 
 ## Limits and testing
 
-The input must be planar to 0.01 mm, with coordinates within ±100,000 mm. The route allows at most 2,048 sampled points and a treated length of 100,000 mm. Duplicate points, crossings, near reversals and locally folded offsets can return −19. Try reducing thickness or offset, increasing the bend radius or simplifying the curve. Check Overlaps for intersections between distant sections. The local fold check cannot guarantee global clearance. Captured mesh elements are also bent and subdivided. This mode does not conform to an arbitrary mesh or traverse a nonplanar track.
+The input must be planar to 0.01 mm, with coordinates within ±100,000 mm. The route allows at most 2,048 sampled points and a treated length of 100,000 mm. Duplicate points, crossings, near reversals and locally folded offsets can return −19. Try reducing thickness or offset, increasing the bend radius or simplifying the curve. Check Overlaps for intersections between distant sections. The local fold check cannot guarantee global clearance. Corner clearances assume straight adjacent legs and nominal panel thickness. Rotations, offsets, variable thickness and nearby runs can reduce the actual gap. Captured mesh elements crossing a reserved joint are omitted whole. Use Rigid tangent to preserve the shape of the remaining meshes. This mode does not conform to an arbitrary mesh or traverse a nonplanar track.
 
-Run ./scripts/test-max2027.ps1 -Test path for automated generation, Scanline rendering and a fresh-process scene reload. The editor screenshot comes from the offscreen Qt test. Max Batch does not exercise the interactive modifier panel.
+Run ./scripts/test-max2027.ps1 -Test path and ./scripts/test-max2027.ps1 -Test bending for automated generation, Scanline rendering and a fresh-process scene reload. The editor screenshot comes from the offscreen Qt test. Max Batch does not exercise the interactive modifier panel.

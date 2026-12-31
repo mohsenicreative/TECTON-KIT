@@ -62,6 +62,7 @@ struct SurfaceRange : SurfaceData {
 struct Floor {
     std::vector<SurfaceRange> surfaces;
     double path_length = 0;
+    std::size_t joint_bands = 0;
     Mesh mesh;
     std::vector<std::uint32_t> smoothing;
     std::vector<std::array<Point, 3>> normals;

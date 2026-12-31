@@ -45,3 +45,5 @@ panels.openingType[2] = 2
 ~~~
 
 Run ./scripts/test-max2027.ps1 -Test openings to check clearances, overlap recovery, live profile edits, curved geometry, draft rendering and scene reload.
+
+With [corner splitting](paths.md) enabled, a window and a corner joint can cut the same panel. Fragments on one side of the joint share a placement frame in both flat modes. A window alone does not force the panel to turn a corner. Enable splitting to follow both legs of a sharp elbow.

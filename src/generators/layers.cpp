@@ -228,8 +228,16 @@ double LayerStack::reach(double panel_radius) const noexcept {
     return reach;
 }
 bool LayerStack::valid() const noexcept {
-    if (route && route->stations.size() < 2)
-        return false;
+    if (route) {
+        if (route->stations.size() < 2 || route->joints.size() > 2048)
+            return false;
+        double last = 0;
+        for (auto [a, b] : route->joints) {
+            if (!(last <= a && a < b && b <= route->width))
+                return false;
+            last = b;
+        }
+    }
     if (rows.size() > capacity)
         return false;
     if (active() && (!bounded(surface.x) || !bounded(surface.y) || !bounded(surface.z) ||

@@ -11,11 +11,15 @@
 namespace tectonkit {
 enum class Alignment { center, left, right };
 enum class Join { miter, bevel, round };
+enum class Bend { flexible, rigid, chord };
 struct PathSettings {
     bool enabled = false, closed = false, reverse = false, unwrapped = true;
     Alignment alignment{};
     Join join{};
     double height = 2400, offset = 0, seam = 0, radius = 100, tolerance = .5;
+    Bend bend{};
+    bool split_corners = false;
+    double split_angle = 35, corner_gap = 0; // Zero inherits the panel joint, in mm.
     bool valid() const noexcept;
 };
 struct Route {
@@ -24,6 +28,8 @@ struct Route {
         double u;
     };
     std::vector<Station> stations;
+    // Ordered exclusion bands in developed U. Shared by all rows and patterns.
+    std::vector<std::array<double, 2>> joints;
     double length = 0, width = 0, shift = 0, seam_gap = 0;
     bool closed = false, unwrapped = true;
     Point map(Point) const noexcept;

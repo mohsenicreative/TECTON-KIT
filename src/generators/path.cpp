@@ -69,7 +69,9 @@ bool PathSettings::valid() const noexcept {
     return height >= .1 && height <= 100000 && std::abs(offset) <= 100000 && seam >= 0 &&
            seam <= 100 && radius >= .1 && radius <= 10000 && tolerance >= .01 && tolerance <= 100 &&
            alignment >= Alignment::center && alignment <= Alignment::right && join >= Join::miter &&
-           join <= Join::round;
+           join <= Join::round && bend >= Bend::flexible && bend <= Bend::chord &&
+           split_angle >= 1 && split_angle <= 170 &&
+           (corner_gap == 0 || (corner_gap >= .1 && corner_gap <= 10000));
 }
 bool append_cubic(Ring& points, Point2 b, Point2 c, Point2 d, double tolerance) {
     if (points.empty() || !bounded(points.back()) || !bounded(b) || !bounded(c) || !bounded(d) ||
@@ -190,6 +192,48 @@ std::optional<Route> build_route(Ring points, const PathSettings& settings, doub
     for (auto& station : route.stations)
         station.u =
             (station.u - route.seam_gap * .5) * route.width / (route.length - route.seam_gap);
+    if (settings.split_corners) {
+        const auto& stations = route.stations;
+        const auto lastIndex = stations.size() - 1;
+        const double scale = route.width / (route.length - route.seam_gap);
+        std::vector<std::array<double, 2>> intervals;
+        auto reserve = [&](double center, double half) {
+            double a = std::max(0., center - half), b = std::min(route.width, center + half);
+            if (b - a > 1e-7)
+                intervals.push_back({a, b});
+        };
+        for (std::size_t i = 0; i < lastIndex; ++i) {
+            if (!loop && i == 0)
+                continue;
+            auto incoming =
+                unit(sub(stations[i ? i : lastIndex].p, stations[i ? i - 1 : lastIndex - 1].p));
+            auto outgoing = unit(sub(stations[i + 1].p, stations[i].p));
+            double turn = std::atan2(cross(incoming, outgoing), dot(incoming, outgoing));
+            if (std::abs(turn) * 180 / std::numbers::pi + 1e-8 < settings.split_angle)
+                continue;
+            double half = (settings.corner_gap > 0 ? settings.corner_gap : joint) * .5;
+            // Flat square ends meet at the inside face first. Reserve the nominal
+            // inside depth and project the requested gap onto the angle bisector.
+            if (settings.bend != Bend::flexible) {
+                double inside = std::max(0., turn > 0 ? -route.shift : route.shift + thickness);
+                half = inside * std::tan(std::abs(turn) * .5) + half / std::cos(turn * .5);
+            }
+            double center = stations[i].u;
+            reserve(center, half * scale);
+            // A corner can straddle the seam even when the seam is not at a knot.
+            if (loop) {
+                reserve(center + route.length * scale, half * scale);
+                reserve(center - route.length * scale, half * scale);
+            }
+        }
+        std::sort(intervals.begin(), intervals.end());
+        for (auto [a, b] : intervals) {
+            if (!route.joints.empty() && a <= route.joints.back()[1] + 1e-7)
+                route.joints.back()[1] = std::max(route.joints.back()[1], b);
+            else
+                route.joints.push_back({a, b});
+        }
+    }
     if (!route.fits(0, thickness))
         return {};
     return route;
@@ -255,8 +299,47 @@ struct Cut {
     unsigned mask;
 };
 using Key = std::tuple<unsigned, unsigned, std::size_t>;
+// One orthogonal frame per candidate and uninterrupted run. A hole does
+// not change the orientation of the rest of the panel on the same run.
+struct FlatFrame {
+    double low = 1e30, high = -1e30;
+    Point2 origin{}, axis{}, normal{};
+    double factor = 1;
+    bool fit(const Route& route, Bend mode) {
+        auto centerline = [&](double u) {
+            auto p = route.map({u, 0, -route.shift});
+            return Point2{p.x, p.y};
+        };
+        double mid = (low + high) * .5;
+        origin = centerline(mid);
+        axis = route.tangent(mid);
+        // At an exact knot the angle bisector is independent of travel direction.
+        auto index = segment(route, mid);
+        if (index && std::abs(route.stations[index].u - mid) < 1e-8) {
+            auto n = unit(route.stations[index].normal);
+            axis = {-n.y, n.x};
+        }
+        if (mode == Bend::chord && high - low > 1e-8) {
+            auto a = centerline(low), b = centerline(high);
+            auto delta = sub(b, a);
+            factor = length2(delta) / (high - low);
+            if (!(factor > 1e-6))
+                return false;
+            origin = mix(a, b, .5);
+            axis = unit(delta);
+        }
+        normal = right(axis);
+        return true;
+    }
+    Point place(Point p, double shift) const {
+        auto q = add(origin,
+                     add(mul(axis, (p.x - (low + high) * .5) * factor), mul(normal, p.z + shift)));
+        return {q.x, q.y, p.y};
+    }
+};
 struct Sweep {
     const Route& route;
+    Bend bend;
     const Floor& flat;
     Floor& out;
     std::size_t budget, work = 16000000;
@@ -269,6 +352,38 @@ struct Sweep {
     }
     bool panel(Probe& probe, const SurfaceRange* source, const EdgeSettings& edges) {
         const auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
+        std::map<std::size_t, FlatFrame> frames;
+        auto run = [&](double u) {
+            return std::size_t(std::partition_point(route.joints.begin(), route.joints.end(),
+                                                    [u](auto& b) { return b[1] <= u + 1e-7; }) -
+                               route.joints.begin());
+        };
+        if (bend != Bend::flexible) {
+            if (probe.end - probe.first > work) {
+                failure = FloorError::work_limit;
+                return false;
+            }
+            work -= probe.end - probe.first;
+            for (auto i = probe.first; i < probe.end; ++i) {
+                auto tri = flat.mesh.triangles[i];
+                auto key = run(flat.mesh.vertices[tri[0]].x);
+                auto& frame = frames[key];
+                for (auto v : tri) {
+                    double u = flat.mesh.vertices[v].x;
+                    if (run(u) != key) {
+                        failure = FloorError::invalid_path;
+                        return false;
+                    }
+                    frame.low = std::min(frame.low, u);
+                    frame.high = std::max(frame.high, u);
+                }
+            }
+            for (auto& entry : frames)
+                if (!entry.second.fit(route, bend)) {
+                    failure = FloorError::invalid_path;
+                    return false;
+                }
+        }
         std::map<Key, unsigned> ids;
         std::array<std::map<Key, unsigned>, SurfaceSettings::channels> maps;
         SurfaceRange* target = nullptr;
@@ -282,7 +397,9 @@ struct Sweep {
             auto tri = flat.mesh.triangles[f];
             auto x = [&](int i) { return flat.mesh.vertices[tri[i]].x; };
             double low = std::min({x(0), x(1), x(2)}), high = std::max({x(0), x(1), x(2)});
-            auto begin = segment(route, low), end = segment(route, high);
+            auto* frame = bend == Bend::flexible ? nullptr : &frames.at(run(low));
+            auto begin = frame ? std::size_t(0) : segment(route, low),
+                 end = frame ? std::size_t(0) : segment(route, high);
             // Only stations strictly inside this triangle split it.
             if (end > begin && route.stations[end].u >= high - 1e-8)
                 --end;
@@ -340,7 +457,7 @@ struct Sweep {
                         auto p = mix(flat.mesh.vertices[tri[a]], flat.mesh.vertices[tri[b]], t);
                         if (k)
                             p.x = route.stations[k].u;
-                        auto q = route.map(p);
+                        auto q = frame ? frame->place(p, route.shift) : route.map(p);
                         if (!(std::abs(q.x) <= 1e7 && std::abs(q.y) <= 1e7 &&
                               std::abs(q.z) <= 1e7)) {
                             failure = FloorError::invalid_path;
@@ -433,7 +550,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         }
     }
     // The seam reserves one joint. Trim transformed loop panels before sweeping.
-    if (route->closed)
+    if (route->closed || !route->joints.empty())
         g.clip_after = true;
     auto width = route->width, height = options.path.height;
     Inspection trace;
@@ -473,11 +590,12 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         return FloorError::invalid_path;
     Floor result;
     result.path_length = route->length;
+    result.joint_bands = route->joints.size();
     result.occupied_tiles = flat->occupied_tiles;
     result.discarded_pieces = flat->discarded_pieces;
     result.hard_edges = flat->hard_edges;
     result.reduced_edges = flat->reduced_edges;
-    Sweep sweep{*route, *flat, result, budget};
+    Sweep sweep{*route, options.path.bend, *flat, result, budget};
     std::size_t index = 0;
     for (auto& probe : trace.probes) {
         if (probe.first == probe.end) {

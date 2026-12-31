@@ -367,6 +367,9 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         summary = QString("%1 panels   /   Path %2 mm\nGold = input spline    Coral = start")
                       .arg(f->occupied_tiles)
                       .arg(f->path_length, 0, 'f', 1);
+    if (g.path.enabled && g.path.split_corners)
+        summary += f->joint_bands ? QString("\nCorner joint bands: %1").arg(f->joint_bands)
+                                  : QString("\nNo turns meet this angle after corner treatment.");
     if (f->reduced_edges || f->hard_edges)
         summary += QString("\n%1 reduced profiles, %2 left sharp")
                        .arg(f->reduced_edges)

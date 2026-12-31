@@ -92,13 +92,29 @@ bool classify(Cap& cap) {
     return true;
 }
 std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std::size_t& work,
-                               Lines edges, bool solid) {
+                               Lines edges, bool solid,
+                               std::span<const std::array<double, 2>> excluded = {}) {
     Lines room;
     std::vector<double> xs;
     for (auto p : panel)
         xs.push_back(p.x);
     auto [low, high] = std::minmax_element(xs.begin(), xs.end());
     const auto xmin = *low, xmax = *high;
+    // A band removes whole sweep slabs. Keeping the two new boundary events
+    // lets the ordinary perimeter and component pass close both sides of the cut.
+    if (excluded.size() > 2048 || excluded.size() > work)
+        return Error::limit;
+    work -= excluded.size();
+    double previous = -1e30;
+    for (auto [a, b] : excluded) {
+        if (!(a >= previous && a < b && std::abs(a) <= 1e7 && std::abs(b) <= 1e7))
+            return Error::invalid_ring;
+        previous = b;
+        if (a > xmin && a < xmax)
+            xs.push_back(a);
+        if (b > xmin && b < xmax)
+            xs.push_back(b);
+    }
     std::size_t total = 0;
     for (const auto& ring : boundary) {
         if (ring.size() < 3 || ring.size() > max_points - total)
@@ -136,6 +152,10 @@ std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std:
     Lines active;
     for (std::size_t i = 1; i < xs.size(); ++i) {
         const double x0 = xs[i - 1], x1 = xs[i], mid = std::midpoint(x0, x1);
+        while (!excluded.empty() && excluded.front()[1] <= mid)
+            excluded = excluded.subspan(1);
+        if (!excluded.empty() && excluded.front()[0] <= mid)
+            continue;
         auto lower = [&](Line a, Line b) { return a.y(mid) < b.y(mid); };
         auto spans = [&](Line a) { return a.a.x < mid && mid < a.b.x; };
         active.clear();
@@ -234,7 +254,8 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
 }
 
 std::variant<Cap, Error> clip_prism(const Boundary& boundary, const std::vector<Point>& base,
-                                    Point rise, std::size_t& work) try {
+                                    Point rise, std::size_t& work,
+                                    std::span<const std::array<double, 2>> excluded) try {
     if (base.size() < 3 || base.size() > 6 || boundary.empty())
         return Error::invalid_ring;
     struct Plane {
@@ -268,7 +289,7 @@ std::variant<Cap, Error> clip_prism(const Boundary& boundary, const std::vector<
         planes.push_back({a, cross(sub(b, a), rise)});
         a = b;
     }
-    auto result = sweep(boundary, vertices, work, std::move(edges), true);
+    auto result = sweep(boundary, vertices, work, std::move(edges), true, excluded);
     if (auto* cap = std::get_if<Cap>(&result)) {
         // Intersect a vertical line with the outward half-spaces of the prism.
         // On each sweep triangle both height envelopes are affine.

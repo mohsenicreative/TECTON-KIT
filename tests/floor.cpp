@@ -408,6 +408,120 @@ void openings() {
     CHECK(bent.mesh.vertices ==
           std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
 }
+void bending() {
+    Boundary elbow{{{0, 0}, {50, 0}, {50, 50}}};
+    auto g = single;
+    g.path.enabled = true;
+    g.path.height = 80;
+    auto run = [&](const Boundary& path) {
+        auto result = generate_floor(path, g);
+        CHECK(std::holds_alternative<Floor>(result));
+        auto output = std::get<Floor>(std::move(result));
+        CHECK(solid(output) > 0);
+        return output;
+    };
+    auto near = [](double a, double b) { return std::abs(a - b) < 1e-5; };
+    Ring curve{{0, 0}};
+    CHECK(append_cubic(curve, {0, 55.228}, {44.772, 100}, {100, 100}, .2));
+    auto arc = run({curve});
+    g.path.bend = Bend::rigid;
+    auto flat = run({curve});
+    CHECK(flat.mesh.triangles.size() < arc.mesh.triangles.size());
+    CHECK(near(solid(flat), 80 * 5 * (std::round(arc.path_length * 10) / 10 - 2)));
+    g.path.bend = Bend::chord;
+    auto chord = run({curve});
+    CHECK(solid(chord) < solid(flat) && near(solid(chord), solid(run({curve}))));
+    g.path.bend = Bend::flexible;
+    auto flex = run(elbow);
+    CHECK(flex.mesh.triangles.size() > 12);
+    g.path.bend = Bend::rigid;
+    auto rigid = run(elbow);
+    CHECK(rigid.mesh.triangles.size() == 12 && near(solid(rigid), 40000));
+    g.path.bend = Bend::chord;
+    auto fitted = run(elbow);
+    CHECK(fitted.mesh.triangles.size() == 12 && near(solid(fitted), 40000 / std::sqrt(2.)));
+    g.path.split_corners = true;
+    g.path.corner_gap = 4;
+    auto split = run(elbow);
+    CHECK(split.mesh.triangles.size() == 24);
+    double trim = 2.5 + 2 * std::sqrt(2.);
+    CHECK(near(solid(split), 2 * (50 - trim) * 80 * 5));
+    // Closest inside corners of the two square-ended pieces.
+    double distance = 1e30;
+    for (auto a : split.mesh.vertices)
+        for (auto b : split.mesh.vertices)
+            if (a.x < 47 && b.x >= 47)
+                distance = std::min(distance, std::hypot(a.x - b.x, a.y - b.y));
+    CHECK(near(distance, 4));
+    // Both turn directions, acute and obtuse corners. Separate pieces by the
+    // bisector plane and measure the closest vertices in the resulting mesh.
+    for (auto mode : {Bend::rigid, Bend::chord})
+        for (auto side : {Alignment::left, Alignment::center, Alignment::right})
+            for (double dx : {-30., 30.})
+                for (double dy : {-40., 40.}) {
+                    g.path.bend = mode;
+                    g.path.alignment = side;
+                    g.path.offset = side == Alignment::left ? 1 : -1;
+                    auto pieces = run({{{0, 0}, {50, 0}, {50 + dx, dy}}});
+                    auto before = [&](Point p) { return (p.x - 50) * (50 + dx) + p.y * dy < 0; };
+                    double gap = 1e30;
+                    for (auto a : pieces.mesh.vertices)
+                        for (auto b : pieces.mesh.vertices)
+                            if (before(a) && !before(b))
+                                gap = std::min(gap, std::hypot(a.x - b.x, a.y - b.y));
+                    CHECK(near(gap, 4));
+                }
+    g.path.offset = 0;
+    g.path.alignment = Alignment::center;
+    g.path.bend = Bend::rigid;
+    CHECK(near(solid(run(elbow)), solid(split)));
+    g.path.reverse = true;
+    CHECK(near(solid(run(elbow)), solid(split)));
+    g.path.reverse = false;
+    g.path.split_angle = 100;
+    CHECK(run(elbow).mesh == rigid.mesh);
+    g.path.split_angle = 35;
+    g.path.bend = Bend::flexible;
+    auto cut = run(elbow);
+    CHECK(cut.mesh.triangles.size() == 24 && near(solid(cut), 96 * 80 * 5));
+    g.path.corner_gap = 0;
+    CHECK(near(solid(run(elbow)), 98 * 80 * 5));
+    g.path.corner_gap = 4;
+    g.openings.cuts = {{CutKind::window, 35, 20, 30, 30, {}}};
+    g.path.bend = Bend::rigid;
+    CHECK(near(solid(run(elbow)), solid(split) - (30 - 2 * trim) * 30 * 5));
+    g.surface.maps[0].mode = Mapping::continuous;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {5, 1};
+    g.edges.smooth = g.edges.explicit_normals = true;
+    auto detailed = run(elbow);
+    CHECK(detailed.mesh == run(elbow).mesh);
+    CHECK(detailed.normals.size() == detailed.mesh.triangles.size());
+    CHECK(detailed.surfaces.size() == 1);
+    CHECK(detailed.surfaces.front().uv.triangles.size() == detailed.mesh.triangles.size());
+    for (auto id : detailed.surfaces.front().materials)
+        CHECK(id == 4);
+    g.openings = {};
+    g.path.closed = true;
+    Boundary loop{rect(0, 0, 50, 50)};
+    g.width_mm = 220;
+    for (double seam : {0., .5, 12.5, 50., 99.5, 100.}) {
+        g.path.seam = seam;
+        auto loopFloor = run(loop);
+        CHECK(near(solid(loopFloor), (200 - 8 * trim - (seam == 12.5 ? 2 : 0)) * 80 * 5));
+    }
+    g.path.closed = false;
+    g.path.split_angle = 0;
+    CHECK(std::get<FloorError>(generate_floor(elbow, g)) == FloorError::invalid_path);
+    g.path.split_angle = 35;
+    g.path.corner_gap = -1;
+    CHECK(!g.path.valid());
+    g.path.corner_gap = 0;
+    g.path.bend = Bend(3);
+    CHECK(!g.path.valid());
+    g.path.bend = Bend::rigid;
+    CHECK(std::get<FloorError>(generate_floor(elbow, g, 1)) == FloorError::budget);
+}
 void paths() {
     auto g = single;
     g.path.enabled = true;
@@ -1058,6 +1172,15 @@ void variants() {
             }
         }
     CHECK(seamA && seamB);
+    swept.path.bend = Bend::rigid;
+    auto rigidCapture = std::get<Floor>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept));
+    CHECK(rigidCapture.mesh.triangles.size() == 2 &&
+          rigidCapture.surfaces.front().materials == e.materials);
+    auto a = rigidCapture.mesh.vertices[0], b = rigidCapture.mesh.vertices[1];
+    CHECK(std::abs(std::hypot(a.x - b.x, a.y - b.y) - 40) < 1e-6);
+    swept.path.split_corners = true;
+    CHECK(std::get<FloorError>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept)) ==
+          FloorError::empty);
     auto& other = e.alternatives.emplace_back(e);
     other.weight = 1;
     other.materials = {16, 19};
@@ -1327,6 +1450,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "openings")
         openings();
+    else if (suite == "bending")
+        bending();
     else if (suite == "path")
         paths();
     else if (suite == "procedural")

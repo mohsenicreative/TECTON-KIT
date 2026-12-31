@@ -4,7 +4,7 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings')][string]$Test = 'grid',
+    [ValidateSet('sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
@@ -23,9 +23,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v14"
+    $PluginDir = "$root\out\max2027\plugins\v15"
     $file = 'TectonKit.dlo'
-    if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings')) { $file = 'TectonFloor.dlm' }
+    if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending')) { $file = 'TectonFloor.dlm' }
 }
 $plugin = Get-Item -LiteralPath "$PluginDir\$file"
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -52,6 +52,7 @@ try {
         } finally { $mask.Dispose() }
         $stages += "$Test-reopen"
     }
+    if ($Test -eq 'bending') { $stages += 'bending-reopen' }
     if ($Test -eq 'openings') { $stages += 'openings-reopen' }
     if ($Test -eq 'path') { $stages += 'path-reopen' }
     if ($Test -eq 'inspection') { $stages += 'inspection-reopen' }
