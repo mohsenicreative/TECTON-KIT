@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1200 264" width="1200" height="264" role="img" aria-labelledby="title description">
+  <!-- SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+       SPDX-License-Identifier: Apache-2.0 -->
+  <title id="title">TECTON KIT</title>
+  <desc id="description">Open geometry. Endless possibilities. An isometric field of teal panels rises around a single amber tile.</desc>
+  <defs>
+    <linearGradient id="ground" x2="1" y2="0.35">
+      <stop stop-color="#0b1720"/>
+      <stop offset="1" stop-color="#10373e"/>
+    </linearGradient>
+    <pattern id="grid" width="104" height="50" patternUnits="userSpaceOnUse" x="642" y="7">
+      <path d="M0 25 52 0 104 25 52 50Z" fill="none" stroke="#76ddcf" stroke-opacity=".16"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop offset=".38" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".76" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="east"><rect width="1200" height="264" fill="url(#fade)"/></mask>
+    <g id="panel" stroke="#0a222c" stroke-width="1.5" stroke-linejoin="round">
+      <path fill="#23777b" d="M-49 0 0 23.5V37L-49 13.5Z"/>
+      <path fill="#125058" d="M49 0 0 23.5V37L49 13.5Z"/>
+      <path d="M-49 0 0-23.5 49 0 0 23.5Z"/>
+      <path d="M-47 0 0 22.5 47 0" fill="none" stroke="#e0fff6" stroke-opacity=".45" stroke-width="1"/>
+    </g>
+    <g id="lift">
+      <path d="M-49 0V39L0 62.5 49 39V0" fill="#125058" stroke="#0a222c" stroke-width="1.5"/>
+      <path d="M-48 0V38.5L0 61.5V0" fill="#23777b"/>
+      <use xlink:href="#panel"/>
+    </g>
+    <g id="row">
+      <use xlink:href="#panel" x="0" fill="#218c8a"/>
+      <use xlink:href="#panel" x="104" fill="#39b4a7"/>
+      <use xlink:href="#panel" x="208" fill="#60d4bf"/>
+      <use xlink:href="#panel" x="312" fill="#329f99"/>
+      <use xlink:href="#panel" x="416" fill="#187578"/>
+    </g>
+  </defs>
+  <rect width="1200" height="264" fill="url(#ground)"/>
+  <rect width="1200" height="264" fill="url(#grid)" mask="url(#east)"/>
+  <g transform="translate(694 32)">
+    <use xlink:href="#row" x="104" y="-25"/>
+    <use xlink:href="#row" x="52"/>
+    <use xlink:href="#row" y="25"/>
+    <use xlink:href="#panel" x="52" y="50" fill="#39b4a7"/>
+    <use xlink:href="#lift" x="156" y="25" fill="#70dfc9"/>
+    <use xlink:href="#lift" x="260" y="25" fill="#98edda"/>
+    <use xlink:href="#panel" x="364" y="50" fill="#218c8a"/>
+    <use xlink:href="#panel" x="468" y="50" fill="#175f65"/>
+    <use xlink:href="#panel" y="75" fill="#237e82"/>
+    <use xlink:href="#lift" x="104" y="50" fill="#60d4bf"/>
+    <use xlink:href="#lift" x="208" y="50" fill="#ffb766"/>
+    <use xlink:href="#lift" x="312" y="50" fill="#60d4bf"/>
+    <use xlink:href="#panel" x="416" y="75" fill="#329f99"/>
+    <use xlink:href="#panel" x="-52" y="100" fill="#155d66"/>
+    <use xlink:href="#panel" x="52" y="100" fill="#329f99"/>
+    <use xlink:href="#lift" x="156" y="75" fill="#98edda"/>
+    <use xlink:href="#lift" x="260" y="75" fill="#70dfc9"/>
+    <use xlink:href="#panel" x="364" y="100" fill="#218c8a"/>
+    <use xlink:href="#panel" x="468" y="100" fill="#155d66"/>
+    <use xlink:href="#row" y="125"/>
+    <use xlink:href="#row" x="52" y="150"/>
+    <use xlink:href="#panel" x="104" y="175" fill="#187578"/>
+    <use xlink:href="#panel" x="208" y="175" fill="#39b4a7"/>
+    <use xlink:href="#panel" x="312" y="175" fill="#218c8a"/>
+    <use xlink:href="#panel" x="156" y="200" fill="#175f65"/>
+  </g>
+  <g transform="translate(57 78)" fill="none" stroke="#f0faf8" stroke-width="10">
+    <path d="M0 5H48M24 5V64M106 5H68V59H106M68 32H101M169 15Q165 4 149 4C117 4 117 60 149 60Q165 60 170 48M184 5H232M208 5V64"/>
+    <rect x="248" y="5" width="45" height="54" rx="21"/>
+    <path d="M316 64V5H318L357 59H359V0"/>
+    <path stroke="#70dfc9" d="M407 0V64M451 3 408 38M426 23 454 61M474 0V64M493 5H541M517 5V64"/>
+  </g>
+  <text x="58" y="189" fill="#c0d7dc" font-family="DejaVu Sans, Arial, sans-serif" font-size="25"
+        letter-spacing="1">Open geometry. Endless possibilities.</text>
+</svg>
