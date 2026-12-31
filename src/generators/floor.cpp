@@ -16,7 +16,7 @@ namespace tectonkit {
 namespace {
 using planar::Tick;
 using Index = std::uint32_t;
-constexpr std::size_t max_candidates = 65536, max_cells = 250000;
+constexpr std::size_t max_candidates = panel_candidate_limit, max_cells = 250000;
 constexpr auto bytes_per_cell = 8 * sizeof(Point) + 12 * (sizeof(Triangle) + sizeof(std::uint8_t));
 struct Tile {
     Tick left, bottom, right, top, height;

@@ -154,7 +154,7 @@ bool motif_layout(const Motif& motif, const Lattice& grid, Bounds bounds, double
             high = {std::max(high.x, a), std::max(high.y, b)};
         }
     // Visit each element's own range. Large cell offsets need no empty intervening cells.
-    unsigned remaining = 65536;
+    unsigned remaining = panel_candidate_limit;
     for (auto& e : motif.elements) {
         if (!e.enabled)
             continue;

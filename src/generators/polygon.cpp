@@ -329,7 +329,7 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
         return false;
     std::size_t count = 0;
     auto send = [&](Ring points, PanelKey key) {
-        if (++count > 65536)
+        if (++count > panel_candidate_limit)
             return false;
         if (repeat.count) {
             int i = repeat.index(key);
@@ -381,7 +381,7 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
                 double x = origin + double(col) * du;
                 if (x >= local.high.x)
                     break;
-                if (++tested > 65536)
+                if (++tested > panel_candidate_limit)
                     return false;
                 if (id == PatternId::checker && (row + col) % 2)
                     continue;
@@ -419,7 +419,7 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
         std::size_t tested = 0;
         return place_panels(
             shifted, -start(-local.high.x) - x0, -start(-local.high.y) - y0, [&](Placement p) {
-                if (++tested > 65536)
+                if (++tested > panel_candidate_limit)
                     return false;
                 if (!p.occupied)
                     return true;
@@ -676,7 +676,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     };
     auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
                         double elevation) {
-        if (scheduled && jobs.size() >= 65536)
+        if (scheduled && jobs.size() >= panel_candidate_limit)
             return false;
         if (scheduled && jobs.size() % 64 == 0 && cancelled(inspect)) {
             failure = FloorError::cancelled;

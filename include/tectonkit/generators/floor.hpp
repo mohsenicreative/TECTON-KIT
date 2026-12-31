@@ -14,6 +14,7 @@
 #include <tectonkit/generators/openings.hpp>
 #include <tectonkit/generators/path.hpp>
 namespace tectonkit {
+inline constexpr unsigned panel_candidate_limit = 131072;
 enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
 struct Repeat {
     static constexpr int capacity = 16;

@@ -230,7 +230,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         return FloorError::cancelled;
     if (jobs.empty())
         return FloorError::empty;
-    if (jobs.size() > 65536)
+    if (jobs.size() > panel_candidate_limit)
         return FloorError::work_limit;
     if (trace.capture && jobs.size() != trace.probes.size())
         return FloorError::invalid_mesh;
@@ -325,7 +325,38 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         return FloorError(error.load());
     run.stats.generated = todo.size();
     auto remaining = maxWork;
+    // Validate the aggregate (including hits) before allocating the merged mesh.
+    // Each piece already owns its arrays. Their combined sizes fit the address space.
+    std::size_t vertices = 0, faces = 0, normals = 0, smoothing = 0, surfaces = 0, rim = 0;
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        if (i % 256 == 0 && run.cancelled())
+            return FloorError::cancelled;
+        if (const auto& item = results[i]) {
+            if (item->cost > budget)
+                return FloorError::budget;
+            if (item->work > remaining)
+                return FloorError::work_limit;
+            budget -= item->cost;
+            remaining -= item->work;
+            const auto& f = item->floor;
+            vertices += f.mesh.vertices.size();
+            faces += f.mesh.triangles.size();
+            normals += f.normals.size();
+            smoothing += f.smoothing.size();
+            surfaces += f.surfaces.size();
+            rim += f.rim_chart.size();
+        }
+    }
+    if (vertices > UINT32_MAX)
+        return FloorError::work_limit;
     Floor out;
+    out.mesh.vertices.reserve(vertices);
+    out.mesh.triangles.reserve(faces);
+    out.visible.reserve(faces);
+    out.surfaces.reserve(surfaces);
+    out.normals.reserve(normals);
+    out.smoothing.reserve(smoothing);
+    out.rim_chart.reserve(rim);
     std::shared_ptr<PanelCache> next;
     if (run.cache_limit) {
         next = std::make_shared<PanelCache>(g, b);
@@ -341,12 +372,6 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             return FloorError::cancelled;
         auto first = out.mesh.triangles.size();
         if (auto& item = results[i]) {
-            if (item->cost > budget)
-                return FloorError::budget;
-            if (item->work > remaining)
-                return FloorError::work_limit;
-            budget -= item->cost;
-            remaining -= item->work;
             append(out, item->floor);
             if (next) {
                 auto n = sizeof(Piece) + storage(item->job.ring) + bytes(item->floor) + 32;
@@ -441,7 +466,7 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
             continue;
         if (probe.first != face || probe.end > count || probe.end < face)
             return FloorError::invalid_mesh;
-        if (out.placements.size() >= std::min<std::size_t>(limit, 65536))
+        if (out.placements.size() >= std::min<std::size_t>(limit, panel_candidate_limit))
             return FloorError::work_limit;
         auto origin = f.mesh.vertices[f.mesh.triangles[face][0]];
         // Consecutive translated panels usually have the same source index order.

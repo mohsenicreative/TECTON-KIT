@@ -46,7 +46,7 @@ struct Instances {
 };
 // Group identical translated panels, retaining UV, shading and face attributes.
 std::variant<Instances, FloorError> instances(const Floor&, const Inspection&,
-                                              std::size_t limit = 65536,
-                                              std::size_t prototype_limit = 65536);
+                                              std::size_t limit = panel_candidate_limit,
+                                              std::size_t prototype_limit = panel_candidate_limit);
 std::variant<Floor, FloorError> proxies(const Floor&, const Inspection&, std::size_t max_boxes);
 } // namespace tectonkit

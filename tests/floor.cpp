@@ -1265,6 +1265,52 @@ void execution_tests(bool benchmark) {
     match(run(nullptr), run(&trace));
     CHECK(execution.stats.workers == 1);
 }
+void single_benchmark() {
+    using Clock = std::chrono::steady_clock;
+    PanelPattern g{95, 95, 12, 5};
+    const Boundary domain{rect(0, 0, 40000, 25000)};
+    CHECK(std::get<FloorError>(generate_floor(domain, g, 1u << 20)) == FloorError::budget);
+    CHECK(std::get<FloorError>(generate_floor({rect(0, 0, 40000, 40000)}, g)) ==
+          FloorError::work_limit);
+    g.repeat.count = 1;
+    Execution run;
+    run.cache_limit = 128u << 20;
+    Mesh baseline;
+    std::vector<double> builds, plans;
+    for (int pass = 0; pass <= 30; ++pass) {
+        Inspection trace;
+        trace.execution = &run;
+        auto start = Clock::now();
+        auto result = generate_floor(domain, g, 64u << 20, &trace);
+        auto built = Clock::now();
+        CHECK(std::holds_alternative<Floor>(result));
+        auto& floor = std::get<Floor>(result);
+        auto plan = plan_detail(floor, trace, 32u << 20);
+        auto end = Clock::now();
+        CHECK(plan.count == 100000 && plan.groups.size() == 1 &&
+              floor.mesh.triangles.size() == 1200000);
+        CHECK(plan_detail(floor, trace, 1u << 20).groups.empty());
+        if (pass) {
+            CHECK(run.stats.reused == 100000 && baseline == floor.mesh);
+            builds.push_back(std::chrono::duration<double, std::milli>(built - start).count());
+            plans.push_back(std::chrono::duration<double, std::milli>(end - built).count());
+            continue;
+        } else
+            baseline = std::move(floor.mesh);
+        std::cout << "100000 panels pass " << pass << ", build ms "
+                  << std::chrono::duration<double, std::milli>(built - start).count()
+                  << ", plan ms " << std::chrono::duration<double, std::milli>(end - built).count()
+                  << ", cached bytes " << run.stats.retained << ", reused " << run.stats.reused
+                  << std::endl;
+    }
+    auto report = [](const char* label, std::vector<double>& values) {
+        std::sort(values.begin(), values.end());
+        std::cout << label << " warm ms median " << (values[14] + values[15]) * 0.5 << " p95 "
+                  << values[28] << std::endl;
+    };
+    report("build", builds);
+    report("plan", plans);
+}
 void scale_benchmark() {
     using Clock = std::chrono::steady_clock;
     PanelPattern g{95, 95, 12, 5};
@@ -2125,6 +2171,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "single_benchmark")
+        single_benchmark();
     else if (suite == "scale_benchmark")
         scale_benchmark();
     else if (suite == "execution" || suite == "execution_benchmark")

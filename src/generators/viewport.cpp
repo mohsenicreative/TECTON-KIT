@@ -73,9 +73,9 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
     try {
     constexpr std::size_t placement_bytes = 128,
                           corner_bytes = 6 * 3 * sizeof(float) + sizeof(unsigned);
-    if (!budget || floor.mesh.triangles.size() > 1000000)
+    if (!budget || floor.mesh.triangles.size() > 2500000)
         return {};
-    auto grouped = instances(floor, trace, 20000, 128);
+    auto grouped = instances(floor, trace, panel_candidate_limit, 128);
     auto* data = std::get_if<Instances>(&grouped);
     DetailPlan out;
     auto material = [](const SurfaceData& surface) -> int {
@@ -113,7 +113,7 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
             if (p.first == p.end)
                 continue;
             if (p.first != face || p.end <= face || p.end > floor.mesh.triangles.size() ||
-                ++out.count > 20000)
+                ++out.count > panel_candidate_limit)
                 return {};
             int id = 0;
             if (surface < floor.surfaces.size() && floor.surfaces[surface].first_face == face) {
