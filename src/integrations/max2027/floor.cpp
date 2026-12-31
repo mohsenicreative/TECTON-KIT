@@ -203,7 +203,9 @@ enum Field {
     stat_samples,
     stat_meshKB,
     stat_vertices,
-    stat_faces
+    stat_faces,
+    stat_fieldReuse,
+    stat_totalConversion
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -272,6 +274,8 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_materials,L"detailMaterials",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_meshKB,L"meshCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_vertices,L"reusedVertices",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_faces,L"reusedFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_generationUS,L"generationUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     profileGPU,L"profileGPU",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PROFILE_GPU,p_end,
@@ -537,6 +541,20 @@ bool extract(ShapeObject& shape, TimeValue t, double scale, tectonkit::planar::B
 
 // Exclusively checked out by one evaluation. Never hold pointers into a published Max object.
 struct ConversionCache {
+    inline static std::atomic<size_t> reserved{0};
+    struct Reservation {
+        size_t size = 0;
+        ~Reservation() { reserved.fetch_sub(size); }
+        bool acquire(size_t amount) {
+            auto used = reserved.load();
+            do {
+                if (amount > (256u << 20) - used)
+                    return false;
+            } while (!reserved.compare_exchange_weak(used, used + amount));
+            size = amount;
+            return true;
+        }
+    } reservation;
     double scale = 0, z = 0;
     int axis = -1;
     std::vector<tectonkit::Point> source;
@@ -558,6 +576,8 @@ struct ConversionCache {
             return old;
         old.reset();
         auto result = std::make_shared<ConversionCache>();
+        if (!result->reservation.acquire(bytes(nv, nf)))
+            return {};
         result->source.resize(nv);
         result->vertices.resize(nv);
         result->faces.resize(nf);
@@ -1203,6 +1223,7 @@ class FloorMod final : public Modifier {
     }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
     std::atomic<std::shared_ptr<ConversionCache>> converted;
+    std::atomic<int> fieldReuse{0};
     std::atomic<int> meshCacheKB{0}, reusedVertices{0}, reusedFaces{0};
     std::atomic<int> generationUS{0}, conversionUS{0};
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
@@ -1401,6 +1422,7 @@ class FloorMod final : public Modifier {
         built = 0;
         reused = 0;
         reusedVertices = 0;
+        fieldReuse = 0;
         reusedFaces = 0;
         detailMode = 0;
         projection.store(nullptr);
@@ -1569,8 +1591,14 @@ class FloorMod final : public Modifier {
             run.preview_limit = std::size_t(maxBoxes);
         run.cache_limit =
             std::size_t(std::clamp(block->GetInt(panelCacheMB, t), 0, 128)) * 1024 * 1024;
+        MEMORYSTATUSEX pressure{};
+        pressure.dwLength = sizeof(pressure);
+        if (GlobalMemoryStatusEx(&pressure))
+            run.cache_limit = std::min<size_t>(run.cache_limit, pressure.ullAvailPhys / 32);
         if (!run.cache_limit)
             clearCacheData();
+        if (!project)
+            projectionCache.store(nullptr);
         run.cache = panels.load();
         if (interactive)
             run.poll = [next = ULONGLONG(0)]() mutable {
@@ -1593,19 +1621,33 @@ class FloorMod final : public Modifier {
             trace.cache = std::move(*previous);
         trace.capture = trace.layer != 0 || proxy || bake || nitrous;
         const tectonkit::PreviewStamp stamp{version, snapshot->handle, t};
-        bool eligible = quality == 3 && !project && !trace.capture && stamp.owner &&
+        bool eligible = quality == 3 && !showProjection && !trace.capture && stamp.owner &&
                         block->GetInt(background, t) && app &&
                         QThread::currentThread() == app->thread();
         auto* inspection = &trace;
         const auto generationStart = tectonkit::nitrous::Clock::now();
         tectonkit::FloorResult result;
+        tectonkit::ConformSettings cfg;
+        const auto* projectionTarget = project ? &target : nullptr;
+        auto accept = [&](tectonkit::ProjectionReport* report) {
+            if (eligible && !progressive) {
+                if (auto job = task.exchange(nullptr)) {
+                    bool accepted = job->matches(options, projectionTarget, cfg) &&
+                                    job->take(stamp, rings, run, result, report);
+                    if (!accepted)
+                        job->cancel();
+                    stage = accepted ? 2 : 0;
+                    return accepted;
+                }
+            }
+            return false;
+        };
         if (project) {
             if (!direct)
                 valid &= Interval(t, t);
             if (!direct &&
                 !read_target(block->GetINode(projectNode, t), node, t, axis, z, scale, target))
                 return target_error;
-            tectonkit::ConformSettings cfg;
             cfg.selected = block->GetInt(projectSelected, t) != 0;
             cfg.exact = direct || block->GetInt(projectExact, t);
             cfg.adaptive = block->GetInt(projectAdaptive, t) != 0;
@@ -1624,22 +1666,14 @@ class FloorMod final : public Modifier {
             auto cache = projectionCache.exchange(nullptr);
             if (direct)
                 rings.clear();
-            result = tectonkit::conform(rings, options, target, cfg, *report, 64 * 1024 * 1024,
-                                        inspection, &cache);
+            if (!accept(report.get()))
+                result = tectonkit::conform(rings, options, target, cfg, *report, 64 * 1024 * 1024,
+                                            inspection, &cache);
             if (run.cache_limit)
                 projectionCache.store(std::move(cache));
             projection.store(report);
         } else {
-            bool accepted = false;
-            if (eligible && !progressive) {
-                if (auto job = task.exchange(nullptr)) {
-                    accepted = job->matches(options) && job->take(stamp, rings, run, result);
-                    if (!accepted)
-                        job->cancel();
-                    stage = accepted ? 2 : 0;
-                }
-            }
-            if (!accepted)
+            if (!accept(nullptr))
                 result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024, inspection);
         }
         if (spatial) {
@@ -1739,9 +1773,11 @@ class FloorMod final : public Modifier {
         if (progressive && version == revision) {
             if (eligible) {
                 auto old = task.load();
-                if (!old || old->stamp != stamp || old->input != rings || !old->matches(options)) {
+                if (!old || old->stamp != stamp || old->input != rings ||
+                    !old->matches(options, projectionTarget, cfg)) {
                     stopTask();
-                    auto job = tectonkit::start_refinement(stamp, rings, options, run);
+                    auto job = tectonkit::start_refinement(stamp, rings, options, run,
+                                                           projectionTarget, cfg);
                     if (job) {
                         task.store(job);
                         stage = 1;
@@ -1752,6 +1788,7 @@ class FloorMod final : public Modifier {
         }
         output->UnlockObject();
         os->obj = output.release();
+        fieldReuse = int(run.stats.field_reused);
         workers = int(run.stats.workers);
         built = int(run.stats.generated);
         reused = int(run.stats.reused);
@@ -1774,6 +1811,10 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
         value.i = mod ? mod->meshCacheKB.load() : 0;
     else if (id == stat_vertices)
         value.i = mod ? mod->reusedVertices.load() : 0;
+    else if (id == stat_fieldReuse)
+        value.i = mod ? mod->fieldReuse.load() : 0;
+    else if (id == stat_totalConversion)
+        value.i = int(ConversionCache::reserved.load() / 1024);
     else if (id == stat_faces)
         value.i = mod ? mod->reusedFaces.load() : 0;
     else if (id == stat_generationUS)

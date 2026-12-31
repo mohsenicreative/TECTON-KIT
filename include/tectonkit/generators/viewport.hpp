@@ -5,6 +5,7 @@
 
 #pragma once
 #include <atomic>
+#include <tectonkit/generators/conform.hpp>
 #include <tectonkit/generators/execution.hpp>
 
 namespace tectonkit {
@@ -48,6 +49,10 @@ class Refinement {
     std::atomic<bool> finished{false};
     std::atomic<bool> consumed{false};
     PanelPattern pattern;
+    bool projecting;
+    TargetMesh target;
+    ConformSettings settings;
+    ProjectionReport report;
     Execution run;
     FloorResult result = FloorError::cancelled;
     friend class RefinementQueue;
@@ -56,15 +61,21 @@ class Refinement {
   public:
     const PreviewStamp stamp;
     const planar::Boundary input;
-    Refinement(PreviewStamp, const planar::Boundary&, const PanelPattern&, const Execution&);
-    bool matches(const PanelPattern& other) const {
-        return pattern.stack == other.stack && pattern.openings == other.openings;
+    Refinement(PreviewStamp, const planar::Boundary&, const PanelPattern&, const Execution&,
+               const TargetMesh*, const ConformSettings&);
+    bool matches(const PanelPattern& other, const TargetMesh* mesh = nullptr,
+                 const ConformSettings& cfg = {}) const {
+        return projecting == (mesh != nullptr) && (!mesh || (settings == cfg && target == *mesh)) &&
+               pattern.stack == other.stack && pattern.openings == other.openings;
     }
     void cancel() noexcept { stop.request_stop(); }
     bool ready() const noexcept { return finished.load(); }
-    bool take(PreviewStamp expected, const planar::Boundary&, Execution&, FloorResult&);
+    bool take(PreviewStamp expected, const planar::Boundary&, Execution&, FloorResult&,
+              ProjectionReport* = nullptr);
 };
 std::shared_ptr<Refinement> start_refinement(PreviewStamp, const planar::Boundary&,
-                                             const PanelPattern&, const Execution&) noexcept;
+                                             const PanelPattern&, const Execution&,
+                                             const TargetMesh* = nullptr,
+                                             const ConformSettings& = {}) noexcept;
 void shutdown_refinements();
 } // namespace tectonkit

@@ -8,6 +8,7 @@
 
 namespace tectonkit {
 struct ConformSettings {
+    bool operator==(const ConformSettings&) const = default;
     bool deform = false, align = true, smooth = true, selected = false;
     int subdivisions = 1;
     bool exact = false, adaptive = false, preserve = false, diagnostics = false;
@@ -15,6 +16,7 @@ struct ConformSettings {
     double distance = 1000, offset = 0;
 };
 struct TargetMesh {
+    bool operator==(const TargetMesh&) const = default;
     Mesh mesh;
     std::vector<std::uint8_t> selected;
 };
