@@ -28,6 +28,8 @@ add_library(tecton_generators STATIC
     src/generators/distribution.cpp
     src/generators/influence.cpp
     src/generators/layers.cpp
+    src/generators/floor.cpp
+    src/generators/polygon.cpp
 )
 target_link_libraries(tecton_generators PUBLIC tecton_core)
 tecton_defaults(tecton_generators)
@@ -38,6 +40,12 @@ if(TECTON_MAX2027)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(floor_tests tests/floor.cpp)
+    target_link_libraries(floor_tests PRIVATE tecton_generators)
+    tecton_defaults(floor_tests)
+    foreach(suite IN ITEMS clipping invalid pattern distribution influence expanded polygon layers limits)
+        add_test(NAME floor.${suite} COMMAND floor_tests ${suite})
+    endforeach()
     add_executable(grid_tests tests/grid.cpp)
     target_link_libraries(grid_tests PRIVATE tecton_generators)
     tecton_defaults(grid_tests)
