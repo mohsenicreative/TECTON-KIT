@@ -65,5 +65,9 @@
     if hits<100 do throw "Render coverage"
     close img
     if not (saveMaxFile (folder+"\\motif.max") quiet:true) do throw "Save"
-    format "TECTON_PASS motif hits=% faces=%\n" hits (snapshotAsMesh room).numfaces
+    local savedFaces=(snapshotAsMesh room).numfaces
+    -- Exercise destruction of the modifier while Batch is still evaluating the test.
+    resetMaxFile #noPrompt
+    if objects.count!=0 do throw "Motif teardown"
+    format "TECTON_PASS motif hits=% faces=%\n" hits savedFaces
 )
