@@ -37,3 +37,7 @@ The [distribution layers](distribution-design.md) separate candidate generation,
 4. Optional local Intelligence runs out of process with versioned IPC and constrained requests. Require confirmation for consequential changes. Saved scenes must regenerate without inference.
 
 See [core decision](decisions/001-core.md), [host decision](decisions/002-host.md) and [compute decision](decisions/003-compute.md).
+
+## Authored patterns
+
+[ADR 012](decisions/012-motifs.md) separates the owned C++ motif from Qt serialization and Max capture. The generator enumerates each element against its own candidate window, applies cell repeats, samples dimensions and hands the result to the polygon generator. Panels and captured triangles share selection, layer transforms and output budgets. Only panels are cut. [Preset contract and examples](motifs.md).

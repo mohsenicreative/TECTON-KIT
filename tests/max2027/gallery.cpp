@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "gallery.hpp"
+#include "designer.hpp"
 #include "editor.hpp"
 #include <QApplication>
 #include <QCheckBox>
@@ -29,6 +30,71 @@
 using namespace tectonkit;
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    designer::Design design;
+    design.motif.elements.emplace_back().size.y = 56.123456;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* list = d->findChild<QListWidget*>();
+        auto* name = d->findChild<QLineEdit*>("motifName");
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        name->clear();
+        if (ok->isEnabled())
+            std::abort();
+        name->setText(QStringLiteral("Relief \u03b1"));
+        d->findChild<QPushButton*>("Add panel")->click();
+        d->findChild<QPushButton*>("Remove")->click();
+        d->findChild<QPushButton*>("Duplicate")->click();
+        d->findChild<QDoubleSpinBox*>("sizeU")->setValue(120);
+        d->findChild<QDoubleSpinBox*>("pitchU")->setValue(780);
+        d->findChild<QComboBox*>("meshSource")->setCurrentIndex(1);
+        d->findChild<QPushButton*>("Capture mesh")->click();
+        if (list->currentRow() != 1 || list->count() != 2 || !ok->isEnabled() ||
+            d->findChild<QLabel*>("motifPreview")->pixmap().isNull())
+            std::abort();
+        ok->click();
+    });
+    auto capture = [](unsigned handle, Element& e) {
+        e.mesh.vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 1}};
+        e.mesh.triangles = {{0, 1, 2}};
+        e.visible = {5};
+        return handle == 42;
+    };
+    if (!designer::edit(design, {{42, L"Test"}}, capture, 7) || design.motif.width != 780 ||
+        design.motif.elements[0].size.y != 56.123456 || design.motif.elements.size() != 2 ||
+        design.motif.elements[1].size.x != 120 ||
+        design.motif.elements[1].visible != std::vector<std::uint8_t>{5})
+        return 40;
+    const auto json = designer::encode(design);
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        d->findChild<QListWidget*>()->setCurrentRow(1);
+        d->findChild<QPushButton*>("Convert to panel")->click();
+        d->reject();
+    });
+    if (designer::edit(design, {}, capture, 7) || designer::encode(design) != json || json.empty())
+        return 41;
+    QTemporaryDir tmp;
+    const auto path = tmp.filePath(QStringLiteral("\u03b1.tecton.json")).toStdWString();
+    designer::Design loaded;
+    if (!tmp.isValid() || !designer::save(path, design) || designer::save(path, {}) ||
+        !designer::load(path, loaded) || designer::encode(loaded) != json)
+        return 42;
+    const std::pair<std::wstring, std::wstring> corruptions[]{
+        {L"\"version\":1", L"\"version\":2"},
+        {L"\"id\":1", L"\"id\":0"},
+        {L"[0,1,2,5]", L"[0,1,3,5]"},
+        {L"\"angle\":0", L"\"angle\":999999"}};
+    for (const auto& [part, replacement] : corruptions) {
+        auto bad = json;
+        bad.replace(bad.find(part), part.size(), replacement);
+        if (designer::decode(bad.c_str(), loaded) || designer::encode(loaded) != json)
+            return 43;
+    }
+    QFile huge(QString::fromStdWString(path));
+    if (!huge.resize(designer::byte_limit + 1) || designer::load(path, loaded) ||
+        designer::decode(nullptr, loaded) || designer::decode(L"{", loaded) ||
+        designer::encode(loaded) != json)
+        return 44;
     QTimer::singleShot(0, [] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (!dialog)

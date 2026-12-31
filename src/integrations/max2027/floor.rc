@@ -38,10 +38,11 @@ BEGIN
     IDS_DISTRIBUTION "Distribution"
     IDS_LAYERS "Distribution layers"
     IDS_FIELDS "Legacy influences"
+    IDS_MOTIF "Motif data"
     IDS_REPEAT "Pattern repeat"
     IDS_ANGLE "Pattern angle (degrees)"
 END
-ID_PANEL DIALOGEX 0, 0, 116, 229
+ID_PANEL DIALOGEX 0, 0, 116, 249
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -77,7 +78,8 @@ BEGIN
     CONTROL "", CUT_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 159, 42, 11
     CONTROL "", CUT_SPIN, "SpinnerControl", 0, 105, 159, 8, 11
     PUSHBUTTON "Repeat and clipping...", EDIT_REPEAT, 4, 174, 108, 15
-    LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 193, 108, 35
+    PUSHBUTTON "Motif designer...", EDIT_MOTIF, 4, 193, 108, 15
+    LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 213, 108, 35
 END
 ID_DISTRIBUTION DIALOGEX 0, 0, 116, 70
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE

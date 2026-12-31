@@ -99,3 +99,6 @@
 
 #define IDS_REPEAT 321
 #define EDIT_REPEAT 322
+
+#define IDS_MOTIF 323
+#define EDIT_MOTIF 324

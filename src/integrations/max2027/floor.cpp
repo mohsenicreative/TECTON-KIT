@@ -3,6 +3,7 @@
 // TECTON KIT | Original author: Mohammadreza Mohseni
 // https://github.com/mohsenicreative/TECTON-KIT
 
+#include "designer.hpp"
 #include "editor.hpp"
 #include "gallery.hpp"
 #include "resource.h"
@@ -82,6 +83,7 @@ enum Field {
     repeatExtraMM = 50,
     repeatOmit = 51,
     clipAfter = 52,
+    motifData = 53
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -144,7 +146,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     feedback,L"lastEvaluation",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,
         p_accessor,&accessor,p_end,
     pattern_id,L"patternID",TYPE_INT,0,IDS_PATTERN,
-        p_default,-1,p_range,-1,19,p_end,
+        p_default,-1,p_range,-1,20,p_end,
     seed_id,L"patternSeed",TYPE_INT,0,IDS_SEED,
         p_default,0,p_range,0,1000000,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,SEED_EDIT,SEED_SPIN,1.0f,p_end,
     density_id,L"densityPercent",TYPE_INT,P_ANIMATABLE,IDS_DENSITY,
@@ -202,6 +204,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     repeatExtraMM,L"repeatExtraMM",TYPE_POINT3_TAB,tectonkit::Repeat::capacity,0,IDS_REPEAT,p_end,
     repeatOmit,L"repeatOmit",TYPE_INT_TAB,tectonkit::Repeat::capacity,0,IDS_REPEAT,p_default,0,p_end,
     clipAfter,L"clipAfter",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
+    motifData,L"motifData",TYPE_STRING,0,IDS_MOTIF,p_default,L"",p_end,
     p_end);
 // clang-format on
 
@@ -296,12 +299,15 @@ enum Status {
     board_error = -13,
     layer_error = -14,
     repeat_error = -15,
+    motif_error = -16
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case motif_error:
+        return L"Invalid motif. Open Motif designer and load a valid preset.";
     case repeat_error:
         return L"Check repeat offsets. Each combined axis must be within 100,000 mm.";
     case layer_error:
@@ -655,6 +661,12 @@ class FloorMod final : public Modifier {
         tectonkit::PanelPattern options{w, d, h, g, offset != 0, u, v, cut, dist};
         if (dist.pattern == tectonkit::PatternId::herringbone && w < d)
             return board_error;
+        if (dist.pattern == tectonkit::PatternId::motif) {
+            tectonkit::designer::Design design;
+            if (!tectonkit::designer::decode(block->GetStr(motifData, t), design))
+                return motif_error;
+            options.motif = std::move(design.motif);
+        }
         options.repeat = read_repeat(*block, t);
         options.clip_after = block->GetInt(clipAfter, t) != 0;
         if (!options.repeat.valid())
@@ -830,6 +842,72 @@ std::vector<tectonkit::editor::Node> scene_nodes() {
     return nodes;
 }
 
+bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try {
+    if (!node)
+        return false;
+    auto* object = node->EvalWorldState(t).obj;
+    if (!object || !object->CanConvertToType(triObjectClassID))
+        return false;
+    auto* tri = static_cast<TriObject*>(object->ConvertToType(t, triObjectClassID));
+    if (!tri)
+        return false;
+    auto release = [](TriObject* p) { p->DeleteThis(); };
+    std::unique_ptr<TriObject, decltype(release)> temporary(tri == object ? nullptr : tri, release);
+    auto& mesh = tri->GetMesh();
+    const auto nv = mesh.getNumVerts(), nf = mesh.getNumFaces();
+    if (nv < 3 || nf < 1 || std::size_t(nv) > tectonkit::Motif::max_vertices ||
+        std::size_t(nf) > tectonkit::Motif::max_faces)
+        return false;
+    tectonkit::Mesh result;
+    std::vector<std::uint8_t> visibility;
+    for (int i = 0; i < nv; ++i)
+        result.vertices.push_back(vector_mm(mesh.verts[i], 1));
+    for (int i = 0; i < nf; ++i) {
+        auto& f = mesh.faces[i];
+        result.triangles.push_back({f.v[0], f.v[1], f.v[2]});
+        visibility.push_back(static_cast<std::uint8_t>(
+            (f.getEdgeVis(0) ? 1 : 0) | (f.getEdgeVis(1) ? 2 : 0) | (f.getEdgeVis(2) ? 4 : 0)));
+    }
+    if (!tectonkit::normalize_element(result))
+        return false;
+    element.mesh = std::move(result);
+    element.visible = std::move(visibility);
+    return true;
+} catch (...) {
+    return false;
+}
+
+void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
+    tectonkit::designer::Design design;
+    if (!tectonkit::designer::decode(pb.GetStr(motifData, t), design)) {
+        auto& e = design.motif.elements.emplace_back();
+        e.size = {pb.GetFloat(width, t), pb.GetFloat(depth, t), pb.GetFloat(thickness, t)};
+        auto gapMM = pb.GetFloat(gap, t);
+        design.motif.width = e.size.x + gapMM;
+        design.motif.depth = e.size.y + gapMM;
+        e.center = {e.size.x / 2, e.size.y / 2, 0};
+    }
+    auto capture = [&](unsigned handle, tectonkit::Element& element) {
+        if (!IsWindow(hwnd) || map.GetParamBlock() != &pb)
+            return false;
+        auto* node = GetCOREInterface()->GetINodeByHandle(handle);
+        return node && node->TestForLoop(FOREVER, &pb) != REF_SUCCEED &&
+               capture_element(node, t, element);
+    };
+    if (tectonkit::designer::edit(design, scene_nodes(), capture, pb.GetInt(seed_id, t)) &&
+        IsWindow(hwnd) && map.GetParamBlock() == &pb) {
+        auto text = tectonkit::designer::encode(design);
+        bool applied = false;
+        if (!text.empty() && !theHold.Holding())
+            edit_control(t, L"Apply TECTON motif", [&] {
+                return applied = pb.SetValue(motifData, t, text.c_str()) &&
+                                 pb.SetValue(pattern_id, t, int(tectonkit::PatternId::motif));
+            });
+        if (!applied && IsWindow(hwnd))
+            MessageBoxW(hwnd, L"Unable to apply motif. Check preset size and finish other edits.",
+                        floorName, MB_OK | MB_ICONWARNING);
+    }
+}
 void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     auto rows = read_rows(pb, t);
     for (auto& r : rows) {
@@ -868,6 +946,10 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         const int button = LOWORD(wp);
+        if (button == EDIT_MOTIF) {
+            edit_motif(*map, hwnd, t, *pb);
+            return TRUE;
+        }
         if (button == EDIT_REPEAT) {
             auto repeat = read_repeat(*pb, t);
             bool clip = pb->GetInt(clipAfter, t) != 0;
@@ -877,8 +959,12 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             tectonkit::Lattice grid{
                 current_pattern(*pb), pb->GetInt(seed_id, t), ticks(width),   ticks(depth),
                 ticks(gap),           ticks(origin_u),        ticks(origin_v)};
-            if (tectonkit::gallery::edit_repeat(repeat, clip, grid, pb->GetFloat(rotation_id, t)) &&
-
+            tectonkit::designer::Design draft;
+            bool custom = grid.pattern == tectonkit::PatternId::motif;
+            if (custom && !tectonkit::designer::decode(pb->GetStr(motifData, t), draft))
+                return TRUE;
+            if (tectonkit::gallery::edit_repeat(repeat, clip, grid, pb->GetFloat(rotation_id, t),
+                                                custom ? &draft.motif : nullptr) &&
                 IsWindow(hwnd) && map->GetParamBlock() == pb && !theHold.Holding()) {
                 edit_control(t, L"Edit pattern repeat", [&] {
                     if (!pb->SetValue(repeatCount, t, repeat.count) ||
@@ -938,8 +1024,11 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         GetDlgItemTextW(hwnd, CURRENT_PATTERN, old, 160);
         if (std::wcscmp(old, nameText) != 0)
             SetDlgItemTextW(hwnd, CURRENT_PATTERN, nameText);
-        const bool usesWidth = !tectonkit::strips(id);
-        const bool usesDepth = id != tectonkit::PatternId::hexagon;
+        const bool standard = id != tectonkit::PatternId::motif;
+        for (int ctrl : {THICK_EDIT, THICK_SPIN, GAP_EDIT, GAP_SPIN})
+            EnableWindow(GetDlgItem(hwnd, ctrl), standard);
+        const bool usesWidth = standard && !tectonkit::strips(id);
+        const bool usesDepth = standard && id != tectonkit::PatternId::hexagon;
         for (int ctrl : {WIDTH_EDIT, WIDTH_SPIN})
             EnableWindow(GetDlgItem(hwnd, ctrl), usesWidth);
         for (int ctrl : {DEPTH_EDIT, DEPTH_SPIN})

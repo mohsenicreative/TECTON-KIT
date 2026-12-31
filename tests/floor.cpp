@@ -201,7 +201,7 @@ void distribution() {
     dist.density_percent = 0;
     CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::empty);
     for (auto bad :
-         {Distribution{PatternId(20)}, Distribution{PatternId(-2)},
+         {Distribution{PatternId(21)}, Distribution{PatternId(-2)},
           Distribution{PatternId::half, -1}, Distribution{PatternId::half, 1000001},
           Distribution{PatternId::half, 0, 101}, Distribution{PatternId::half, 0, -1},
           Distribution{PatternId::half, 0, 50, 101}, Distribution{PatternId::half, 0, 50, -1}}) {
@@ -508,6 +508,88 @@ void procedural() {
         CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
 }
+void motifs() {
+    PanelPattern g;
+    g.distribution.pattern = PatternId::motif;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    auto& m = g.motif;
+    m.width = 50;
+    m.depth = 40;
+    Element a;
+    a.center = {12, 20, 0};
+    a.size = {20, 36, 5};
+    Element b = a;
+    b.id = 1;
+    b.center = {36, 20, 0};
+    b.size = {30, 18, 5};
+    b.angle = 90;
+    m.elements = {a, b};
+    auto panels = std::get<Floor>(generate_floor(room, g));
+    CHECK(panels.occupied_tiles == 8);
+    verify(panels, 4 * (20 * 36 + 30 * 18));
+    m.elements[0].variation = {25, 40, 50};
+    auto variant = std::get<Floor>(generate_floor(room, g));
+    CHECK(variant.mesh != panels.mesh && solid(variant) > 0);
+    CHECK(variant.mesh == std::get<Floor>(generate_floor(room, g)).mesh);
+    g.distribution.seed = 17;
+    CHECK(variant.mesh != std::get<Floor>(generate_floor(room, g)).mesh);
+    auto dims = m.elements[0].dimensions({-3, 6}, 17);
+    CHECK(dims.x >= 15 && dims.x <= 20 && dims.y >= 21.6 && dims.y <= 36 && dims.z >= 2.5 &&
+          dims.z <= 5);
+    m.elements[0].id = 1;
+    CHECK(!m.valid());
+    m.elements = {a};
+    auto& e = m.elements[0];
+    e.center = {25, 20, 0};
+    e.size = {50, 40, 10};
+    e.mesh.vertices = {{-1, 0, 0}, {1, 0, 0}, {-1, 2, 0}, {-1, 0, 3}};
+    e.mesh.triangles = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+    e.visible = {7, 7, 7, 7};
+    CHECK(!m.valid() && normalize_element(e.mesh) && m.valid());
+    auto tiles = std::get<Floor>(generate_floor(room, g));
+    CHECK(tiles.occupied_tiles == 4 && tiles.mesh.triangles.size() == 16);
+    CHECK(std::abs(solid(tiles) - 4 * 50 * 40 * 10 / 6.) < 1e-5);
+    auto holed = room;
+    holed.push_back(rect(10, 10, 5, 5));
+    CHECK(std::get<Floor>(generate_floor(holed, g)).occupied_tiles == 3);
+    auto notched =
+        Boundary{{{0, 0}, {100, 0}, {100, 80}, {0, 80}, {0, 30}, {15, 30}, {15, 20}, {0, 20}}};
+    CHECK(std::get<Floor>(generate_floor(notched, g)).occupied_tiles == 3);
+    CHECK(std::get<FloorError>(generate_floor(room, g, 50)) == FloorError::budget);
+    auto& l = g.stack.rows.emplace_back();
+    l.move = {10, 0, 0};
+    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 4);
+    g.clip_after = true;
+    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 2);
+    l.move = {50, 0, 0};
+    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 4);
+    l.move = {};
+    l.turn = {10, 20, 25};
+    e.size = {20, 15, 10};
+    auto posed = std::get<Floor>(generate_floor(room, g));
+    CHECK(std::abs(solid(posed) - 2000) < 1e-6);
+    g.repeat.count = 2;
+    g.repeat.omit[1] = true;
+    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 2);
+    g.angle_degrees = 18;
+    CHECK(std::holds_alternative<Floor>(generate_floor(room, g)));
+    e.visible[0] = 8;
+    CHECK(!m.valid());
+    e.visible[0] = 7;
+    e.mesh.triangles[0][0] = 42;
+    CHECK(!m.valid() && !normalize_element(e.mesh));
+    e = a;
+    m.width = 0.1;
+    m.depth = 0.1;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::work_limit);
+    e.variation.z = 100;
+    CHECK(!m.valid());
+    e = a;
+    e.angle = NAN;
+    CHECK(!m.valid());
+    m.elements.resize(33);
+    CHECK(!m.valid());
+}
 void layers() {
     PanelPattern g = single;
     auto original = std::get<Floor>(generate_floor(room, g)).mesh;
@@ -635,6 +717,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "motifs")
+        motifs();
     else if (suite == "layers")
         layers();
     else if (suite == "limits")

@@ -7,6 +7,7 @@
 #include <tectonkit/generators/polygon.hpp>
 namespace tectonkit::gallery {
 const wchar_t* label(PatternId id) noexcept;
-bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle);
+bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle,
+                 const Motif* motif = nullptr);
 PatternId choose(PatternId current, int seed);
 } // namespace tectonkit::gallery

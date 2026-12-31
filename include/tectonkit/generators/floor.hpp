@@ -10,6 +10,7 @@
 #include <tectonkit/generators/distribution.hpp>
 #include <tectonkit/generators/influence.hpp>
 #include <tectonkit/generators/layers.hpp>
+#include <tectonkit/generators/motif.hpp>
 namespace tectonkit {
 enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
 struct Repeat {
@@ -33,6 +34,7 @@ struct PanelPattern {
     LayerStack stack{};
     Repeat repeat{};
     bool clip_after = false;
+    Motif motif{};
 };
 using FloorV1 = PanelPattern;
 enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };

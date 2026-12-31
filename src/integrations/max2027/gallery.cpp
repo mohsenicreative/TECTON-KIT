@@ -46,6 +46,8 @@ QIcon preview(PatternId id, int seed) {
 }
 } // namespace
 const wchar_t* label(PatternId id) noexcept {
+    if (id == PatternId::motif)
+        return L"Custom motif";
     const auto i = static_cast<std::size_t>(id);
     return i < names.size() ? names[i] : L"Select pattern";
 }

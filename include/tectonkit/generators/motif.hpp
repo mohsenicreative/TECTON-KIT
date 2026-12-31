@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+// TECTON KIT | Original author: Mohammadreza Mohseni
+// https://github.com/mohsenicreative/TECTON-KIT
+
+#pragma once
+#include <tectonkit/core/mesh.hpp>
+#include <tectonkit/generators/distribution.hpp>
+
+namespace tectonkit {
+struct Element {
+    Mesh mesh{};
+    std::vector<std::uint8_t> visible{};
+    int id = 0;
+    bool enabled = true;
+    Point center{300, 150, 0}; // XY center in the cell and base elevation in mm
+    Point size{596, 296, 20};
+    Point variation{}; // maximum percent reduction by axis
+    double angle = 0;
+    Point dimensions(PanelKey key, int seed) const noexcept;
+};
+struct Motif {
+    static constexpr int capacity = 32;
+    static constexpr std::size_t max_vertices = 8192, max_faces = 16384;
+    double width = 600, depth = 300;
+    std::vector<Element> elements{};
+    bool valid() const noexcept;
+};
+// Convert object-space geometry to a size-independent snapshot. Flat XY meshes are supported.
+bool normalize_element(Mesh& mesh) noexcept;
+} // namespace tectonkit

@@ -1,0 +1,91 @@
+{
+  "format": "tecton-motif",
+  "version": 1,
+  "name": "Variable ashlar",
+  "cellMM": [
+    450,
+    300
+  ],
+  "elements": [
+    {
+      "id": 0,
+      "enabled": true,
+      "centerMM": [
+        150,
+        75,
+        0
+      ],
+      "sizeMM": [
+        294,
+        144,
+        35
+      ],
+      "variation": [
+        3,
+        4,
+        45
+      ],
+      "angle": 0
+    },
+    {
+      "id": 1,
+      "enabled": true,
+      "centerMM": [
+        375,
+        75,
+        0
+      ],
+      "sizeMM": [
+        144,
+        144,
+        22
+      ],
+      "variation": [
+        1,
+        2,
+        20
+      ],
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "centerMM": [
+        75,
+        225,
+        0
+      ],
+      "sizeMM": [
+        144,
+        144,
+        27
+      ],
+      "variation": [
+        2,
+        2,
+        30
+      ],
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "enabled": true,
+      "centerMM": [
+        300,
+        225,
+        0
+      ],
+      "sizeMM": [
+        294,
+        144,
+        40
+      ],
+      "variation": [
+        4,
+        3,
+        50
+      ],
+      "angle": 0
+    }
+  ]
+}

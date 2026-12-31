@@ -17,13 +17,14 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | Tool | Workflow |
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
+| [Motif designer](docs/motifs.md) | Mix panels and captured meshes in a repeating cell. Save a portable preset. [Try the examples](presets). |
 | [Repeat editor](docs/floor.md#repeat-and-clipping) | Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
 | [Distribution layers](docs/distribution-design.md) | Stack up to 16 influences. Use a bitmap, spline, object pivot or camera to control panel presence, size, position and rotation. Uniform, grid and seeded random sources are also available. |
 | [Tecton Grid](docs/max2027.md) | Create an independent rectangular array of solid panels with editable dimensions and spacing. |
 
 For example, place a point helper near a wall, choose it as a pivot influence and reduce the scale along the surface normal. Move the helper to vary panel relief without moving the backs of the panels.
 
-**Geometry limits.** Target splines must have straight segments in a local XY, YZ or ZX plane. Rotate the object to orient the surface. Choose **Clip after layer transforms** to trim tilted or shifted panels to the outline and openings. Elements can overlap each other.
+**Geometry limits.** Target splines must have straight segments in a local XY, YZ or ZX plane. Rotate the object to orient the surface. Choose **Clip after layer transforms** to trim tilted or shifted panels to the outline and openings. Captured meshes are placed whole or omitted. Elements can overlap each other.
 
 ## Build from source
 

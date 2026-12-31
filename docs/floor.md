@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v7
+# Panel patterns in Tecton Floor v8
 
 ## Use it in 3ds Max 2027
 
@@ -35,6 +35,7 @@ addModifier $ (TectonFloor widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 patte
 | Diamond | 17 | Staggered rhombi with Width and Depth as diagonals and a perpendicular gap |
 | Triangles | 18 | Split rectangular cells into two triangles, leaving a perpendicular gap along the diagonal |
 | Cross split | 19 | Alternate split direction on adjacent cells |
+| [Custom motif](motifs.md) | 20 | Use **Motif designer** to build a cell or load a preset. The gallery holds the twenty built-in patterns. |
 
 Angle rotates the lattice counterclockwise in the selected plane about the lower bounding-box corner. U/V offsets move along the rotated axes. The boundary and influence sources stay fixed. Columns advance along U and rows along V. Earlier rows and columns can still intersect the boundary. Pitch includes the gap. For the original bonds, row shifts round down to a 0.1 mm tick. Thickness extends along the positive remaining axis.
 
@@ -46,7 +47,8 @@ Angle rotates the lattice counterclockwise in the selected plane about the lower
 | depthMM | 300 | 1–10,000 mm |
 | thicknessMM | 20 | 1–10,000 mm |
 | gapMM | 3 | 0.1–1,000 mm |
-| patternID | -1 | -1 follows stagger, 0–19 select a built-in pattern |
+| patternID | -1 | -1 follows stagger, 0–19 select a built-in pattern, 20 selects the embedded motif |
+| motifData | empty | Versioned [motif JSON](motifs.md) with its own cell spacing and element dimensions |
 | patternAngle | 0 | −360,000° to 360,000°, animatable |
 | stagger | false | Legacy script flag, ignored after choosing a thumbnail until patternID returns to -1 |
 | patternSeed | 0 | 0–1,000,000 |
@@ -129,7 +131,7 @@ For an image, set imageSource to a standard bitmapTexture with a readable file u
 - Check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - Use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
 - Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.
-- Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Repeat and clipping** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), invalid spatial source (-11), unsupported bitmap (-12), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
+- Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Motif designer** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), invalid spatial source (-11), unsupported bitmap (-12), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15) or an invalid motif (-16). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
 
 ## Standalone contract
 
@@ -163,3 +165,5 @@ Run `./scripts/test-max2027.ps1 -Test polygon` for a 5.67 m² outline with a slo
 Run `./scripts/test-max2027.ps1 -Test layers` for stack defaults, references, animated camera depth, Scanline coverage, order, chance, mute, solo, world transforms, undo/redo, cloning and fresh-process reload. Pass `-PreviousFields` with a trusted v5 fields.max and keep its bitmap available to verify the previous 2.5 mm result. The offscreen test drives the editor separately. Verify the actual Max button, undo of a modal edit, node selection and file dialog during a future authorized desktop session.
 
 Run `./scripts/test-max2027.ps1 -Test repeat` in PowerShell to exercise offsets, skipping, invalid-input recovery, undo, all twenty transformed patterns with a hole, a Scanline render and a fresh-process reload. Pass `-PreviousLayers` with a trusted v6 layers.max to check migration. Keep the referenced bitmap available.
+
+Run `./scripts/test-max2027.ps1 -Test motif` to exercise the original two [example presets](../presets), seed variation, invalid data, undo, clone, repeat, render and fresh-process reload. Pass `-PreviousRepeat` with a trusted v7 repeat.max to check its 2,660 faces.

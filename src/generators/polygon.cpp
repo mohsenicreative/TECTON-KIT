@@ -41,6 +41,102 @@ Relation classify_box(const Boundary& boundary, const Bounds& box) {
     }
     return inside ? Relation::inside : Relation::outside;
 }
+// The projection of a posed box is a convex sum of three segments. Clip
+// boundary edges against its open interior. Edges along a face may touch.
+bool fits(const Boundary& boundary, Point center, std::array<Point, 3> axes) {
+    struct Slab {
+        double x, y, r;
+    };
+    std::vector<Slab> slabs;
+    for (auto axis : axes) {
+        double length = std::hypot(axis.x, axis.y);
+        if (length < 1e-10)
+            continue;
+        double x = -axis.y / length, y = axis.x / length, r = 0;
+        for (auto d : axes)
+            r += std::abs(x * d.x + y * d.y) / 2;
+        slabs.push_back({x, y, r - 1e-7});
+    }
+    bool inside = false;
+    for (auto& ring : boundary) {
+        auto a = ring.back();
+        for (auto b : ring) {
+            if ((a.y > center.y) != (b.y > center.y) &&
+                center.x < a.x + (b.x - a.x) * (center.y - a.y) / (b.y - a.y))
+                inside = !inside;
+            double lo = 0, hi = 1;
+            for (auto [x, y, r] : slabs) {
+                const double start = x * (a.x - center.x) + y * (a.y - center.y);
+                const double delta = x * (b.x - a.x) + y * (b.y - a.y);
+                if (std::abs(delta) < 1e-12) {
+                    if (std::abs(start) >= r) {
+                        hi = 0;
+                        break;
+                    }
+                } else {
+                    auto t1 = (-r - start) / delta, t2 = (r - start) / delta;
+                    lo = std::max(lo, std::min(t1, t2));
+                    hi = std::min(hi, std::max(t1, t2));
+                }
+            }
+            if (lo < hi)
+                return false;
+            a = b;
+        }
+    }
+    return inside;
+}
+bool emit_mesh(Floor& out, const Element& e, const Ring& panel, Point anchor, double height,
+               const Frame& pose, const Boundary& boundary, bool after, double minimum,
+               std::size_t& work, std::size_t& budget, FloorError& failure) {
+    const auto& mesh = e.mesh;
+    const auto cost =
+        mesh.vertices.size() * sizeof(Point) + mesh.triangles.size() * (sizeof(Triangle) + 1);
+    std::size_t checks = 0;
+    for (auto& ring : boundary)
+        checks += ring.size() * 3;
+    if (checks > work)
+        return false;
+    work -= checks;
+    const Point x{panel[1].x - panel[0].x, panel[1].y - panel[0].y, 0},
+        y{panel[3].x - panel[0].x, panel[3].y - panel[0].y, 0};
+    auto map = [&](Point p, const Frame& f) {
+        auto q = f.apply({(p.x - .5) * x.x + (p.y - .5) * y.x, (p.x - .5) * x.y + (p.y - .5) * y.y,
+                          p.z * height});
+        return Point{anchor.x + q.x, anchor.y + q.y, anchor.z + q.z};
+    };
+    const Frame frame = after ? pose : Frame{};
+    auto axis = [&](Point p) {
+        auto q = frame.apply(p);
+        return Point{q.x - frame.origin.x, q.y - frame.origin.y, q.z - frame.origin.z};
+    };
+    const auto u = axis(x), v = axis(y), n = axis({0, 0, height});
+    if (!fits(boundary, map({.5, .5, .5}, frame), {u, v, n}))
+        return true;
+    if (std::min(std::hypot(u.x, u.y), std::hypot(v.x, v.y)) + 1e-6 < minimum) {
+        ++out.discarded_pieces;
+        return true;
+    }
+    if (cost > budget || out.mesh.vertices.size() > UINT32_MAX - mesh.vertices.size()) {
+        failure = FloorError::budget;
+        return false;
+    }
+    budget -= cost;
+    const auto offset = static_cast<std::uint32_t>(out.mesh.vertices.size());
+    for (auto p : mesh.vertices) {
+        auto q = map(p, pose);
+        if (!(std::abs(q.x) <= 1e7 && std::abs(q.y) <= 1e7 && std::abs(q.z) <= 1e7)) {
+            failure = FloorError::invalid_dimensions;
+            return false;
+        }
+        out.mesh.vertices.push_back(q);
+    }
+    for (auto [a, b, c] : mesh.triangles)
+        out.mesh.triangles.push_back({a + offset, b + offset, c + offset});
+    out.visible.insert(out.visible.end(), e.visible.begin(), e.visible.end());
+    ++out.occupied_tiles;
+    return true;
+}
 Cap fan(const Ring& panel) {
     Cap cap;
     cap.components = 1;
@@ -352,6 +448,8 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                        ticks(g.origin_v_mm)};
     if (grid.pattern == PatternId::herringbone && grid.width < grid.depth)
         return FloorError::invalid_dimensions;
+    if (grid.pattern == PatternId::motif && !g.motif.valid())
+        return FloorError::invalid_dimensions;
     if (grid.pattern >= PatternId::triangles && grid.pattern <= PatternId::alternating &&
         double(grid.gap) * std::hypot(double(grid.width), double(grid.depth)) >=
             2. * double(grid.width) * double(grid.depth))
@@ -365,8 +463,15 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                             ? double(strips(grid.pattern)) * mm(grid.depth + grid.gap)
                             : mm(grid.width);
     double radius = span + 2 * mm(grid.depth) + mm(ticks(g.thickness_mm));
+    if (grid.pattern == PatternId::motif) {
+        radius = 0;
+        for (auto& e : g.motif.elements)
+            if (e.enabled)
+                radius = std::max(radius, std::hypot(e.size.x / 2, e.size.y / 2, e.size.z) + 0.1);
+    }
     const auto margin = g.clip_after ? g.stack.reach(radius) : 0.;
-    auto generate = [&](const Ring& panel, PanelKey key, double thickness, double elevation) {
+    auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
+                        double elevation) {
         if (checks > field_work)
             return false;
         field_work -= checks;
@@ -391,6 +496,9 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
             return true;
         const double height = mm(sample.height);
+        if (element && !element->mesh.vertices.empty())
+            return emit_mesh(out, *element, panel, anchor, height, pose, boundary, g.clip_after,
+                             mm(ticks(g.minimum_cut_mm)), work, budget, failure);
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
         std::vector<Point> base;
         bool whole = false;
@@ -451,13 +559,19 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             }
         return true;
     };
-    const bool ok = polygon_layout(
-        grid, bounds, g.angle_degrees,
-        [&](auto& ring, PanelKey key) {
-            return generate(ring, key, g.thickness_mm,
-                            g.repeat.count ? g.repeat.offset(g.repeat.index(key)).z : 0);
-        },
-        g.repeat, margin);
+    const bool ok =
+        grid.pattern == PatternId::motif
+            ? motif_layout(g.motif, grid, bounds, g.angle_degrees, g.repeat, margin,
+                           [&](auto& ring, PanelKey key, const Element& e, Point size, double z) {
+                               return generate(ring, key, &e, size.z, z);
+                           })
+            : polygon_layout(
+                  grid, bounds, g.angle_degrees,
+                  [&](auto& ring, PanelKey key) {
+                      return generate(ring, key, nullptr, g.thickness_mm,
+                                      g.repeat.count ? g.repeat.offset(g.repeat.index(key)).z : 0);
+                  },
+                  g.repeat, margin);
     if (!ok)
         return failure;
     if (!out.occupied_tiles)

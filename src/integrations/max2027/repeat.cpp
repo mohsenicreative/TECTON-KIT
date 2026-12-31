@@ -37,14 +37,16 @@ struct Controls {
     }
     Point read() const { return {fields[0]->value(), fields[1]->value(), fields[2]->value()}; }
 };
-bool preview(QLabel& label, const Lattice& lattice, double angle, const Repeat& r) {
+bool preview(QLabel& label, const Lattice& lattice, double angle, const Repeat& r,
+             const Motif* motif) {
     QPixmap image(680, 440);
     image.fill(QColor("#1c252d"));
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     const double extent =
-        std::max(double(lattice.width + lattice.gap), double(lattice.depth + lattice.gap)) * 6 /
-        planar::ticks_per_mm;
+        motif ? std::max(motif->width, motif->depth) * 5
+              : std::max(double(lattice.width + lattice.gap), double(lattice.depth + lattice.gap)) *
+                    6 / planar::ticks_per_mm;
     const double factor = image.width() / extent;
     painter.setPen(QPen(QColor("#182329"), 1));
     int count = 0;
@@ -59,12 +61,16 @@ bool preview(QLabel& label, const Lattice& lattice, double angle, const Repeat& 
         return true;
     };
     const Bounds bounds{{0, 0}, {extent, image.height() / factor}};
-    bool ok = polygon_layout(
-        lattice, bounds, angle,
-        [&](auto& ring, PanelKey key) {
-            return panel(ring, r.count ? r.offset(r.index(key)).z : 0);
-        },
-        r);
+    bool ok = motif ? motif_layout(*motif, lattice, bounds, angle, r, 0,
+                                   [&](auto& ring, PanelKey, const Element&, Point, double z) {
+                                       return panel(ring, z);
+                                   })
+                    : polygon_layout(
+                          lattice, bounds, angle,
+                          [&](auto& ring, PanelKey key) {
+                              return panel(ring, r.count ? r.offset(r.index(key)).z : 0);
+                          },
+                          r);
     painter.end();
     if (ok)
         label.setPixmap(image.scaled(340, 220, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -73,7 +79,8 @@ bool preview(QLabel& label, const Lattice& lattice, double angle, const Repeat& 
     return ok && count;
 }
 } // namespace
-bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle) {
+bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle,
+                 const Motif* motif) {
     QDialog dialog(QApplication::activeWindow());
     dialog.setWindowTitle("TECTON KIT  /  Repeat and clipping");
     auto* layout = new QVBoxLayout(&dialog);
@@ -155,7 +162,7 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
         if (!draft.valid()) {
             image->clear();
             hint->setText("Each combined offset must stay within +/-100,000 mm.");
-        } else if (!preview(*image, lattice, angle, draft))
+        } else if (!preview(*image, lattice, angle, draft, motif))
             hint->setText("No preview. Check dimensions, skipped steps or large offsets.");
         else
             hint->setText(clip->isChecked()

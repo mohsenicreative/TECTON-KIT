@@ -15,5 +15,9 @@ using PanelVisitor = std::function<bool(const planar::Ring&, PanelKey)>;
 // Shared by the gallery and generation. Bounds and output are in millimetres.
 bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const PanelVisitor& visitor,
                     const Repeat& repeat = {}, double margin = 0);
+using MotifVisitor = std::function<bool(const planar::Ring&, PanelKey, const Element&, Point size,
+                                        double elevation)>;
+bool motif_layout(const Motif&, const Lattice&, Bounds, double degrees, const Repeat&,
+                  double margin, const MotifVisitor&);
 FloorResult polygon_floor(const planar::Boundary&, const PanelPattern&, std::size_t budget);
 } // namespace tectonkit

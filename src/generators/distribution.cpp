@@ -26,7 +26,7 @@ Tick draw(int seed, PanelKey key, std::uint32_t channel, Tick range) noexcept {
 }
 } // namespace
 bool Distribution::valid() const noexcept {
-    return pattern >= PatternId::legacy && pattern <= PatternId::alternating && seed >= 0 &&
+    return pattern >= PatternId::legacy && pattern <= PatternId::motif && seed >= 0 &&
            seed <= 1000000 && density_percent >= 0 && density_percent <= 100 &&
            height_variation_percent >= 0 && height_variation_percent <= 100;
 }

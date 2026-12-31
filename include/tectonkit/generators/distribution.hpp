@@ -30,6 +30,7 @@ enum class PatternId : int {
     diamond = 17,
     triangles = 18,
     alternating = 19,
+    motif = 20
 };
 struct Distribution {
     PatternId pattern = PatternId::legacy;
