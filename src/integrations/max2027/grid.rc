@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+// TECTON KIT | Original author: Mohammadreza Mohseni
+// https://github.com/mohsenicreative/TECTON-KIT
+
+#include <windows.h>
+#include "resource.h"
+#define TK_DESCRIPTION "Tecton Grid for 3ds Max 2027"
+#include "metadata.rcinc"
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Panel Grid"
+    IDS_COLS "Columns"
+    IDS_ROWS "Rows"
+    IDS_WIDTH "Width (mm)"
+    IDS_DEPTH "Depth (mm)"
+    IDS_THICK "Thickness (mm)"
+    IDS_GAP "Gap (mm)"
+END
+
+ID_PANEL DIALOGEX 0, 0, 116, 98
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    RTEXT "Columns", -1, 1, 7, 58, 9
+    CONTROL "", COL_EDIT, "CustEdit", WS_TABSTOP, 62, 5, 42, 11
+    CONTROL "", COL_SPIN, "SpinnerControl", 0, 105, 5, 8, 11
+    RTEXT "Rows", -1, 1, 22, 58, 9
+    CONTROL "", ROW_EDIT, "CustEdit", WS_TABSTOP, 62, 20, 42, 11
+    CONTROL "", ROW_SPIN, "SpinnerControl", 0, 105, 20, 8, 11
+    RTEXT "Width (mm)", -1, 1, 37, 58, 9
+    CONTROL "", WIDTH_EDIT, "CustEdit", WS_TABSTOP, 62, 35, 42, 11
+    CONTROL "", WIDTH_SPIN, "SpinnerControl", 0, 105, 35, 8, 11
+    RTEXT "Depth (mm)", -1, 1, 52, 58, 9
+    CONTROL "", DEPTH_EDIT, "CustEdit", WS_TABSTOP, 62, 50, 42, 11
+    CONTROL "", DEPTH_SPIN, "SpinnerControl", 0, 105, 50, 8, 11
+    RTEXT "Thickness (mm)", -1, 1, 67, 58, 9
+    CONTROL "", THICK_EDIT, "CustEdit", WS_TABSTOP, 62, 65, 42, 11
+    CONTROL "", THICK_SPIN, "SpinnerControl", 0, 105, 65, 8, 11
+    RTEXT "Gap (mm)", -1, 1, 82, 58, 9
+    CONTROL "", GAP_EDIT, "CustEdit", WS_TABSTOP, 62, 80, 42, 11
+    CONTROL "", GAP_SPIN, "SpinnerControl", 0, 105, 80, 8, 11
+END

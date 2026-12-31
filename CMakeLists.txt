@@ -27,6 +27,11 @@ add_library(tecton_generators STATIC
 target_link_libraries(tecton_generators PUBLIC tecton_core)
 tecton_defaults(tecton_generators)
 
+option(TECTON_MAX2027 "Build the 3ds Max 2027 plug-ins" OFF)
+if(TECTON_MAX2027)
+    add_subdirectory(src/integrations/max2027)
+endif()
+
 if(BUILD_TESTING)
     add_executable(grid_tests tests/grid.cpp)
     target_link_libraries(grid_tests PRIVATE tecton_generators)
