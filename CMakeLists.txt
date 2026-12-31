@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.27)
+project(tecton_kit LANGUAGES CXX)
+include(CTest)
+
+function(tecton_defaults target)
+    target_compile_features(${target} PUBLIC cxx_std_20)
+    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /fp:precise /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+    endif()
+endfunction()
+
+add_library(tecton_core STATIC
+    src/core/mesh.cpp
+)
+target_include_directories(tecton_core PUBLIC include)
+tecton_defaults(tecton_core)
+
+add_library(tecton_generators STATIC
+    src/generators/grid.cpp
+)
+target_link_libraries(tecton_generators PUBLIC tecton_core)
+tecton_defaults(tecton_generators)
+
+if(BUILD_TESTING)
+    add_executable(grid_tests tests/grid.cpp)
+    target_link_libraries(grid_tests PRIVATE tecton_generators)
+    tecton_defaults(grid_tests)
+    foreach(suite IN ITEMS geometry validation limits determinism)
+        add_test(NAME grid.${suite} COMMAND grid_tests ${suite})
+    endforeach()
+endif()
