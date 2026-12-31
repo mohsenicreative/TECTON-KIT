@@ -24,6 +24,7 @@ tecton_defaults(tecton_core)
 
 add_library(tecton_generators STATIC
     src/generators/grid.cpp
+    src/generators/distribution.cpp
 )
 target_link_libraries(tecton_generators PUBLIC tecton_core)
 tecton_defaults(tecton_generators)
