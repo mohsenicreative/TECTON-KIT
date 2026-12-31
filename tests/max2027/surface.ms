@@ -77,6 +77,14 @@
     mat[1]=standardMaterial diffuseMap:(checker color1:(color 24 118 130) color2:(color 68 178 180)) selfIllumAmount:32
     mat[2]=standardMaterial diffuseMap:(checker color1:(color 210 81 20) color2:(color 248 155 63)) selfIllumAmount:32
     room.material=mat
+    pat.viewportQuality=4
+    local cached=snapshotAsMesh room
+    for f=1 to m.numfaces where (getFaceMatID cached f)!=(getFaceMatID m f) do throw "Nitrous material ID"
+    for channel in #(1,2,4) do (
+        for f=1 to m.numfaces where (meshop.getMapFace cached channel f)!=(meshop.getMapFace m channel f) do throw "Nitrous map face"
+        for v=1 to (meshop.getNumMapVerts m channel) where (meshop.getMapVert cached channel v)!=(meshop.getMapVert m channel v) do throw "Nitrous map vertex"
+    )
+    pat.viewportQuality=0
     local cam=freeCamera pos:([0,0,1800]*mm)
     cam.fov=34
     renderers.current=Default_Scanline_Renderer()

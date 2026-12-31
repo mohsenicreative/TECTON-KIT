@@ -110,6 +110,7 @@
     pat.backgroundRefinement=true
     local pending=snapshotAsMesh board
     pat.viewportQuality=4
+    pat.detailCacheMB=7
     pat.lodPixels=480
     identical lastMesh (snapshotAsMesh board)
     if pat.refinementState!=0 do throw "Cancelled job"

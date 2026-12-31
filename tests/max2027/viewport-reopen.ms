@@ -14,7 +14,7 @@
     local board=getNodeByName "TK_Nitrous"
     local pat=board.modifiers[1]
     local output=snapshotAsMesh board
-    if pat.viewportQuality!=4 or pat.lodPixels!=480 or not pat.backgroundRefinement do throw "Settings"
+    if pat.viewportQuality!=4 or pat.lodPixels!=480 or pat.detailCacheMB!=7 or not pat.backgroundRefinement do throw "Settings"
     if pat.previewSegments!=1152 or output.numfaces!=19200 or abs(board.max.z/mm-45)>0.01 do throw "Geometry"
     format "TECTON_PASS viewport-reopen faces=% segments=%\n" output.numfaces pat.previewSegments
 )

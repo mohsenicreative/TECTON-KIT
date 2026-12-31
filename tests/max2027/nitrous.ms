@@ -51,6 +51,7 @@
             format "% %x% mode % lines % uploaded % uploads % draws % LOD %\n" label img.width img.height modifier.lastPreviewDetail modifier.previewSegments modifier.uploadedSegments modifier.previewUploads modifier.previewDraws modifier.previewLOD to:logFile
             format "span % " modifier.previewPixelSpan to:logFile
             format "chunks % reused % culled % instances %\n" modifier.previewChunks modifier.previewReusedChunks modifier.previewCulledChunks modifier.previewInstances to:logFile
+            format "prototypes % detailKB % uploaded % detailBufferInstances % UV mask %\n" modifier.detailPrototypes modifier.detailCacheKB modifier.detailUploads modifier.detailBufferInstances modifier.detailUVMask to:logFile
             close img
             flush logFile
             #(modifier.previewLOD,modifier.previewDraws,modifier.previewUploads,blue,modifier.previewInstances)
@@ -58,9 +59,12 @@
         local nearA=probe pat cam 1 mm folder output "near"
         -- Visit the same projected size in both directions inside the hysteresis band.
         local band=pat.previewPixelSpan/550.0
+        local upper=probe pat cam (band/3) mm folder output "upper"
         local receding=probe pat cam band mm folder output "receding"
         local farA=probe pat cam 20 mm folder output "far"
         local approaching=probe pat cam band mm folder output "approaching"
+        local lower=probe pat cam (band/3) mm folder output "lower"
+        if upper[1]!=1 or lower[1]!=3 do throw "Detail hysteresis"
         local nearB=probe pat cam 1 mm folder output "return"
 
         if nearA[1]!=1 or farA[1]!=2 or nearB[1]!=1 do throw "Camera LOD transition"
@@ -68,6 +72,56 @@
         if farA[4]<10 do throw "Missing visible proxy"
         if nearB[3]!=nearA[3] or farA[5]!=96 do throw "Unexpected buffer rebuild"
         if (snapshotAsMesh board).numfaces!=19200 do throw "Stack lost full mesh"
+        local material1=standardMaterial diffuse:(color 240 60 30) selfIllumAmount:80
+        local tiles=checker color1:(color 235 30 15) color2:(color 10 230 50)
+        material1.diffuseMap=tiles
+        board.material=material1
+        showTextureMap material1 tiles true
+        pat.uvMode[1]=2
+        pat.uvWidthMM[1]=95
+        pat.uvHeightMM[1]=95
+        pat.uvMode[4]=2
+        local middle=probe pat cam (band*0.45) mm folder output "mapped"
+        local before=pat.detailUploads
+        local warm=probe pat cam (band*0.46) mm folder output "warm"
+        if pat.detailUploads!=before or pat.detailBufferInstances!=960 or pat.detailUVMask!=9 or pat.detailCacheKB<=0 do throw "Detail buffer reuse"
+        pat.detailCacheMB=0
+        local fallback=probe pat cam (band*0.45) mm folder output "reference"
+        if fallback[1]!=1 or pat.detailCacheKB!=0 do throw "Zero detail budget"
+        local a=openBitmap (folder+"\\mapped.png")
+        local b=openBitmap (folder+"\\reference.png")
+        local errorSum=0.0
+        local red=0
+        local green=0
+        for y=-90 to 89 do (
+            local rowA=getPixels a [a.width/2-120,a.height/2+y] 240
+            local rowB=getPixels b [b.width/2-120,b.height/2+y] 240
+            for k=1 to 240 do (
+                local x=rowA[k]
+                local ref=rowB[k]
+                if x.r>x.g+40 do red+=1
+                if x.g>x.r+40 do green+=1
+                errorSum+=(abs(x.r-ref.r))+(abs(x.g-ref.g))+(abs(x.b-ref.b))
+            )
+        )
+        close a
+        close b
+        local meanError=errorSum/(3*240*180)
+        format "Checker red % green % mean RGB error %\n" red green meanError to:output
+        if red<100 or green<100 or meanError>12 do throw "Material and UV appearance"
+        pat.detailCacheMB=32
+        local multi=multiMaterial numsubs:2
+        multi[1]=material1
+        board.material=multi
+        local safe=probe pat cam (band*0.45) mm folder output "multi"
+        if safe[1]!=1 do throw "Multi-material native fallback"
+        board.material=undefined
+        pat.uvMode[1]=0
+        pat.uvMode[4]=0
+        board.width=3175*mm
+        local clipped=probe pat cam (band*0.45) mm folder output "clipped"
+        if clipped[1]!=3 or pat.detailPrototypes<2 do throw "Distinct clipped prototype"
+        board.width=3200*mm
         pat.proxyLimit=960
         local dense=probe pat cam 20 mm folder output "dense"
         if dense[5]!=960 or pat.previewChunks!=16 do throw "Dense instance count"
@@ -111,7 +165,20 @@
         timedCamera board pat cam 0 (mm*500) output
         timedCamera board pat cam 4 (mm*500) output
         if pat.previewInstances!=10000 or pat.previewChunks!=32 do throw "Large layout"
-        if receding[1]!=1 or approaching[1]!=2 do throw "LOD hysteresis"
+        pat.detailCacheMB=1
+        local limited=probe pat cam (band*1.4) mm folder output "limited"
+        if limited[1]!=1 do throw "Insufficient budget"
+        pat.detailCacheMB=32
+        local large=probe pat cam (band*1.4) mm folder output "large"
+        if large[1]!=3 or pat.detailBufferInstances!=10000 do throw "Large detail"
+        format "Detail camera benchmark\n" to:output
+        timedCamera board pat cam 0 (mm*100) output
+        timedCamera board pat cam 4 (mm*100) output
+        if pat.previewLOD!=3 or pat.detailBufferInstances!=10000 do throw "Benchmark LOD"
+        if not ((globalVars.get #TectonMotifs).clearCaches pat) do throw "Cache release"
+        local rebuilt=probe pat cam (band*1.4) mm folder output "rebuilt"
+        if rebuilt[1]!=3 or pat.detailUploads!=1 or pat.detailBufferInstances!=10000 do throw "Cache rebuild"
+        if receding[1]!=3 or approaching[1]!=2 do throw "LOD hysteresis"
         format "TECTON_PASS nitrous\n" to:output
     ) catch (format "FAILED %\n" (getCurrentException()) to:output)
     close output
