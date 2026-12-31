@@ -47,3 +47,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 014](decisions/014-surfaces.md) defines the shared surface pass. The orthogonal and polygon generators both send the final triangle range, original address and posed panel basis to the same CPU implementation. Surface ranges now support four independently indexed maps. The [surface guide](surfaces.md) documents projection, units, seeds and precedence.
 
 [ADR 015](decisions/015-edges.md) adds constrained profile rings to the polygon extruder, then derives smoothing masks and per-corner normals from the final mesh. The Max adapter writes explicit normals and smoothing groups independently. The [draft previews](edges.md#draft-previews) reuse the CPU generator and draw a depth-buffered orthographic image in Qt. Layer rows are the only influence model in v11.
+
+[ADR 016](decisions/016-inspection.md) describes the optional CPU inspection data, bounded distance reuse and transient viewport strokes. Spacing for independent rows lives in the same placement iterator used by final polygon generation. The [inspection guide](inspection.md) lists controls and limits.

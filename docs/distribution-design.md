@@ -6,6 +6,8 @@ Try **Random lift** to vary panel elevations, **Scatter** to remove panels by se
 
 For example, add a Pivot / helper layer, select a point helper, set the radius to 500 mm, choose Smooth and set the N scale delta to −80%. Panels at the helper shrink to 20% thickness. At 250 mm they keep 60%. Beyond 500 mm they remain unchanged. Add a second Bitmap layer with Threshold to remove panels where the map is dark.
 
+Select a row and click **Weights** to inspect [influence heatmaps, viewport guides and overlap diagnostics](inspection.md). Guide slot uses the number on the layer, independent of list order.
+
 ## Weights and presence
 
 Each row samples the original, uncut panel center once. Sampling stays fixed as earlier transforms move the panel. World uses the target transform and surface elevation. Surface uses local U, V and normal N before pattern rotation. Choose UV, VN, NU or 3D for spatial sources, corresponding to world XY, YZ, ZX or XYZ.

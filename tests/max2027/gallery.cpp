@@ -321,6 +321,47 @@ int main(int argc, char** argv) {
     if (editor::edit_edges(edges) || edges.profile != EdgeProfile::round)
         return 25;
     Repeat cycle;
+    editor::Scene live;
+    live.rings = {{{0, 0}, {1200, 0}, {1200, 800}, {0, 800}}};
+    live.options.width_mm = 220;
+    live.options.depth_mm = 160;
+    auto& scaleRow = live.options.stack.rows.emplace_back();
+    scaleRow.scale.x = 20;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* summary = d->findChild<QLabel*>("summary");
+        d->findChild<QPushButton*>("Overlaps")->click();
+        if (!summary->text().contains("overlap pairs") || summary->text().contains("\n0 possible"))
+            std::abort();
+        auto* row = d->findChild<QDoubleSpinBox*>("rowPercent");
+        row->setValue(20);
+        row->setValue(25);
+        auto* check = new QTimer(d);
+        QObject::connect(check, &QTimer::timeout, d, [summary, d] {
+            if (summary->text().contains("Fast draft"))
+                d->setProperty("fastSeen", true);
+        });
+        check->start(10);
+        QTimer::singleShot(500, d, [d, summary] {
+            if (!d->property("fastSeen").toBool() || !summary->text().contains("overlap pairs"))
+                std::abort();
+            d->findChild<QPushButton*>("Manual")->click();
+            d->findChild<QDoubleSpinBox*>("gapV")->setValue(12);
+            d->findChild<QCheckBox*>("fit")->click();
+            if (!summary->text().contains("Refresh"))
+                std::abort();
+            d->findChild<QPushButton*>("Refresh")->click();
+            if (!summary->text().contains("triangles"))
+                std::abort();
+            d->accept();
+        });
+    });
+    bool trim = false;
+    if (!gallery::edit_repeat(cycle, trim, {PatternId::aligned, 0, 2200, 1600, 30, 0, 0}, 0,
+                              nullptr, live) ||
+        !cycle.fit || cycle.gap_v_mm != 12 || cycle.row_percent != 25)
+        return 27;
+    cycle = {};
     bool clip = false;
     const Lattice grid{PatternId::aligned, 0, 1800, 650, 85, 0, 0};
     QTimer::singleShot(0, [] {
@@ -381,6 +422,18 @@ int main(int argc, char** argv) {
         auto* image = dialog->findChild<QLabel*>("preview");
         auto before = image->pixmap().toImage();
         click("Random lift");
+        auto lifted = image->pixmap().toImage();
+        click("Weights");
+        if (image->pixmap().isNull() || lifted == image->pixmap().toImage() ||
+            !dialog->findChild<QLabel*>("summary")->text().contains("Layer 1"))
+            std::abort();
+        if (qEnvironmentVariableIsSet("TK_UI_CAPTURE")) {
+            dialog->adjustSize();
+            QApplication::processEvents();
+            if (!dialog->grab().save(qEnvironmentVariable("TK_UI_CAPTURE")))
+                std::abort();
+        }
+        click("Weights");
         if (before.isNull() || image->pixmap().isNull() || before == image->pixmap().toImage())
             std::abort();
         click("Remove");

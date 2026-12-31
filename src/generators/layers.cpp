@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <tectonkit/generators/layers.hpp>
+#include <tectonkit/generators/inspection.hpp>
 
 namespace tectonkit {
 namespace {
@@ -70,7 +70,7 @@ double noise(const Layer& l, PanelKey key, unsigned stream) {
     return double(mix(mix(v ^ std::uint64_t(key.row)) ^ std::uint64_t(key.column)) >> 11) * 0x1p-53;
 }
 double weight(const Layer& l, const Frame& surface, Point center, PanelKey key, planar::Point2 lo,
-              planar::Point2 hi) {
+              planar::Point2 hi, DistanceCache* cache) {
     auto projected = [&](Point p) { return project(l.projection, l.world ? surface.apply(p) : p); };
     const auto p = projected(center);
     switch (l.kind) {
@@ -111,14 +111,40 @@ double weight(const Layer& l, const Frame& surface, Point center, PanelKey key, 
         auto guide = [&](Point q) {
             return project(l.projection, l.world ? q : inverse(surface, diff(q, surface.origin)));
         };
-        double best = l.radius * l.radius;
+        auto* entry = cache ? &cache->entries[l.id - 1] : nullptr;
+        const std::array<double, 3> location{p.x, p.y, p.z};
+        if (entry) {
+            if (auto found = entry->distances.find(location); found != entry->distances.end()) {
+                ++cache->hits;
+                return std::max(0., 1 - found->second / l.radius);
+            }
+            ++cache->misses;
+        }
+        double best = 1e100;
         for (auto s : l.guides) {
             auto a = guide(s.a), d = diff(guide(s.b), a), r = diff(p, a);
-            const auto dd = dot(d, d);
-            auto delta = diff(r, mul(d, dd > 0 ? std::clamp(dot(r, d) / dd, 0., 1.) : 0));
-            best = std::min(best, dot(delta, delta));
+            auto consider = [&] {
+                const auto dd = dot(d, d);
+                auto delta = diff(r, mul(d, dd > 0 ? std::clamp(dot(r, d) / dd, 0., 1.) : 0));
+                best = std::min(best, dot(delta, delta));
+            };
+            if (l.period > 0 && l.projection != Projection::yz) {
+                auto along = [&](Point& value) -> double& {
+                    return l.projection == Projection::zx ? value.y : value.x;
+                };
+                along(d) = std::remainder(along(d), l.period);
+                along(r) = std::remainder(along(r), l.period);
+                consider();
+                along(r) += l.period;
+                consider();
+                along(r) -= 2 * l.period;
+            }
+            consider();
         }
-        return std::max(0., 1 - std::sqrt(best) / l.radius);
+        double distance = std::sqrt(best);
+        if (entry && entry->distances.size() < 8192)
+            entry->distances.emplace(location, distance);
+        return std::max(0., 1 - distance / l.radius);
     }
     }
 }
@@ -145,6 +171,7 @@ void compose(Frame& pose, const Layer& l, double w, const Frame& surface) {
             transform(pose.origin, true)};
 }
 } // namespace
+Point Frame::local(Point p) const noexcept { return inverse(*this, diff(p, origin)); }
 Point Frame::apply(Point p) const noexcept { return add(linear(*this, p), origin); }
 bool LayerSettings::valid() const noexcept {
     return kind >= SourceKind::uniform && kind <= SourceKind::camera &&
@@ -162,7 +189,7 @@ std::size_t LayerStack::cost() const noexcept {
     std::size_t total = 0;
     for (auto& l : rows)
         if (l.enabled())
-            total += l.guides.size();
+            total += l.guides.size() * (l.period > 0 ? 3 : 1);
     return total;
 }
 double LayerStack::reach(double panel_radius) const noexcept {
@@ -235,28 +262,99 @@ bool LayerStack::valid() const noexcept {
     }
     return true;
 }
+void Inspection::prepare(const LayerStack& stack) {
+    cache.prepare(stack);
+    for (auto& l : stack.rows)
+        if (l.id == layer && l.enabled()) {
+            auto local = [&](Point q) {
+                return inverse(stack.surface, diff(q, stack.surface.origin));
+            };
+            auto ring = [&](Point center, Projection plane) {
+                Point prev{};
+                for (int i = 0; i <= 48; ++i) {
+                    double angle = i * std::numbers::pi / 24;
+                    double x = l.radius * std::cos(angle), y = l.radius * std::sin(angle);
+                    Point delta = plane == Projection::yz   ? Point{0, x, y}
+                                  : plane == Projection::zx ? Point{y, 0, x}
+                                                            : Point{x, y, 0};
+                    auto q = l.world ? local(add(center, delta)) : add(local(center), delta);
+                    if (i)
+                        guides.push_back({prev, q});
+                    prev = q;
+                }
+            };
+            if (l.kind == SourceKind::pivot || l.kind == SourceKind::spline) {
+                for (auto& segment : l.guides)
+                    guides.push_back({local(segment.a), local(segment.b)});
+                auto radius = [&](Point p) {
+                    ring(p, l.projection);
+                    if (l.projection == Projection::xyz) {
+                        ring(p, Projection::yz);
+                        ring(p, Projection::zx);
+                    }
+                };
+                radius(l.guides.front().a);
+                if (l.kind == SourceKind::spline)
+                    radius(l.guides.back().b);
+            }
+            if (l.kind == SourceKind::camera)
+                guides.push_back(
+                    {local(l.eye),
+                     local(add(l.eye,
+                               mul(l.forward, l.radius / std::sqrt(dot(l.forward, l.forward)))))});
+        }
+}
+void DistanceCache::prepare(const LayerStack& stack) {
+    hits = misses = 0;
+    for (auto& l : stack.rows)
+        if (l.enabled() && (l.kind == SourceKind::spline || l.kind == SourceKind::pivot)) {
+            auto& e = entries.at(l.id - 1);
+            if (e.world != l.world || e.projection != l.projection || e.frame != stack.surface ||
+                e.guides != l.guides || e.period != l.period)
+                e = Entry{stack.surface, l.projection, l.world, l.guides, {}, l.period};
+        }
+}
 bool LayerStack::evaluate(PanelKey key, Point center, planar::Point2 lo, planar::Point2 hi,
-                          Frame& pose) const noexcept {
+                          Frame& pose, Reading* reading, DistanceCache* cache) const {
     pose = {};
     for (auto& l : rows) {
-        if (!l.enabled() || noise(l, key, 0) >= l.chance * 0.01)
+        bool selected = reading && l.id == reading->id;
+        if (!l.enabled())
             continue;
+        if (noise(l, key, 0) >= l.chance * .01) {
+            if (selected)
+                reading->state = SampleState::skipped;
+            continue;
+        }
         auto w = std::clamp(
-            (100 * weight(l, surface, center, key, lo, hi) - l.low) / (l.high - l.low), 0., 1.);
+            (100 * weight(l, surface, center, key, lo, hi, cache) -
+             l.low) /
+                (l.high - l.low),
+            0., 1.);
         if (l.curve == Curve::smooth)
             w = w * w * (3 - 2 * w);
         if (l.curve == Curve::step)
             w = w >= 0.5 ? 1 : 0;
         if (l.invert)
             w = 1 - w;
+        if (selected) {
+            reading->weight = w;
+            reading->state = SampleState::applied;
+        }
         constexpr int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
         if ((l.selection == Selection::threshold && w < 0.5) ||
             (l.selection == Selection::ordered &&
              w < (bayer[key.row & 3][key.column & 3] + 0.5) / 16) ||
-            (l.selection == Selection::probability && noise(l, key, 2) >= w))
+            (l.selection == Selection::probability && noise(l, key, 2) >= w)) {
+            if (selected)
+                reading->state = SampleState::rejected;
+            else if (reading && reading->state == SampleState::inactive)
+                reading->state = SampleState::blocked;
             return false;
-        if (w > 0)
-            compose(pose, l, w, surface);
+        }
+        if (w > 0) {
+                compose(pose, l, w, surface);
+        }
     }
     return true;
 }

@@ -22,6 +22,7 @@
 #include <splshape.h>
 #include <stdmat.h>
 #include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/inspection.hpp>
 #include <triobj.h>
 #include <units.h>
 
@@ -95,6 +96,13 @@ enum Field {
     explicitNormals,
     creaseAngle,
     normalBias,
+    gapV,
+    rowPercent,
+    fitPanels,
+    guideSlot,
+    guideLines,
+    overlapPairs,
+    guideCacheHits,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -124,7 +132,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,11,0,4,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,12,0,4,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
@@ -215,6 +223,13 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     smoothEdges,L"smoothEdges",TYPE_BOOL,0,IDS_EDGES,p_default,FALSE,p_end,
     explicitNormals,L"explicitNormals",TYPE_BOOL,0,IDS_EDGES,p_default,FALSE,p_end,
     creaseAngle,L"creaseAngle",TYPE_FLOAT,0,IDS_EDGES,p_default,35.f,p_end,
+    gapV,L"gapVMM",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
+    rowPercent,L"rowOffsetPercent",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
+    fitPanels,L"fitPanels",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
+    guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
+    guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    overlapPairs,L"overlapPairs",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     normalBias,L"normalBias",TYPE_FLOAT,0,IDS_EDGES,p_default,0.f,p_end,
     p_end);
 // clang-format on
@@ -538,6 +553,9 @@ tectonkit::SurfaceSettings read_surface(IParamBlock2& pb, TimeValue t) {
 }
 tectonkit::Repeat read_repeat(IParamBlock2& pb, TimeValue t) {
     tectonkit::Repeat r;
+    r.gap_v_mm = pb.GetFloat(gapV, t);
+    r.row_percent = pb.GetFloat(rowPercent, t);
+    r.fit = pb.GetInt(fitPanels, t) != 0;
     r.count = pb.GetInt(repeatCount, t);
     r.phase = pb.GetInt(repeatPhase, t);
     r.by = static_cast<tectonkit::RepeatBy>(pb.GetInt(repeatAxis, t));
@@ -672,6 +690,94 @@ class FloorMod final : public Modifier {
     };
     std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting};
+    struct Stroke {
+        Point3 a, b, color;
+    };
+    struct Overlay {
+        unsigned handle;
+        int pairs;
+        std::vector<Stroke> lines;
+    };
+    std::atomic<std::shared_ptr<const Overlay>> overlay;
+    std::atomic<std::shared_ptr<tectonkit::DistanceCache>> distances;
+    std::atomic<int> hits{0};
+    int Display(TimeValue t, INode* node, ViewExp* view, int, ModContext*) override try {
+        auto snapshot = overlay.load();
+        if (!snapshot || !node || snapshot->handle != node->GetHandle() || !view ||
+            !view->IsAlive())
+            return 0;
+        auto* gw = view->getGW();
+        if (!gw)
+            return 0;
+        auto saved = gw->getRndLimits();
+        gw->setTransform(node->GetObjTMBeforeWSM(t));
+        gw->setRndLimits(saved & ~(GW_ILLUM | GW_Z_BUFFER));
+        for (auto& line : snapshot->lines) {
+            gw->setColor(LINE_COLOR, line.color.x, line.color.y, line.color.z);
+            Point3 points[3]{line.a, line.b, line.a};
+            gw->polyline(2, points, nullptr, FALSE, nullptr);
+        }
+        gw->setRndLimits(saved);
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+    void GetWorldBoundBox(TimeValue t, INode* node, ViewExp*, Box3& box, ModContext*) override try {
+        box.Init();
+        auto snapshot = overlay.load();
+        if (!snapshot || !node || snapshot->handle != node->GetHandle())
+            return;
+        auto tm = node->GetObjTMBeforeWSM(t);
+        for (auto& line : snapshot->lines) {
+            box += line.a * tm;
+            box += line.b * tm;
+        }
+    } catch (...) {
+        box.Init();
+    }
+    void publish(const Input& scene, const tectonkit::Inspection& trace) {
+        using namespace tectonkit;
+        auto result = std::make_shared<Overlay>();
+        result->handle = scene.handle;
+        result->pairs = trace.incomplete ? -2 : int(trace.pairs);
+        auto point = [&](Point p) {
+            Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
+                     float((p.z + scene.z) / scene.scale));
+            return Point3(v[(3 - scene.axis) % 3], v[(4 - scene.axis) % 3],
+                          v[(5 - scene.axis) % 3]);
+        };
+        Point3 gold(1.f, .72f, .24f);
+        for (auto& ring : scene.rings)
+            for (std::size_t i = 0;
+                 i <
+                 ring.size();
+                 ++i) {
+                auto a = ring[i], b = ring[(i + 1) % ring.size()];
+                result->lines.push_back({point({a.x, a.y, 0}), point({b.x, b.y, 0}), gold});
+            }
+        for (auto& line : trace.guides)
+            result->lines.push_back({point(line.a), point(line.b), Point3(.3f, 1.f, .9f)});
+        double size = .08 * std::min(scene.options.width_mm, scene.options.depth_mm);
+        for (auto& probe : trace.probes) {
+            if (result->lines.size() >= 8192)
+                break;
+            auto p = probe.center;
+            if (!probe.conflict && probe.reading.state == SampleState::inactive)
+                continue;
+            float w = float(probe.reading.weight);
+            Point3 color = probe.conflict ? Point3(1.f, 0.f, .1f)
+                           : probe.reading.state == SampleState::applied
+                               ? Point3(w, 1 - std::abs(2 * w - 1), 1 - w)
+                           : probe.reading.state == SampleState::rejected
+                               ? Point3(1.f, .4f, .7f)
+                               : Point3(.55f, .55f, .55f);
+            result->lines.push_back(
+                {point({p.x - size, p.y, p.z}), point({p.x + size, p.y, p.z}), color});
+            result->lines.push_back(
+                {point({p.x, p.y - size, p.z}), point({p.x, p.y + size, p.z}), color});
+        }
+        overlay.store(result);
+    }
     FloorMod() { descriptor.MakeAutoParamBlocks(this); }
     void DeleteThis() override { delete this; }
     void GetClassName(MSTR& s, bool) const override { s = floorName; }
@@ -717,6 +823,8 @@ class FloorMod final : public Modifier {
         return valid;
     }
     void ModifyObject(TimeValue t, ModContext& context, ObjectState* os, INode* node) override try {
+        hits = 0;
+        overlay.store(nullptr);
         input.store(nullptr);
         status = evaluate(t, os, context, node);
     } catch (...) {
@@ -786,8 +894,28 @@ class FloorMod final : public Modifier {
                 return layer_error;
             valid &= Interval(t, t);
         }
-        const auto result = tectonkit::generate_floor(rings, options);
+        tectonkit::Inspection trace;
+        trace.layer = block->GetInt(guideSlot, t);
+        // Each evaluation gets exclusive cache ownership, including concurrent render requests.
+        bool spatial = options.stack.cost() != 0;
+        auto previous = distances.exchange(nullptr);
+        if (spatial && previous)
+            trace.cache = std::move(*previous);
+        trace.capture = trace.layer != 0;
+        const auto result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024,
+                                                      trace.capture || spatial ? &trace : nullptr);
+        if (spatial) {
+            hits = int(trace.cache.hits);
+            distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
+        }
         auto* data = std::get_if<tectonkit::Floor>(&result);
+        if (trace.layer &&
+            (data || (std::get_if<tectonkit::FloorError>(&result) &&
+                      std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty))) {
+            if (data)
+                trace.analyze(*data);
+            publish(*snapshot, trace);
+        }
         if (!data)
             return diagnose(result);
         const auto destroy = [](TriObject* obj) { obj->DeleteThis(); };
@@ -814,6 +942,15 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                            Interval& valid) {
     valid = Interval(time, time);
     auto* mod = static_cast<FloorMod*>(owner);
+    if (id == guideCacheHits)
+        value.i = mod ? mod->hits.load() : 0;
+    else if (id == guideLines || id == overlapPairs) {
+        auto snapshot = mod ? mod->overlay.load() : nullptr;
+        if (id == guideLines)
+            value.i = snapshot ? int(snapshot->lines.size()) : 0;
+        else
+            value.i = snapshot ? snapshot->pairs : -1;
+    } else
         value.i = mod ? mod->status.load() : waiting;
 }
 
@@ -1165,7 +1302,10 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                                                 preview_scene(*map, *pb, t)) &&
                 IsWindow(hwnd) && map->GetParamBlock() == pb && !theHold.Holding()) {
                 edit_control(t, L"Edit pattern repeat", [&] {
-                    if (!pb->SetValue(repeatCount, t, repeat.count) ||
+                    if (!pb->SetValue(gapV, t, float(repeat.gap_v_mm)) ||
+                        !pb->SetValue(rowPercent, t, float(repeat.row_percent)) ||
+                        !pb->SetValue(fitPanels, t, int(repeat.fit)) ||
+                        !pb->SetValue(repeatCount, t, repeat.count) ||
                         !pb->SetValue(repeatAxis, t, int(repeat.by)) ||
                         !pb->SetValue(repeatPhase, t, repeat.phase) ||
                         !pb->SetValue(repeatStepMM, t, max_vector(repeat.step)) ||

@@ -21,7 +21,7 @@
 #include <numbers>
 
 namespace tectonkit::editor {
-Preview::Preview(const Scene& input, bool) : scene(input) {
+Preview::Preview(const Scene& input, bool layers) : scene(input) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* header = new QHBoxLayout;
@@ -39,30 +39,114 @@ Preview::Preview(const Scene& input, bool) : scene(input) {
     image->setWordWrap(true);
     image->setAlignment(Qt::AlignCenter);
     layout->addWidget(image);
+    if (layers) {
+        legend = new QLabel;
+        legend->setFixedSize(392, 7);
+        legend->hide();
+        layout->addWidget(legend);
+    }
     stats = new QLabel;
-    stats->setObjectName("summary");
+    stats->setFixedWidth(392);
+    stats->setMinimumHeight(stats->fontMetrics().lineSpacing() * 3);
+    stats->setWordWrap(true);
     layout->addWidget(stats);
+    stats->setObjectName("summary");
+    auto* toolbar = new QHBoxLayout;
+    layout->addLayout(toolbar);
+    auto action = [&](const char* title, bool check = true) {
+        auto* button = new QPushButton(title);
+        button->setObjectName(title);
+        button->setCheckable(check);
+        button->setAutoDefault(false);
+        toolbar->addWidget(button);
+        return button;
+    };
+    if (layers)
+        heat = action("Weights");
+    overlaps = action("Overlaps");
+    manual = action("Manual");
+    auto* update = action("Refresh", false);
+    if (heat)
+        heat->setToolTip("Show the selected layer after falloff and chance.");
+    overlaps->setToolTip("Check for possible intersections between panels. Hollow or split shapes "
+                         "may give extra warnings.");
+    manual->setToolTip(
+        "Pause automatic updates on large layouts. Use Refresh to rebuild the view.");
+    fast = new QTimer(this);
+    fast->setSingleShot(true);
     timer = new QTimer(this);
+    auto redraw = [this] {
+        timer->stop();
+        fast->stop();
+        coarse = false;
+        if (refresh)
+            refresh();
+    };
+    connect(update, &QPushButton::clicked, this, redraw);
+    connect(manual, &QPushButton::clicked, this, redraw);
+    connect(overlaps, &QPushButton::clicked, this, [this, redraw] {
+        if (heat)
+            heat->setChecked(false);
+        redraw();
+    });
+    if (heat)
+        connect(heat, &QPushButton::clicked, this, [this, redraw] {
+            overlaps->setChecked(false);
+            redraw();
+        });
+    connect(fast, &QTimer::timeout, this, [this] {
+        coarse = true;
+        if (refresh)
+            refresh();
+        coarse = false;
+    });
     timer->setSingleShot(true);
-    connect(timer, &QTimer::timeout, this, [this] { if (refresh) refresh(); });
-    connect(toggle, &QPushButton::clicked, this, [this, toggle] {
+    connect(timer, &QTimer::timeout, this, redraw);
+    connect(toggle, &QPushButton::clicked, this, [this, toggle, redraw] {
         plan = !plan;
         toggle->setText(plan ? "3D view" : "Top view");
-        if (refresh) refresh();
+        redraw();
     });
 }
 void Preview::request(std::function<void()> fn) {
     refresh = std::move(fn);
-    if (scene.rings.empty()) refresh();
-    else timer->start(85);
+    if (manual->isChecked()) {
+        stats->setText("Draft changed. Press Refresh to update.");
+        return;
+    }
+    if (scene.rings.empty()) {
+        refresh();
+        return;
+    }
+    bool burst = timer->isActive();
+    if (burst && !fast->isActive())
+        fast->start(45);
+    timer->start(burst ? 220 : 85);
 }
 void Preview::clear(const QString& message) {
+    if (legend)
+        legend->hide();
     image->setText(message);
     stats->clear();
 }
 namespace {
 // Orthographic software depth buffer. The dashed guide stays visible over raised panels.
-QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan) {
+QColor heatColor(const Reading& r) {
+    switch (r.state) {
+    case SampleState::applied:
+        return QColor::fromHsvF(float((1 - r.weight) * .63), .75f, .98f);
+    case SampleState::skipped:
+        return QColor("#cccccc");
+    case SampleState::rejected:
+        return QColor("#ff5273");
+    case SampleState::blocked:
+        return QColor("#805e86");
+    default:
+        return QColor("#627080");
+    }
+}
+QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan,
+                  const Inspection& inspect, bool weights, bool conflicts, bool draft) {
     constexpr int w = 784, h = 520;
     QImage result(w, h, QImage::Format_RGB32);
     result.fill(qRgb(26, 33, 40));
@@ -91,6 +175,27 @@ QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan) {
         return Point{w * .5 + (q.x - (x1 + x0) * .5) * scale,
                      h * .5 + (q.y - (y1 + y0) * .5) * scale, q.z};
     };
+    if (draft) {
+        QPainter pen(&result);
+        pen.setPen(QPen(QColor("#69c8c0"), 2));
+        for (auto& probe : inspect.probes) {
+            if (probe.first == probe.end)
+                continue;
+            if (weights)
+                pen.setPen(QPen(heatColor(probe.reading), 2));
+            for (auto i = probe.first; i < probe.end; ++i) {
+                auto t = f.mesh.triangles[i];
+                for (int j = 0; j < 3; ++j)
+                    if (f.visible[i] & (1 << j)) {
+                        auto a = pixel(f.mesh.vertices[t[j]]),
+                             b = pixel(f.mesh.vertices[t[(j + 1) % 3]]);
+                        pen.drawLine(QPointF(a.x, a.y), QPointF(b.x, b.y));
+                    }
+            }
+        }
+        pen.end();
+        return QPixmap::fromImage(result.scaled(w / 2, h / 2));
+    }
     std::vector<double> depth(w * h, -1e30);
     auto cross2 = [](Point a, Point b, double x, double y) {
         return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
@@ -99,8 +204,18 @@ QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan) {
         return std::clamp(.65 + .25 * n.z - .3 * n.x - .25 * n.y, .25, 1.15);
     };
     std::size_t work = 24000000;
+    std::size_t index = 0;
     for (std::size_t i = 0; i < f.mesh.triangles.size(); ++i) {
+        while (index < inspect.probes.size() && inspect.probes[index].end <= i)
+            ++index;
         QColor tint(108, 198, 191);
+        if (index < inspect.probes.size()) {
+            auto& probe = inspect.probes[index];
+            if (weights)
+                tint = heatColor(probe.reading);
+            if (conflicts && probe.conflict)
+                tint = QColor("#ff475c");
+        }
         auto tri = f.mesh.triangles[i];
         auto u = f.mesh.vertices[tri[0]], v = f.mesh.vertices[tri[1]], r = f.mesh.vertices[tri[2]];
         auto a = pixel(u), b = pixel(v), c = pixel(r);
@@ -132,7 +247,7 @@ QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan) {
                     auto& normals = f.normals[i];
                     k = l * light(normals[0]) + m * light(normals[1]) + n * light(normals[2]);
                 }
-                k = std::min(k, 1.);
+                k = weights ? 1. : std::min(k, 1.);
                 result.setPixel(
                     x, y, qRgb(int(tint.red() * k), int(tint.green() * k), int(tint.blue() * k)));
             }
@@ -148,12 +263,28 @@ QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan) {
         }
             painter.drawPolygon(outline);
     }
+    if (weights) {
+        painter.setPen(QPen(QColor("#ffffff"), 2));
+        for (auto& line : inspect.guides) {
+            auto a = pixel(line.a), b = pixel(line.b);
+            painter.drawLine(QPointF(a.x, a.y), QPointF(b.x, b.y));
+        }
+        painter.setPen(Qt::NoPen);
+        for (auto& probe : inspect.probes) {
+            if (probe.reading.state != SampleState::rejected &&
+                probe.reading.state != SampleState::blocked)
+                continue;
+            auto q = pixel(probe.center);
+            painter.setBrush(heatColor(probe.reading));
+            painter.drawEllipse(QPointF(q.x, q.y), 4, 4);
+        }
+    }
     painter.end();
     return QPixmap::fromImage(
         result.scaled(w / 2, h / 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
 }
 } // namespace
-void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, int) try {
+void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, int layer) try {
     auto rings = scene.rings;
     auto g = settings;
     g.surface = {};
@@ -181,7 +312,16 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         }
     } else if (!scene.available)
         return clear("Check distribution sources.");
-    auto result = generate_floor(rings, g, 16 * 1024 * 1024);
+    const bool weights = heat && heat->isChecked();
+    if (weights && !layer)
+        return clear("Select a distribution layer to see its weights.");
+    inspection.layer = layer;
+    if (coarse)
+        g.edges = {};
+    auto result = generate_floor(rings, g, 16 * 1024 * 1024, &inspection);
+    if (auto* error = std::get_if<FloorError>(&result);
+        error && *error == FloorError::empty && weights && !inspection.probes.empty())
+        result = Floor{};
     auto* f = std::get_if<Floor>(&result);
     if (!f) {
         auto* error = std::get_if<FloorError>(&result);
@@ -191,7 +331,10 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     }
     if (f->mesh.triangles.size() > 100000)
         return clear("Preview limit reached. Try a coarser pattern.");
-    auto pix = thumbnail(*f, rings, plan);
+    bool conflicts = overlaps->isChecked() && !coarse;
+    if (conflicts)
+        inspection.analyze(*f);
+    auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse);
     if (pix.isNull())
         return clear("Preview exceeds drawing budget.");
     image->setPixmap(pix);
@@ -202,6 +345,38 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         summary += QString("\n%1 reduced profiles, %2 left sharp")
                        .arg(f->reduced_edges)
                        .arg(f->hard_edges);
+    if (legend)
+        legend->setVisible(weights);
+    if (weights) {
+        QPixmap ramp(legend->size());
+        QPainter bar(&ramp);
+        for (int x = 0; x < ramp.width(); ++x) {
+            bar.setPen(heatColor({layer, double(x) / (ramp.width() - 1), SampleState::applied}));
+            bar.drawLine(x, 0, x, ramp.height() - 1);
+        }
+        bar.end();
+        legend->setPixmap(ramp);
+        std::array<int, 5> counts{};
+        for (auto& p : inspection.probes)
+            ++counts[std::size_t(p.reading.state)];
+        auto count = [&](SampleState state) { return counts[std::size_t(state)]; };
+        summary = QString("Layer %1    Blue 0%  →  Green 50%  →  Red 100%").arg(layer);
+        summary += QString("\nGray   %1 skipped, %2 inactive")
+                       .arg(count(SampleState::skipped))
+                       .arg(count(SampleState::inactive));
+        summary += QString("\nPink   %1 rejected     /     Purple   %2 blocked")
+                       .arg(count(SampleState::rejected))
+                       .arg(count(SampleState::blocked));
+        stats->setToolTip("Counts include candidate centers before clipping. Earlier layers or "
+                          "base density can block a panel.");
+    } else
+        stats->setToolTip({});
+    if (conflicts)
+        summary += QString("\n%1 possible overlap pairs in red%2")
+                       .arg(inspection.pairs)
+                       .arg(inspection.incomplete ? " (partial scan)" : "");
+    if (coarse)
+        summary = "Fast draft   /   Edges and overlap checks pending";
     stats->setText(summary);
 } catch (...) {
     clear("Preview unavailable.");

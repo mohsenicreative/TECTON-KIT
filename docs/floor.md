@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v11
+# Panel patterns in Tecton Floor v12
 
 ## Use it in 3ds Max 2027
 
@@ -61,6 +61,8 @@ Angle rotates the lattice counterclockwise in the selected plane about the lower
 Lengths are local physical millimetres. Positive gaps separate tiles. Zero minimum keeps all pieces. A positive minimum removes each connected piece whose span along the first panel edge or its perpendicular is smaller than the threshold. Equality survives. A narrow arm attached to a larger piece may remain. Removed cuts leave open space. Adjust the origin to balance border cuts without removing them. Half bond repeats every two row pitches along V before distribution. Rotate the node to orient a local plane freely in world space. Curved targets and direct fitting to arbitrary mesh faces are outside this version. Faces use hard shading. Generated panels default to MAXScript material ID 1 and no mapping. Open [UV and materials](surfaces.md) for physical repeats, transform variation and weighted material IDs. [Captured mesh variants](motifs.md#mesh-variants-and-materials) keep their face IDs and UVW channels 1–4 unless explicitly replaced. Assign a matching material to the target node.
 
 ## Repeat and clipping
+
+See [spacing and diagnostics](inspection.md) for per-row offsets, independent V joints and whole-grid fitting. These spacing settings also work with the repeat cycle switched off.
 
 Open **Panel Pattern → Repeat and clipping**. Select a cycle length from 1 to 16. Zero switches off the offsets and skips while leaving clipping available. Choose rows, columns, their sum or their difference. Phase shifts the starting step. The first step is numbered zero and negative addresses wrap around the same cycle.
 
@@ -129,6 +131,8 @@ Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session
 4. Check layout at different display scales, including scrolling to the status text. Verify the four rollouts, edge diagram, profile options and source-specific controls.
 
 ### Automated checks
+
+Run ./scripts/test-max2027.ps1 -Test inspection to exercise fitted panels, shift undo, guide snapshots and cache invalidation with a moving helper. A fresh process verifies saved controls and recomputed overlap counts.
 
 Run the CPU presets and then `./scripts/test-max2027.ps1 -Test floor`. The Batch fixture builds a 3,000 × 2,100 mm footprint, removes a 1,100 × 900 mm corner and a 500 × 500 mm opening. A single oversized tile must give 5,060,000 mm² of top area. The test switches to smaller staggered panels, saves and reopens the scene, checks that it remains editable and renders floor.png. The test also verifies six physical scales, threshold equality, empty-result recovery and YZ and ZX dimensions. A second Batch process loads pattern.max and distributed.max and edits the saved controls. The distribution fixture checks undo, zero-density recovery, varied heights, a seed change, vertex-for-vertex replay and Scanline rendering. Pass `-PreviousPattern` with the v2 pattern.max fixture to verify its 864 faces. Optionally pass `-LegacyFloor` with a trusted floor.max from the original v1 test to verify the original 928 faces and zero defaults. The runner prints a unique directory under out/max-tests containing the scene, image and logs.
 

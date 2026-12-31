@@ -18,7 +18,8 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
 | [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and UV channels 1–4. [Try the examples](presets). |
-| [Repeat editor](docs/floor.md#repeat-and-clipping) | Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
+| [Layout diagnostics](docs/inspection.md) | Inspect a layer as a heatmap, draw guides in Max and highlight possible panel overlaps. Switch to manual preview on heavy layouts. |
+| [Repeat editor](docs/floor.md#repeat-and-clipping) | Fit aligned grids, set rectangular row joints or shift rows by percentage. Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
 | [Edge finishing](docs/edges.md) | Chamfer, bevel or round panel rims. Control smoothing groups and explicit normals. Inspect cuts in top or 3D view before applying changes. |
 | [UV and materials](docs/surfaces.md) | Set physical texture repeats on four independent channels. Randomize scale, turn and offset, then mix up to 16 material IDs by weight. |
 | [Distribution layers](docs/distribution-design.md) | Stack up to 16 influences. Use a bitmap, spline, object pivot or camera to control panel presence, size, position and rotation. Uniform, grid and seeded random sources are also available. |

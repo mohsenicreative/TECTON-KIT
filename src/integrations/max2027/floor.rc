@@ -75,6 +75,10 @@ ID_DISTRIBUTION DIALOGEX 0, 0, 116, 98
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
+    RTEXT "Guide slot", -1, 1, 73, 58, 9
+    CONTROL "", GUIDE_EDIT, "CustEdit", WS_TABSTOP, 62, 71, 42, 11
+    CONTROL "", GUIDE_SPIN, "SpinnerControl", 0, 105, 71, 8, 11
+    LTEXT "0 off   /   1-16 layer number", -1, 4, 85, 109, 10
     PUSHBUTTON "Edit layers...", EDIT_LAYERS, 3, 51, 110, 16
     RTEXT "Density (%)", -1, 1, 6, 58, 9
     CONTROL "", DENSITY_EDIT, "CustEdit", WS_TABSTOP, 62, 4, 42, 11

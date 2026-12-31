@@ -73,3 +73,5 @@
 #define ID_EDGES 328
 #define IDS_EDGES 329
 #define EDIT_EDGES 330
+#define GUIDE_EDIT 331
+#define GUIDE_SPIN 332

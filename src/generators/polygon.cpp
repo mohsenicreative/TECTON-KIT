@@ -8,6 +8,7 @@
 #include <map>
 #include <numbers>
 #include <tectonkit/core/clip.hpp>
+#include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
 namespace tectonkit {
 namespace {
@@ -246,6 +247,8 @@ bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
 }
 } // namespace
 bool Repeat::valid() const noexcept {
+    if (!((gap_v_mm == 0 || (gap_v_mm >= .1 && gap_v_mm <= 10000)) && std::abs(row_percent) <= 100))
+        return false;
     if (count < 0 || count > capacity || phase < -1000000 || phase > 1000000 ||
         by < RepeatBy::rows || by > RepeatBy::anti_diagonal)
         return false;
@@ -330,6 +333,48 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
                box.low.x >= bounds.high.x + margin || box.low.y >= bounds.high.y + margin ||
                visit(points, key);
     };
+    // Independent joints on rectangular rows. Keep interlocking layouts on their intrinsic grid.
+    if (repeat.spaced() && ((id <= PatternId::checker) || id == PatternId::diagonal ||
+                            (id >= PatternId::fifth && id <= PatternId::wave))) {
+        const double joint = repeat.gap_v_mm ? std::round(repeat.gap_v_mm * 10) * .1 : gap;
+        const bool fit = repeat.fit && id == PatternId::aligned && angle == 0;
+        auto pitch = [&](double span, double size, double jointSize) {
+            if (!fit)
+                return size + jointSize;
+            const auto n =
+                std::clamp(std::round((span + jointSize) / (size + jointSize)),
+                           std::ceil((span + jointSize) / (10000 + jointSize)),
+                           std::max(1., std::floor((span + jointSize) / (.1 + jointSize) + 1e-10)));
+            return (span + jointSize) / n;
+        };
+        double du = pitch(bounds.high.x - bounds.low.x, w, gap),
+               dv = pitch(bounds.high.y - bounds.low.y, d, joint);
+        if (du - gap < .099999 || dv - joint < .099999)
+            return false;
+        auto u = mm(grid.u), v = mm(grid.v);
+        std::size_t tested = 0;
+        for (Tick row = Tick(std::floor((local.low.y - v) / dv));; ++row) {
+            double y = v + double(row) * dv;
+            if (y >= local.high.y)
+                break;
+            double offset = mm(row_shift(id, grid.seed, row, grid.width + grid.gap));
+            double origin =
+                u - offset + du * std::remainder(double(row) * repeat.row_percent, 100.) / 100.;
+            for (Tick col = Tick(std::floor((local.low.x - origin) / du));; ++col) {
+                double x = origin + double(col) * du;
+                if (x >= local.high.x)
+                    break;
+                if (++tested > 65536)
+                    return false;
+                if (id == PatternId::checker && (row + col) % 2)
+                    continue;
+                double right = x + du - gap, top = y + dv - joint;
+                if (!send({{x, y}, {right, y}, {right, top}, {x, top}}, {row, col}))
+                    return false;
+            }
+        }
+        return true;
+    }
     if (id == PatternId::diamond) {
         // Half-diagonal pitches expand both axes by the same factor for a perpendicular gap.
         const double factor = 1 + gap * std::hypot(w, d) / (w * d);
@@ -441,7 +486,10 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
     return true;
 }
 
-FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::size_t budget) try {
+FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::size_t budget,
+                          Inspection* inspect) try {
+    if (inspect)
+        inspect->reset();
     if (!g.surface.valid() || !g.edges.valid())
         return FloorError::invalid_dimensions;
     auto checked = normalize(input);
@@ -469,6 +517,8 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     FloorError failure = FloorError::work_limit;
     std::size_t work = 16000000, field_work = 8388608;
     const auto checks = g.stack.cost();
+    if (inspect)
+        inspect->prepare(g.stack);
     const double span = strips(grid.pattern)
                             ? double(strips(grid.pattern)) * mm(grid.depth + grid.gap)
                             : mm(grid.width);
@@ -479,6 +529,8 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             if (e.enabled)
                 radius = std::max(radius, std::hypot(e.size.x / 2, e.size.y / 2, e.size.z) + 0.1);
     }
+    if (g.repeat.fit && grid.pattern == PatternId::aligned)
+        radius *= 2;
     const auto margin = g.clip_after ? g.stack.reach(radius) : 0.;
     auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
                         double elevation) {
@@ -495,11 +547,22 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
         auto sample = sample_panel(dist, key, ticks(thickness));
         Frame pose;
         const Point anchor{center.x, center.y, elevation};
-        if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
+        Probe* probe = nullptr;
+        if (inspect && inspect->capture) {
+            auto first = out.mesh.triangles.size();
+            probe = &inspect->probes.emplace_back(Probe{anchor, {inspect->layer}, first, first});
+            if (!sample.present)
+                probe->reading.state = SampleState::blocked;
+        }
+        if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose,
+                                                 probe ? &probe->reading : nullptr,
+                                                 inspect ? &inspect->cache : nullptr))
             return true;
         const double height = mm(sample.height);
         const auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         auto finish = [&](const SurfaceData* source) {
+            if (probe)
+                probe->end = out.mesh.triangles.size();
             if (g.edges.profile != EdgeProfile::off &&
                 out.rim_chart.size() < out.mesh.triangles.size()) {
                 auto extra = out.mesh.triangles.size() - out.rim_chart.size();

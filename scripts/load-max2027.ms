@@ -6,7 +6,7 @@
 -- Session-only registration. Leave existing classes intact in an open Max process.
 (
     if (maxVersion())[1] != 29000 do throw "TECTON KIT requires 3ds Max 2027"
-    local dir = (getFilenamePath (getSourceFileName())) + "..\\out\\max2027\\plugins\\v11"
+    local dir = (getFilenamePath (getSourceFileName())) + "..\\out\\max2027\\plugins\\v12"
     dir = (pathConfig.convertPathToAbsolute dir) + "\\"
     for entry in #(#(#TectonGrid,"TectonKit.dlo"),#(#TectonFloor,"TectonFloor.dlm")) do (
         if not (globalVars.isGlobal entry[1]) then (

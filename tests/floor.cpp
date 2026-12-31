@@ -10,6 +10,7 @@
 #include <iostream>
 #include <map>
 #include <string_view>
+#include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
 
 using namespace tectonkit;
@@ -465,6 +466,152 @@ void procedural() {
         }
         CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
+}
+// Opt-in benchmark. A timing result never decides whether the test passes.
+void inspection_benchmark() {
+    const Boundary square{rect(0, 0, 3200, 3200)};
+    PanelPattern pattern{48, 48, 8, 2};
+    auto& row = pattern.stack.rows.emplace_back();
+    row.kind = SourceKind::spline;
+    row.move.z = 20;
+    auto sample = [](double i) { return Point{12.5 * i, 1600 + 900 * std::sin(i * .1), 0}; };
+    for (int i = 0; i < 256; ++i)
+        row.guides.push_back({sample(i), sample(i + 1)});
+    Inspection cached;
+    cached.capture = false;
+    std::vector<double> direct, warm;
+    auto measure = [&](Inspection* trace, std::vector<double>& times) {
+        auto start = std::chrono::steady_clock::now();
+        auto result = generate_floor(square, pattern, 64 * 1024 * 1024, trace);
+        times.push_back(
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                .count());
+        return std::get<Floor>(std::move(result));
+    };
+    for (int i = 0; i <= 7; ++i) {
+        row.radius = 300 + i * 100;
+        auto a = measure(nullptr, direct);
+        auto b = measure(&cached, warm);
+        CHECK(a.mesh == b.mesh && a.occupied_tiles == 4096);
+        if (i == 0) {
+            warm.clear();
+            direct.clear();
+        } else
+            CHECK(cached.cache.hits == 4096);
+    }
+    auto median = [](auto& times) {
+        std::sort(times.begin(), times.end());
+        return times[times.size() / 2];
+    };
+    std::cout << "4096 panels, 256 segments, median of 7 radius edits (ms): direct "
+              << median(direct) << ", reused " << median(warm) << '\n';
+}
+void inspection() {
+    Inspection trace;
+    trace.layer = 1;
+    auto g = single;
+    g.width_mm = 24;
+    g.depth_mm = 19;
+    g.repeat.fit = true;
+    g.repeat.gap_v_mm = 4;
+    auto run = [&] { return std::get<Floor>(generate_floor(room, g, 64 * 1024 * 1024, &trace)); };
+    auto fit = run();
+    CHECK(fit.occupied_tiles == 16);
+    CHECK(std::abs(solid(fit) - 94 * 68 * 5) < 1e-6);
+    trace.analyze(fit);
+    CHECK(!trace.pairs && !trace.incomplete);
+    CHECK(trace.probes.size() == 16);
+    g.repeat.row_percent = 50;
+    auto shifted = run();
+    CHECK(shifted.occupied_tiles == 18);
+    CHECK(std::abs(trace.probes[4].center.x + 1) < 1e-7);
+    g.repeat.row_percent = 0;
+    auto& layer = g.stack.rows.emplace_back();
+    layer.kind = SourceKind::spline;
+    layer.guides.push_back({{0, 0, 0}, {0, 80, 0}});
+    layer.radius = 100;
+    layer.move.z = 5;
+    auto weighted = run();
+    CHECK(trace.cache.misses == 16 && trace.cache.hits == 0 && trace.guides.size() == 97);
+    CHECK(trace.probes[0].reading.state == SampleState::applied);
+    CHECK(std::abs(trace.probes[0].reading.weight - .8825) < 1e-9);
+    layer.radius = 50;
+    auto changed = run();
+    CHECK(changed.mesh != weighted.mesh && trace.cache.hits == 16 && !trace.cache.misses);
+    CHECK(changed.mesh == std::get<Floor>(generate_floor(room, g)).mesh);
+    layer.guides[0].a.x = 15;
+    auto moved = run();
+    CHECK(trace.cache.misses == 16 && changed.mesh != moved.mesh);
+    layer.selection = Selection::threshold;
+    run();
+    CHECK(trace.probes[3].reading.state == SampleState::rejected);
+    layer.selection = Selection::transform_only;
+    layer.chance = 1;
+    run();
+    CHECK(std::any_of(trace.probes.begin(), trace.probes.end(),
+                      [](auto& p) { return p.reading.state == SampleState::skipped; }));
+    layer = {};
+    layer.scale.x = 20;
+    auto collisions = run();
+    trace.analyze(collisions);
+    CHECK(trace.pairs == 12 && !trace.incomplete && trace.probes[0].conflict);
+    trace.analyze(collisions, 0);
+    CHECK(trace.incomplete);
+    layer.scale = {};
+    layer.turn.z = 45;
+    layer.scale.x = -60;
+    layer.scale.y = -60;
+    auto apart = run();
+    trace.analyze(apart);
+    CHECK(trace.pairs == 0);
+    // AABB overlap without solid contact. Long parallel slats separate on their short axis.
+    layer.scale = {50, -70, 0};
+    auto slats =
+        std::get<Floor>(generate_floor({rect(0, 0, 100, 17)}, g, 64 * 1024 * 1024, &trace));
+    trace.analyze(slats);
+    CHECK(slats.occupied_tiles == 4 && trace.pairs == 0 && !trace.incomplete);
+    layer = {};
+    g.repeat.count = 2;
+    g.repeat.by = RepeatBy::columns;
+    g.repeat.step = {-25.5, 0, 5};
+    auto touching = run();
+    trace.analyze(touching);
+    CHECK(!trace.pairs);
+    g.repeat.step.z = 4.5;
+    auto stacked = run();
+    trace.analyze(stacked);
+    CHECK(trace.pairs == 8);
+    g.repeat.count = 0;
+    layer.kind = SourceKind::camera;
+    layer.eye = {0, 0, 50};
+    layer.forward = {0, 0, -1};
+    layer.radius = 100;
+    run();
+    CHECK(trace.guides.size() == 1 && trace.guides[0].b.z == -50 &&
+          trace.probes[0].reading.weight == .5);
+    layer.muted = true;
+    run();
+    CHECK(trace.probes[0].reading.state == SampleState::inactive);
+    layer = {};
+    layer.kind = SourceKind::pivot;
+    layer.guides.push_back({{0, 0, 0}, {0, 0, 0}});
+    run();
+    run();
+    CHECK(trace.cache.hits == 16);
+    layer.world = true;
+    run();
+    CHECK(trace.cache.hits == 0);
+    g.stack.surface.origin.x = 12;
+    run();
+    CHECK(trace.cache.hits == 0);
+    layer.projection = Projection::xyz;
+    run();
+    CHECK(trace.cache.hits == 0 && trace.guides.size() == 145);
+    g.repeat.gap_v_mm = -1;
+    CHECK(!g.repeat.valid());
+    g.repeat.gap_v_mm = 0;
+    g.repeat.row_percent = NAN;
+    CHECK(!g.repeat.valid());
 }
 void edges() {
     auto g = single;
@@ -959,6 +1106,10 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "inspection_benchmark")
+        inspection_benchmark();
+    else if (suite == "inspection")
+        inspection();
     else if (suite == "edges")
         edges();
     else if (suite == "surfaces")

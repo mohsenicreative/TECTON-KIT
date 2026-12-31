@@ -63,6 +63,30 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
         if (motif)
             g.motif = *motif;
     }
+    auto* rowShift = new QDoubleSpinBox;
+    rowShift->setObjectName("rowPercent");
+    rowShift->setRange(-100, 100);
+    rowShift->setValue(repeat.row_percent);
+    auto* gapV = new QDoubleSpinBox;
+    gapV->setObjectName("gapV");
+    gapV->setRange(0, 10000);
+    gapV->setDecimals(1);
+    gapV->setSpecialValueText("Same as U");
+    gapV->setValue(repeat.gap_v_mm);
+    auto* fit = new QCheckBox("Fit whole rows and columns");
+    fit->setObjectName("fit");
+    fit->setChecked(repeat.fit);
+    auto* readout = new QLabel;
+    auto id = g.distribution.resolve(g.stagger);
+    bool rectangular = id <= PatternId::checker || id == PatternId::diagonal ||
+                       (id >= PatternId::fifth && id <= PatternId::wave);
+    left->addRow("Row shift (%)", rowShift);
+    left->addRow("V joint (mm)", gapV);
+    left->addRow(fit);
+    left->addRow(readout);
+    left->setRowVisible(rowShift, rectangular);
+    left->setRowVisible(gapV, rectangular);
+    left->setRowVisible(fit, id == PatternId::aligned && std::remainder(angle, 360.) == 0);
     auto* quick = new QHBoxLayout;
     left->addRow(quick);
     auto* bond = new QPushButton("Half bond");
@@ -138,6 +162,16 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     auto refresh = [&] {
         if (resetting)
             return;
+        draft.gap_v_mm = gapV->value();
+        draft.fit = fit->isChecked();
+        draft.row_percent = rowShift->value();
+        readout->setText(
+            !rectangular ? "This pattern uses its own joint spacing."
+            : fit->isVisibleTo(&dialog) && draft.fit
+                ? "Fit adjusts panel dimensions before offsets."
+                : QString("U joint %1 mm   /   Shift %2 mm per row")
+                      .arg(g.gap_mm)
+                      .arg((g.width_mm + g.gap_mm) * draft.row_percent / 100, 0, 'f', 2));
         draft.count = count->value();
         draft.phase = phase->value();
         draft.by = RepeatBy(axis->currentIndex());

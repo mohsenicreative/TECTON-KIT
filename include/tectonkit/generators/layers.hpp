@@ -4,6 +4,8 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
+#include <map>
+#include <memory>
 #include <tectonkit/core/mesh.hpp>
 #include <tectonkit/generators/distribution.hpp>
 
@@ -31,16 +33,39 @@ struct LayerSettings {
 };
 struct Segment3 {
     Point a, b;
+    bool operator==(const Segment3&) const = default;
 };
 struct Layer : LayerSettings {
     int id = 1;
     std::vector<Segment3> guides; // world mm
     GrayField image;
     Point eye{}, forward{};
+    double period = 0; // Unwrapped loop length including its seam joint.
 };
 struct Frame {
+    bool operator==(const Frame&) const = default;
     Point x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, origin{};
     Point apply(Point p) const noexcept;
+    Point local(Point p) const noexcept;
+};
+enum class SampleState { inactive, skipped, applied, rejected, blocked };
+struct Reading {
+    int id = 0;
+    double weight = 0;
+    SampleState state = SampleState::inactive;
+};
+struct DistanceCache {
+    struct Entry {
+        Frame frame;
+        Projection projection{};
+        bool world = false;
+        std::vector<Segment3> guides;
+        std::map<std::array<double, 3>, double> distances;
+        double period = 0;
+    };
+    std::array<Entry, 16> entries;
+    std::size_t hits = 0, misses = 0;
+    void prepare(const struct LayerStack&);
 };
 struct LayerStack {
     static constexpr int capacity = 16;
@@ -55,6 +80,6 @@ struct LayerStack {
     double reach(double panel_radius) const noexcept;
     // Call on a validated stack with a nominal center on the local plane.
     bool evaluate(PanelKey key, Point center, planar::Point2 extent_min, planar::Point2 extent_max,
-                  Frame& pose) const noexcept;
+                  Frame& pose, Reading* reading = nullptr, DistanceCache* cache = nullptr) const;
 };
 } // namespace tectonkit

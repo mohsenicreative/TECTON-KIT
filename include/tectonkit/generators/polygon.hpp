@@ -19,5 +19,6 @@ using MotifVisitor = std::function<bool(const planar::Ring&, PanelKey, const Ele
                                         double elevation)>;
 bool motif_layout(const Motif&, const Lattice&, Bounds, double degrees, const Repeat&,
                   double margin, const MotifVisitor&);
-FloorResult polygon_floor(const planar::Boundary&, const PanelPattern&, std::size_t budget);
+FloorResult polygon_floor(const planar::Boundary&, const PanelPattern&, std::size_t budget,
+                          Inspection* inspection = nullptr);
 } // namespace tectonkit

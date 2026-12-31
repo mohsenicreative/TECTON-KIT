@@ -20,6 +20,10 @@ struct Repeat {
     Point step{};
     std::array<Point, capacity> extra{};
     std::array<bool, capacity> omit{};
+    // Zero links the V joint to U. Rectangular rows only.
+    double gap_v_mm = 0, row_percent = 0;
+    bool fit = false;
+    bool spaced() const noexcept { return gap_v_mm != 0 || row_percent != 0 || fit; }
     bool valid() const noexcept;
     int index(PanelKey) const noexcept;
     Point offset(int i) const noexcept;
@@ -58,7 +62,9 @@ bool finish_surface(Floor&, const SurfaceSettings&, PanelKey, std::size_t first_
                     std::size_t first_vertex, Point center, Point edge, Point tangent,
                     const SurfaceData* source, std::size_t& budget, FloorError& failure);
 using FloorResult = std::variant<Floor, planar::Error, FloorError>;
+struct Inspection;
 [[nodiscard]] FloorResult generate_floor(const planar::Boundary& boundary,
                                          const PanelPattern& options = {},
-                                         std::size_t payload_budget = 64 * 1024 * 1024);
+                                         std::size_t payload_budget = 64 * 1024 * 1024,
+                                         Inspection* inspection = nullptr);
 } // namespace tectonkit

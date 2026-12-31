@@ -8,6 +8,7 @@
 #include <limits>
 #include <new>
 #include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/inspection.hpp>
 #include <tectonkit/generators/polygon.hpp>
 
 namespace tectonkit {
@@ -177,7 +178,9 @@ void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
 } // namespace
 
 FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern& g,
-                           std::size_t budget) try {
+                           std::size_t budget, Inspection* inspect) try {
+    if (inspect)
+        inspect->reset();
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
         if (!(mm >= 0.1 && mm <= 10000))
             return FloorError::invalid_dimensions;
@@ -192,15 +195,15 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
     if (g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
-        g.repeat.count || g.stack.active() ||
+        g.repeat.count || g.repeat.spaced() || g.stack.active() ||
         g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
-        return polygon_floor(boundary, g, budget);
+        return polygon_floor(boundary, g, budget, inspect);
     for (const auto& ring : boundary)
         if (ring.size() == 3)
-            return polygon_floor(boundary, g, budget);
+            return polygon_floor(boundary, g, budget, inspect);
     const auto region = planar::decompose(boundary);
     if (auto* e = std::get_if<planar::Error>(&region); e && *e == planar::Error::non_orthogonal)
-        return polygon_floor(boundary, g, budget);
+        return polygon_floor(boundary, g, budget, inspect);
     if (auto* error = std::get_if<planar::Error>(&region))
         return *error;
     const auto& r = std::get<planar::Region>(region);
@@ -234,6 +237,12 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
         auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         const auto& kept = filter.apply(r, tile, minimum, out.discarded_pieces);
         emit(out, kept, tile, static_cast<double>(tile.height) / planar::ticks_per_mm, cache);
+        if (inspect && inspect->capture)
+            inspect->probes.push_back(
+                {{double(tile.left + tile.right) / 20, double(tile.bottom + tile.top) / 20, 0},
+                 {inspect->layer},
+                 first,
+                 out.mesh.triangles.size()});
         if (g.surface.active()) {
             Point center{double(tile.left + tile.right) / (2 * planar::ticks_per_mm),
                          double(tile.bottom + tile.top) / (2 * planar::ticks_per_mm), 0};
