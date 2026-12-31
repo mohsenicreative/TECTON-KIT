@@ -1,0 +1,39 @@
+# Architecture
+
+## Implemented data flow
+
+Grid and floor tests or optional Max modules → tecton_generators → tecton_core → C++ standard library. The two libraries are static. Headers live under include/tectonkit. The separate Windows inventory tool is outside this graph.
+
+A caller supplies a GridV1 value and an optional byte budget to generate_grid. The generator checks dimensions, multiplies 32-bit counts in 64 bits, checks index capacity, extents, payload and container limits, reserves both vectors, emits faces in fixed order and checks the result. A variant contains an owned Mesh or GridError. There is no shared state, scene access or partial output.
+
+## Planar patterns
+
+The [floor modifier](floor.md) projects straight shape loops into local U/V coordinates and preserves elevation along the normal. [ADR 006](decisions/006-patterns.md) describes the pattern controls and extension path. The planar core validates simple rings and selects the legacy cell path or the [general polygon path](decisions/009-polygon.md). The adapter snapshots projected object pivots, spline chords and bitmap luminance into [influence fields](decisions/008-influences.md). A shared placement iterator feeds the schematic previews and full mesh passes. Fields modulate density and thickness at each nominal panel center. The [distribution stage](decisions/007-distribution.md) selects a row shift, occupancy and thickness by signed lattice key. The generator clips retained candidates to the outline and holes, filters cuts and extrudes exposed surfaces. The adapter checks host precision and publishes one native mesh or retains the input shape. [ADR 005](decisions/005-floor.md) records the supported domain, module boundaries and persistence contract.
+
+## Experimental grid v1
+
+| Field | Default | Accepted range |
+| --- | ---: | --- |
+| columns, rows | 1 each | Positive uint32, subject to limits below |
+| width_mm, depth_mm | 600, 300 | Each finite, 0.001 through 100,000,000 mm |
+| thickness_mm, gap_mm | 20, 3 | Same positive range |
+| payload_budget (execution option) | 64 MiB | size_t bytes for vertex and triangle data |
+
+Positions are local, right-handed double precision millimetres. The first lower corner is (0,0,0). Columns advance along +X, rows along +Y, thickness along +Z. Pitch is dimension plus gap. No outer border. A positive gap keeps neighbouring solids separate. Each XY extent must be at most 100,000,000 mm. These provisional bounds keep increments representable in double. Recheck after conversion to host precision.
+
+Each panel contributes eight vertices and twelve outward-facing triangles, counterclockwise from outside. Indices are zero-based uint32. Columns vary fastest. At most 2^29 panels are indexable. The tighter payload limit uses panel_bytes (336 on tested builds), excluding allocator overhead, copies and future host buffers. Keep the default unless a caller has an explicit memory plan.
+
+GridError distinguishes invalid_input, index_limit, extent_limit, budget, allocation and invalid_mesh. valid_triangles rejects empty triangle lists, nonfinite vertices, out-of-range indices and zero or nonfinite cross products. Exact zero suffices for these bounded boxes. Arbitrary polygon input needs separate robust predicates and a scale-aware tolerance policy. The validator does not test intersections, closedness or orientation. Tests separately check edge pairing and outward normals on a fixture.
+
+GridV1 remains an in-memory contract. The optional [Max 2027 adapter](max2027.md) persists its six inputs in parameter block v1, converts physical lengths to system units and fills the SimpleObject2 triangle mesh on host evaluation. See [ADR 004](decisions/004-grid-object.md) for IDs and limits. It uses smoothing group 0 and one default face material ID. No serialized commands, registry, UVs or material assets exist yet.
+
+The [distribution layers](distribution-design.md) separate candidate generation, weight sources, selection policies and per-axis transformations. [ADR 010](decisions/010-layers.md) defines the v6 stack. It snapshots 3D sources, selects panels by stable key and poses each retained solid after clipping and extrusion.
+
+## Future boundaries
+
+1. The Max adapter snapshots inputs and units on supported host threads. It owns references, transforms, handedness corrections, parameter blocks, undo, cloning and serialization. Compare an object for independent grids with a whole-object modifier for spline inputs. Convert to Mesh/TriObject first if supported by the workflow. Evaluate MNMesh for editing. Check host count limits and float collapse before publication.
+2. Commands validate versioned parameters and scene permissions. Add a registry when a second generator or UI needs discovery. Shared geometry stays independent of command types. Future workers receive immutable snapshots and return owned buffers. Discard stale or cancelled results before touching the host.
+3. Keep clipping and topology decisions on CPU initially. Split regular batches into deterministic output ranges only after profiling. An optional scheduler may dispatch D3D12 or CUDA kernels behind host-free contracts. Budget transfer and VRAM, bound dispatch duration, discard failed batches and replay safely on CPU. Never persist device preferences as geometry.
+4. Optional local Intelligence runs out of process with versioned IPC and constrained requests. Require confirmation for consequential changes. Saved scenes must regenerate without inference.
+
+See [core decision](decisions/001-core.md), [host decision](decisions/002-host.md) and [compute decision](decisions/003-compute.md).
