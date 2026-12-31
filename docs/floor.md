@@ -1,4 +1,6 @@
-# Panel patterns in Tecton Floor v17
+# Panel patterns in Tecton Floor v18
+
+For heavy scenes, see [preview detail, workers, caching and instance baking](performance.md).
 
 Apply Tecton Floor directly to [a mesh or selected faces](direct.md), or start with the spline workflow below.
 

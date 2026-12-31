@@ -22,6 +22,7 @@ Draw a closed spline or select a mesh surface, choose a pattern and adjust the j
 | [Mesh conformance](docs/conformance.md) | Project a layout onto a target mesh or selected faces. Keep panels rigid or deform them to follow the surface. Inspect misses and multiple hits. |
 | [Follow spline](docs/paths.md) | Bend panels along a curve or keep them flat with tangent and chord placement. Split at sharp turns, set corner joints and move the seam on a closed loop. |
 | [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and UV channels 1–4. [Try the examples](presets). |
+| [Large layouts](docs/performance.md) | Rebuild changed panels across CPU workers, simplify the viewport on dense layouts and bake matching panels as native instances. |
 | [Layout diagnostics](docs/inspection.md) | Inspect a layer as a heatmap, draw guides in Max and highlight possible panel overlaps. Switch to manual preview on heavy layouts. |
 | [Repeat editor](docs/floor.md#repeat-and-clipping) | Fit aligned grids, set rectangular row joints or shift rows by percentage. Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
 | [Edge finishing](docs/edges.md) | Chamfer, bevel or round panel rims. Control smoothing groups and explicit normals. Inspect cuts in top or 3D view before applying changes. |
