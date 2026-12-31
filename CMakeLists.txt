@@ -18,6 +18,7 @@ endfunction()
 add_library(tecton_core STATIC
     src/core/mesh.cpp
     src/core/planar.cpp
+    src/core/clip.cpp
 )
 target_include_directories(tecton_core PUBLIC include)
 tecton_defaults(tecton_core)
