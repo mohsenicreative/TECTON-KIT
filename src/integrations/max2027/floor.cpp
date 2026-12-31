@@ -200,7 +200,10 @@ enum Field {
     stat_conversionUS,
     profileGPU,
     stat_ticks,
-    stat_samples
+    stat_samples,
+    stat_meshKB,
+    stat_vertices,
+    stat_faces
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -267,6 +270,9 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_items,L"previewItems",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_packed,L"detailPackedPanels",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_materials,L"detailMaterials",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_meshKB,L"meshCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_vertices,L"reusedVertices",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_faces,L"reusedFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_generationUS,L"generationUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     profileGPU,L"profileGPU",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PROFILE_GPU,p_end,
     stat_ticks,L"wireGPUTicks",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -529,7 +535,39 @@ bool extract(ShapeObject& shape, TimeValue t, double scale, tectonkit::planar::B
     return true;
 }
 
-bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z, int axis) {
+// Exclusively checked out by one evaluation. Never hold pointers into a published Max object.
+struct ConversionCache {
+    double scale = 0, z = 0;
+    int axis = -1;
+    std::vector<tectonkit::Point> source;
+    std::vector<Point3> vertices;
+    std::vector<Face> faces;
+    int reusedVertices = 0, reusedFaces = 0;
+    static size_t bytes(size_t nv, size_t nf) {
+        return nv * (sizeof(Point3) + sizeof(tectonkit::Point)) + nf * sizeof(Face);
+    }
+    static std::shared_ptr<ConversionCache> prepare(std::shared_ptr<ConversionCache> old,
+                                                    const tectonkit::Floor& floor) noexcept try {
+        const auto nv = floor.mesh.vertices.size(), nf = floor.mesh.triangles.size();
+        MEMORYSTATUSEX info{};
+        info.dwLength = sizeof(info);
+        if (nf < 4096 || bytes(nv, nf) > (64u << 20) || !GlobalMemoryStatusEx(&info) ||
+            bytes(nv, nf) > info.ullAvailPhys / 32)
+            return {};
+        if (old && old->vertices.size() == nv && old->faces.size() == nf)
+            return old;
+        old.reset();
+        auto result = std::make_shared<ConversionCache>();
+        result->source.resize(nv);
+        result->vertices.resize(nv);
+        result->faces.resize(nf);
+        return result;
+    } catch (...) {
+        return {};
+    }
+};
+bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z, int axis,
+             ConversionCache* cache = nullptr, const tectonkit::Execution* run = nullptr) {
     // Reject inconsistent side arrays before writing to SDK-owned buffers.
     const auto facesCount = floor.mesh.triangles.size();
     if (floor.visible.size() != facesCount ||
@@ -553,8 +591,25 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
     const int nf = static_cast<int>(floor.mesh.triangles.size());
     if (!target.setNumVerts(nv) || !target.setNumFaces(nf))
         return false;
+    const bool compatible = cache && cache->scale == scale && cache->axis == axis && cache->z == z;
+    std::vector<unsigned char> dirty(compatible ? nv : 0);
+    if (cache) {
+        cache->scale = scale;
+        cache->axis = axis;
+        cache->z = z;
+        cache->reusedVertices = cache->reusedFaces = 0;
+    }
     for (int i = 0; i < nv; ++i) {
+        if (run && i % 8192 == 0 && run->cancelled())
+            return false;
         const auto& p = floor.mesh.vertices[i];
+        if (compatible && cache->source[i] == p) {
+            target.verts[i] = cache->vertices[i];
+            ++cache->reusedVertices;
+            continue;
+        }
+        if (compatible)
+            dirty[i] = 1;
         Point3 v(static_cast<float>(p.x / scale), static_cast<float>(p.y / scale),
                  static_cast<float>((p.z + z) / scale));
         // Reject conversion if distinct 0.1 mm lattice coordinates could coalesce.
@@ -562,9 +617,27 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
               std::abs(v.z * scale - (p.z + z)) < 0.05))
             return false;
         target.setVert(i, Point3(v[(3 - axis) % 3], v[(4 - axis) % 3], v[(5 - axis) % 3]));
+        if (cache) {
+            cache->source[i] = p;
+            cache->vertices[i] = target.verts[i];
+        }
     }
     for (int i = 0; i < nf; ++i) {
         auto [a, b, c] = floor.mesh.triangles[i];
+        if (run && i % 8192 == 0 && run->cancelled())
+            return false;
+        if (a >= unsigned(nv) || b >= unsigned(nv) || c >= unsigned(nv))
+            return false;
+        if (compatible && !dirty[a] && !dirty[b] && !dirty[c]) {
+            const Face& old = cache->faces[i];
+            if (old.v[0] == a && old.v[1] == b && old.v[2] == c &&
+                old.smGroup == (floor.smoothing.empty() ? 0 : floor.smoothing[i]) &&
+                (old.getEdgeVis(0) | old.getEdgeVis(1) | old.getEdgeVis(2)) == floor.visible[i]) {
+                target.faces[i] = old;
+                ++cache->reusedFaces;
+                continue;
+            }
+        }
         // Rotated intersections can be closer than one input tick.
         const auto n =
             CrossProd(target.verts[b] - target.verts[a], target.verts[c] - target.verts[a]);
@@ -576,6 +649,9 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         face.setSmGroup(floor.smoothing.empty() ? 0 : floor.smoothing[i]);
         const auto mask = floor.visible[i];
         face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
+        // Cache the base face before applying the current material IDs.
+        if (cache)
+            cache->faces[i] = face;
     }
     for (auto& range : floor.surfaces)
         for (int i = 0; i < int(range.materials.size()); ++i)
@@ -1126,6 +1202,8 @@ class FloorMod final : public Modifier {
         });
     }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
+    std::atomic<std::shared_ptr<ConversionCache>> converted;
+    std::atomic<int> meshCacheKB{0}, reusedVertices{0}, reusedFaces{0};
     std::atomic<int> generationUS{0}, conversionUS{0};
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
     std::atomic<unsigned> baking{0};
@@ -1141,6 +1219,8 @@ class FloorMod final : public Modifier {
         }
     }
     void clearCacheData() {
+        converted.store(nullptr);
+        meshCacheKB = 0;
         panels.store(nullptr);
         projectionCache.store(nullptr);
         distances.store(nullptr);
@@ -1320,6 +1400,8 @@ class FloorMod final : public Modifier {
         workers = 0;
         built = 0;
         reused = 0;
+        reusedVertices = 0;
+        reusedFaces = 0;
         detailMode = 0;
         projection.store(nullptr);
         overlay.store(nullptr);
@@ -1627,8 +1709,21 @@ class FloorMod final : public Modifier {
         if (!output)
             output.reset(CreateNewTriObject());
         auto convertStart = tectonkit::nitrous::Clock::now();
-        if (!output || !convert(*data, output->GetMesh(), scale, z, axis))
-            return conversion;
+        std::shared_ptr<ConversionCache> stream;
+        const bool retain = interactive && run.cache_limit && !progressive && !proxy && !draft;
+        if (retain) {
+            meshCacheKB = 0;
+            stream = ConversionCache::prepare(converted.exchange(nullptr), *data);
+        }
+        if (!output || !convert(*data, output->GetMesh(), scale, z, axis, stream.get(), &run))
+            return run.cancelled() ? cancel_error : conversion;
+        if (stream && version == revision) {
+            reusedVertices = stream->reusedVertices;
+            reusedFaces = stream->reusedFaces;
+            meshCacheKB =
+                int(ConversionCache::bytes(stream->vertices.size(), stream->faces.size()) / 1024);
+            converted.store(std::move(stream));
+        }
         conversionUS = tectonkit::nitrous::micros(convertStart);
         for (auto channel : {GEOM_CHAN_NUM, TOPO_CHAN_NUM, TEXMAP_CHAN_NUM, MTL_CHAN_NUM,
                              SELECT_CHAN_NUM, SUBSEL_TYPE_CHAN_NUM, DISP_ATTRIB_CHAN_NUM})
@@ -1675,6 +1770,12 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
     auto* mod = static_cast<FloorMod*>(owner);
     if (id == asyncState)
         value.i = mod ? mod->stage.load() : 0;
+    else if (id == stat_meshKB)
+        value.i = mod ? mod->meshCacheKB.load() : 0;
+    else if (id == stat_vertices)
+        value.i = mod ? mod->reusedVertices.load() : 0;
+    else if (id == stat_faces)
+        value.i = mod ? mod->reusedFaces.load() : 0;
     else if (id == stat_generationUS)
         value.i = mod ? mod->generationUS.load() : 0;
     else if (id == stat_ticks || id == stat_samples) {
