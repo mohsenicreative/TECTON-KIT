@@ -34,7 +34,7 @@ Choose from **20 built-in patterns** or draw a repeating cell in the [motif desi
 | **Leave room for openings** | [Doors, windows and spline cutouts](docs/openings.md) keep openings clear on flat and curved surfaces. Adjust perimeter and reveal clearances separately. |
 | **Vary the relief** | [Distribution layers](docs/distribution-design.md) use helpers, splines, bitmaps or cameras to control panel size, rotation, position and presence. [Heatmaps](docs/inspection.md) show each layer’s reach. |
 | **Finish the panels** | [Bevel or round the edges](docs/edges.md), set physical texture scale on four UV channels and [mix material IDs by weight](docs/surfaces.md). |
-| **Edit a dense scene** | [Progressive previews](docs/performance.md) show a sample while you edit. Reuse unchanged panels and bake matching geometry as native Max instances. |
+| **Edit a dense scene** | [Viewport modes](docs/performance.md) let you sample panels during edits or show distant layouts as wire bounds in Nitrous. Reuse unchanged panels and bake matching geometry as native Max instances. |
 
 ## Get started
 

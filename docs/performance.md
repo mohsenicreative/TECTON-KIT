@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v19. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v21. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -12,6 +12,11 @@ Open **Performance and instances** on Tecton Floor v19. Start with **Progressive
 | Auto | Estimate panel count from the footprint and pitch or motif cell. Above one quarter of the box limit use draft. Above the limit use boxes |
 | Boxes | Use up to the box limit in grouped axis-aligned bounds, even for small layouts |
 | Progressive | Show an evenly spaced sample of candidates after an edit, then request the complete layout after 350 ms of idle time |
+| Nitrous | Keep full geometry in the stack. Draw cyan wire bounds when the object appears small in the current viewport |
+
+**Nitrous** is intended for camera navigation. **LOD below (px)** compares the projected diagonal of the world bounding box at its center with a threshold (default 320, range 16–4,096). Increase it to switch to bounds sooner. On the way back, full detail resumes at 120% of the threshold. For example, 500 px switches to proxies below 500 px and returns to full detail at 600 px. Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
+
+**Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar or path layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Captured guide data and mesh projection still use foreground evaluation. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
 
 Progressive mode limits the first pass before panel construction. Sampled panels can be reused during refinement. If the entire layout fits under the limit, no extra pass is requested. A later parameter or input change supersedes an earlier timer. The sample is temporary and can omit small features or even miss all visible panels. The limit controls panel candidates, not triangle count. Lower it for expensive meshes. Refine now from MAXScript with TectonMotifs.refinePreview pat. The completed pass can still occupy the Max thread. Turn off the separate viewport draft option to refine to full detail.
 
@@ -44,7 +49,9 @@ With a Tecton Floor object selected and the modifier on top, try the following i
 ~~~maxscript
 (
 local pat = $.modifiers[1]
-pat.viewportQuality = 3  -- 0 Full, 1 Auto, 2 Boxes, 3 Progressive
+pat.viewportQuality = 3  -- 0 Full, 1 Auto, 2 Boxes, 3 Progressive, 4 Nitrous
+pat.backgroundRefinement = true
+pat.lodPixels = 320
 pat.proxyLimit = 1000
 pat.maximumPerformance = false
 pat.workerCount = 0
@@ -57,7 +64,25 @@ format "Detail % workers % built % reused % cache KB %\n" pat.lastPreviewDetail 
 )
 ~~~
 
-The last detail code reports 0 for full, 1 for draft, 2 for boxes and 3 for a progressive sample. The two commented commands explicitly clear caches or add nodes. Baking returns the number of created nodes, or zero on failure.
+The last detail code reports 0 for full, 1 for draft, 2 for boxes, 3 for a progressive sample and 4 for a Nitrous-capable mesh. The two commented commands explicitly clear caches or add nodes. Baking returns the number of created nodes, or zero on failure.
+
+### Reading preview diagnostics
+
+| Read-only property | Meaning |
+| --- | --- |
+| `refinementState` | 0 foreground or idle, 1 submitted or awaiting publication, 2 consumed |
+| `previewSegments` / `uploadedSegments` | Prepared and hardware-realized line counts for the evaluated preview |
+| `previewUploads` / `previewDraws` | New instance batches for the evaluation and cumulative wire draw callbacks since the preview cache was created |
+| `previewChunks` / `previewReusedChunks` | Spatial groups and how many reused existing instance data |
+| `previewCulledChunks` / `previewInstances` | Offscreen groups and submitted box instances in the last view |
+| `previewPixelSpan` | Estimated diagonal in viewport pixels before switching detail |
+| `previewLOD` | 0 no decision, 1 detailed mesh, 2 wire bounds. Reports the most recently evaluated view |
+
+Use the [full-host camera test](max2027.md) to distinguish a prepared preview from a visible draw. The draw counter survives partial edits until the GPU cache is cleared. Segment counts represent equivalent edges after instancing. They measure work submitted through Nitrous, not GPU time or frame rate.
+
+## Camera redraw measurements
+
+Run `./scripts/test-nitrous.ps1` separately from Batch. The [full-host runner](max2027.md) uses a 10,000-panel layout with 200,000 triangles and a distant camera. After warming each mode it times three sets of 12 horizontal camera steps, including complete redraw and message processing. A local 3264 × 1600 run took a median 98 ms in Full and 95 ms in Nitrous with 10,000 box instances and 32 batches. These figures describe scripted host time. The small difference may reflect run-to-run variation. They exclude the initial geometry build and do not predict interactive FPS.
 
 ## Reproduce the measurements
 

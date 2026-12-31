@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v19
+## Milestone status through v21
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -12,8 +12,8 @@ The first release excludes local intelligence. Milestone numbers preserve the or
 | 1 · Engineering foundation | C++20 core, CMake, MSVC and GCC tests, opt-in benchmarks | Broader randomized geometry tests and sanitizer coverage |
 | 2 · Native integration | Grid and modifier, Max 2027 loading, rendering, units and reload | Validate future host versions independently |
 | 3 · Initial generators | Panels, patterns, influences, motifs, UVs, edges, openings, paths and mesh workflows | Check in-host UX, instance behavior, chart seams and difficult folds |
-| 4 · CPU robustness and performance | Shared worker pool, adaptive CPU limits, cancellation, progressive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
-| 5 · Hybrid computing | CPU reference path and decision criteria | Prototype acceleration, test parity and fallback, measure transfer costs |
+| 4 · CPU robustness and performance | Shared worker pool, adaptive CPU limits, cancellation, background refinement, progressive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
+| 5 · Hybrid computing | CPU reference path, decision criteria and spatially grouped Nitrous GPU instances | Prototype acceleration, test parity and fallback, measure transfer costs |
 | 7 · Release | Public source, attribution, notices and documentation | CI, support matrix, installation, signing, release review and packaging |
 | 6 · Local intelligence (post-release) | Offline command and process design | Revisit optional inference only after the first release |
 
@@ -106,7 +106,19 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - The 960-panel benchmark measured 8.99 ms at eight workers, 5.90 ms in Auto and 6.23 ms in Maximum on MSVC. GCC measured 4.11, 4.25 and 4.33 ms. The 96-candidate first pass took 4.93 ms on MSVC and 1.60 ms on GCC. These timings exclude the host, idle delay and viewport display.
   - Max Batch assigned 31 workers in Auto and 32 in Maximum on a 32-thread machine. Custom counts respected the reserve. The first implementation restored Maximum on reload. Using a modifier-owned accessor fixed it and a fresh Max process verified the opt-in was off. The performance fixture sampled 96 panels and reused all 96 to restore 19,200 triangles. Repeated edits, deleting a pending source and pixel parity across progressive, box and full renders passed.
   - The direct fixture refined from 300 to 2,208 triangles. The path fixture refined from 1,310 to 23,604. Both checked vertex positions and map face counts on channels 1 and 4 against full detail.
-  - Check real desktop latency, high DPI, renderer contention, processor groups above 64 logical processors and long-running memory use. Both passes still evaluate synchronously. A thread-count ceiling cannot reserve CPU affinity or guarantee UI response.
+  - Check real desktop latency, high DPI, renderer contention, processor groups above 64 logical processors and long-running memory use. In v19 both passes evaluate synchronously. A thread-count ceiling cannot reserve CPU affinity or guarantee UI response.
+
+- **4–5 • Viewport and refinement v20.** [Performance guide](performance.md) and [ADR 024](decisions/024-viewport.md). Nitrous mode retains the full evaluated mesh and selects indexed wire bounds per view. Progressive mode can compute the second pass on a CPU snapshot.
+  - MSVC and GCC passed 25/25 CPU suites each and 30 consecutive floor.viewport runs each. The native build passed 26/26 including the offscreen Qt suite.
+  - All 19 plug-in Batch workflows passed across 36 process stages including 17 reloads. Max Batch matched full and Nitrous meshes and Scanline pixels, restored the scene in a fresh process and refined a 1,920-face sample to 19,200 faces. It verified stale edit rejection, disabled background work and refinement with the cache set to zero.
+  - A separate scripted 3ds Max 2027.1 camera test at 3264 × 1600 verified one upload of 1,152 segments, 12 distant draw calls and cyan pixels, then a return to full display. The stack retained 19,200 faces. This verifies hardware display on one configuration. Geometry generation remains on the CPU.
+  - Next, profile frame time and peak memory, test simultaneous views, downstream modifiers, device reset and large scenes. Keep other renderers and GPU drivers unverified until exercised.
+
+- **4–5 • Adaptive viewport instances v21.** [ADR 025](decisions/025-instancing.md) and the [performance guide](performance.md) cover spatial splits, instance reuse, per-view hysteresis, culling and expanded background eligibility.
+  - MSVC and GCC each passed 25 CPU suites and 30 repeated viewport runs. The native build passed 26 suites. All 19 Max Batch workflows passed across 36 process stages, including layer edits and spline cutout refinement, Scanline parity and 17 reloads.
+  - Scripted Max 2027.1 verified full and proxy decisions at the same 549 px extent depending on direction. A pivot edit replaced 1 of 16 batches. Crossing a viewport edge culled 5 groups and restored all 960 instances on return.
+  - The 10,000-panel fixture retained 200,000 triangles in the stack. Median times over three sets of 12 scripted camera redraws were 98 ms Full and 95 ms Nitrous. This narrow difference on one workstation does not establish a general speedup.
+  - Next, test mixed viewport layouts, device resets and larger scenes. Measure memory, expensive material workloads and redraw variation before tuning the group limit. Projection and captured guides still refine on the host.
 
 ## Public source
 
