@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v23 | Viewport profiling, shared mesh streams, consolidated wire draws, per-panel material and UV batches and 100,000-panel scene tests |
 | v22 | Detailed Nitrous instances, UV and material-aware grouping, three camera ranges and a per-layout GPU detail budget |
 | v21 | Adaptive camera thresholds, spatially grouped GPU instances, frustum culling, partial GPU updates and background refinement for layers and spline cuts |
 | v20 | Camera-dependent Nitrous wire previews and optional background refinement for progressive layouts |

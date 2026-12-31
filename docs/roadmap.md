@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v22
+## Milestone status through v23
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -125,6 +125,12 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - Max 2027.1 switched between three display levels. The scripted checker used one prototype for 960 placements, with channels 1 and 4 uploaded. Mean absolute RGB difference against native display was 8.77 on a 0–255 scale across the central 240 × 180 pixels. Clipped panels produced a second prototype. A Multi/Sub-Object material selected native geometry.
   - A 1 MiB budget declined the 10,000-panel detail plan. At 32 MiB the SDK buffer contained 10,000 instances, estimated at 1,255 KiB with the prototype. Explicit cache clearing rebuilt the set. Detailed redraw took 103 ms versus 100 ms native for 12 camera steps in this run.
   - Next, profile upload latency, renderer contention and resident memory across simultaneous views. Verify device recovery, additional material types, driver configurations and high-DPI UI. Keep full native mesh fallback available.
+
+- **4–5 • Profiling and incremental display v23.** [ADR 027](decisions/027-viewport-profiling.md) and the [performance guide](performance.md#profiling-a-layout) document stream matching, material batches, wire consolidation and timing.
+  - MSVC and GCC each passed 25/25 CPU suites and 30 repeated viewport runs. Native CTest passed 26/26 including offscreen Qt. All 19 Max Batch workflows passed across 36 stages including 17 fresh-process reloads.
+  - The Max 2027.1 camera workflow checked weighted submaterials and UV jitter against native display. A UV edit reused 16 streams and replaced 4 across four batches. A fully visible 16-chunk preview used one render item. The opt-in wire timing path returned 511 uncalibrated GPU samples.
+  - The ten-layout scene held 100,000 detailed placements and two million triangles. Median host time for 12 redraws was 109 ms. Single-layout detailed redraw remained slower than native in this run. CPU grouping of repeated flat panels improved on both compilers. See the benchmark tables for scope.
+  - Next, measure memory peaks and long-running cache behavior, check additional GPUs and simultaneous views, and profile expensive textured scenes. A single modifier retains its existing limits. Full Max mesh conversion and mixed-ID panel fallback remain.
 
 ## Public source
 

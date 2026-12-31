@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v22. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v23. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -23,9 +23,9 @@ Open **Performance and instances** on Tecton Floor v22. Start with **Progressive
 
 **GPU detail MB** sets the estimated buffer allowance per evaluated layout (default 32 MiB, maximum 256 MiB). Zero disables the middle level. The allowance excludes the full Max mesh, wire buffers, CPU planning, driver overhead and render items still held by Max. Use **Clear caches** to request a fresh evaluation. Visible geometry can immediately refill the cache.
 
-At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Distinct UV offsets or material IDs can prevent sharing. A Multi/Sub-Object material, unsupported vertex streams, a layout without repeats, or exceeding the limits selects the native mesh. The planner accepts at most 20,000 placements, 128 distinct prototypes and one million triangles. Unassigned nodes use a flat object color in the middle range.
+At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Use the existing weighted IDs with a Max Multi/Sub-Object material to vary panel finishes. For a different texture placement on each panel, set panel UV mapping and adjust jitter and the surface seed. When too many panels have unique attributes, the planner packs their actual corner streams into batches by material. This costs more memory than sharing identical geometry. A panel using multiple submaterials, a missing or nested submaterial, unsupported streams or an over-budget layout uses native display. The planner accepts at most 20,000 placements, 128 batches and one million triangles. Unassigned nodes use a flat object color in the middle range.
 
-Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
+Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
 **Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar or path layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Captured guide data and mesh projection still use foreground evaluation. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
 
@@ -78,6 +78,14 @@ format "Detail % workers % built % reused % cache KB %\n" pat.lastPreviewDetail 
 
 The last detail code reports 0 for full, 1 for draft, 2 for boxes, 3 for a progressive sample and 4 for a Nitrous-capable mesh. The two commented commands explicitly clear caches or add nodes. Baking returns the number of created nodes, or zero on failure.
 
+## Profiling a layout
+
+The Performance rollout shows host generation and mesh conversion times in milliseconds. Use the read-only fields below for a breakdown. Start with a cold evaluation, then change only one setting. An edit to one UV channel should normally reuse index, position, normal and other unchanged UV buffers. Changes that reorder panels or alter topology can invalidate more streams.
+
+The adapter retains one set of immutable streams per modifier. It compares their bytes before reuse. **Clear caches** drops the retained generation and requests reevaluation. The hardware budget is an admission estimate. Matching also needs CPU copies of vertex data, and Max may still hold previous display items.
+
+**Profile wire GPU ticks** is optional and off by default. It samples wire draws without waiting on the GPU. A result can arrive several redraws later or stay unavailable on unsupported devices. The public SDK does not supply a matching timestamp frequency and disjoint status here. Treat raw ticks as diagnostic only. They cannot establish elapsed milliseconds or be compared across devices. Shaded timing uses the host preparation clock.
+
 ### Reading preview diagnostics
 
 | Read-only property | Meaning |
@@ -90,6 +98,14 @@ The last detail code reports 0 for full, 1 for draft, 2 for boxes, 3 for a progr
 | `detailPrototypes` / `detailBufferInstances` | Cached triangle meshes and placements verified in SDK instance buffers |
 | `detailCacheKB` / `detailUploads` | Estimated KiB and cumulative prototype uploads on the current evaluation |
 | `detailUVMask` | Uploaded UV channels as bits 0–3. For example, 9 indicates channels 1 and 4 |
+| `generationUS` / `conversionUS` | Host generation or retrieval and conversion of the evaluated mesh, in microseconds |
+| `previewPlanUS` / `previewWireUS` | Proxy and detail planning, then preparation of wire chunks |
+| `previewDetailUS` / `previewViewUS` | Last detailed batch preparation and last per-view callback in microseconds. These intervals can overlap |
+| `previewItems` | Render items selected by the custom display path. Native display reports zero |
+| `detailStreamHits` / `detailStreamWrites` | Reused and replaced position, normal, UV or index buffers on the last detail build |
+| `detailStreamKB` | KiB of retained stream payload before SDK overhead |
+| `detailPackedPanels` / `detailMaterials` | Panels combined into material batches and number of resolved submaterials |
+| `wireGPUTicks` / `wireGPUSamples` | Last raw device delta and completed sample count with `profileGPU` enabled |
 | `previewPixelSpan` | Estimated diagonal in viewport pixels before switching detail |
 | `previewLOD` | 0 no decision, 1 detailed mesh, 2 wire bounds, 3 detailed instances. Reports the most recently evaluated view |
 
@@ -100,6 +116,19 @@ Use the [full-host camera test](max2027.md) to distinguish a prepared preview fr
 Run `./scripts/test-nitrous.ps1` separately from Batch. The [full-host runner](max2027.md) uses a 10,000-panel layout with 200,000 triangles and a distant camera. After warming each mode it times three sets of 12 horizontal camera steps, including complete redraw and message processing. A v21 local 3264 × 1600 run took a median 98 ms in Full and 95 ms in Nitrous with 10,000 box instances and 32 batches. These figures describe scripted host time. The small difference may reflect run-to-run variation. They exclude the initial geometry build and do not predict interactive FPS.
 
 The v22 run used the same 10,000-panel fixture and timed a second camera range. Medians for 12 redraws were 102 ms native and 94 ms wire at distance, then 100 ms native and 103 ms instanced at middle distance. The detail pass reused one mesh for all 10,000 placements. These results show no consistent redraw advantage. Check the intended scene before selecting a mode.
+
+## Large scenes
+
+Run `floor_tests scale_benchmark` on each CPU build and `./scripts/test-nitrous.ps1` in a separate session. Both fixtures retain ten independent layouts with 10,000 panels each. The CPU test uses flat boxes (1.2 million triangles). The Max scene uses beveled panels (2 million triangles). These tests do not exercise 100,000 panels in a single modifier.
+
+The local v23 CPU run measured the following medians per 10,000-panel layout. The planning columns compare runs before and after adding the exact consecutive-panel check on this fixture.
+
+| Compiler | Build | Earlier planning | Updated planning |
+| --- | ---: | ---: | ---: |
+| MSVC | 13.22 ms | 14.34 ms | 1.77 ms |
+| GCC | 9.81 ms | 6.62 ms | 1.08 ms |
+
+In Max 2027.1 at 3264 × 1600, the ten layouts took 196 ms to set up and snapshot in the running session. Detail buffers held 100,000 placements and the estimated total was 12,550 KiB. Twelve camera redraws took a median 109 ms. For a single 10,000-panel layout, the distant comparison was 102 ms native versus 86 ms wire. The middle range was 95 ms native versus 101 ms detail. Results depend on materials, visibility, driver and host load. No universal frame-rate gain is established.
 
 ## Reproduce the measurements
 

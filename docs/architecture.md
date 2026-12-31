@@ -69,3 +69,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 025](decisions/025-instancing.md) introduces stable spatial grouping and conservative bounds tests in the CPU library. The adapter retains immutable instance batches across edits and selects visible batches independently per view. Progressive evaluation also accepts copied layer and cutout inputs.
 
 [ADR 026](decisions/026-detail.md) adds an intermediate triangle display level. The core groups exact translated copies and estimates buffer requirements. The Max adapter reads final corner normals and maps, builds instance data and retains native mesh display for unsupported materials or layouts.
+
+[ADR 027](decisions/027-viewport-profiling.md) separates exact repeated meshes from packed material batches. GPU stream reuse and optional wire timestamp queries belong to the Max adapter. Profile generation, planning, conversion and view callbacks separately using the [performance guide](performance.md).
