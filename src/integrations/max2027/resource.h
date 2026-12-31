@@ -124,3 +124,5 @@
 #define PERF_CLEAR 392
 #define PERF_STATUS 393
 #define PERF_BAKE 394
+#define VIEW_PROGRESS 395
+#define PERF_MAX 396

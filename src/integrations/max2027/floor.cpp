@@ -9,6 +9,8 @@
 #include "resource.h"
 #include "window.hpp"
 #include <MeshNormalSpec.h>
+#include <QCoreApplication>
+#include <QThread>
 #include <algorithm>
 #include <atomic>
 #include <bitmap.h>
@@ -161,7 +163,8 @@ enum Field {
     panelsBuilt,
     panelsReused,
     panelMemory,
-    displayDetail
+    displayDetail,
+    maximumPerformance
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -172,6 +175,7 @@ class PatternDialog final : public ParamMap2UserDlgProc {
 PatternDialog dialog;
 class FeedbackAccessor final : public PBAccessor {
   public:
+    void Set(PB2Value&, ReferenceMaker*, ParamID, int, TimeValue) override;
     void Get(PB2Value&, ReferenceMaker*, ParamID, int, TimeValue, Interval&) override;
 };
 FeedbackAccessor accessor;
@@ -191,7 +195,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,18,0,8,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,19,0,8,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
@@ -200,9 +204,10 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     5,ID_OPENINGS,IDS_OPENINGS,0,0,&dialog,
     6,ID_CONFORM,IDS_CONFORM,0,0,&dialog,
     7,ID_PERF,IDS_PERF,0,0,&dialog,
-    workerCount,L"workerCount",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,8,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,WORK_EDIT,WORK_SPIN,1.f,p_end,
+    workerCount,L"workerCount",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,4096,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,WORK_EDIT,WORK_SPIN,1.f,p_end,
+    maximumPerformance,L"maximumPerformance",TYPE_BOOL,P_TRANSIENT|P_RESET_DEFAULT,IDS_PERF,p_accessor,&accessor,p_ui,7,TYPE_SINGLECHECKBOX,PERF_MAX,p_end,
     panelCacheMB,L"panelCacheMB",TYPE_INT,0,IDS_PERF,p_default,16,p_range,0,128,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,CACHE_EDIT,CACHE_SPIN,1.f,p_end,
-    viewportQuality,L"viewportQuality",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,2,p_ui,7,TYPE_RADIO,3,VIEW_FULL,VIEW_AUTO,VIEW_BOX,p_vals,0,1,2,p_end,
+    viewportQuality,L"viewportQuality",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,3,p_ui,7,TYPE_RADIO,4,VIEW_FULL,VIEW_AUTO,VIEW_BOX,VIEW_PROGRESS,p_vals,0,1,2,3,p_end,
     proxyLimit,L"proxyLimit",TYPE_INT,0,IDS_PERF,p_default,1000,p_range,1,20000,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,PROXY_EDIT,PROXY_SPIN,1.f,p_end,
     pauseGeneration,L"pauseGeneration",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PERF_PAUSE,p_end,
     usedWorkers,L"lastWorkerCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -976,8 +981,10 @@ class FloorMod final : public Modifier {
     }
     RefResult NotifyRefChanged(const Interval&, RefTargetHandle target, PartID&, RefMessage msg,
                                BOOL) override {
-        if (block && target == block && msg == REFMSG_CHANGE)
+        if (block && target == block && msg == REFMSG_CHANGE) {
+            ++revision;
             params.InvalidateUI(block->LastNotifyParamID());
+        }
         return REF_SUCCEED;
     }
 
@@ -992,7 +999,43 @@ class FloorMod final : public Modifier {
     };
     std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting};
-    std::atomic<bool> directInput{false};
+    std::atomic<bool> directInput{false}, allowAll{false};
+    std::atomic<unsigned long long> revision{1}, complete{0}, queued{0};
+    void NotifyInputChanged(const Interval& interval, PartID part, RefMessage msg,
+                            ModContext* context) override {
+        if (msg == REFMSG_CHANGE)
+            ++revision;
+        Modifier::NotifyInputChanged(interval, part, msg, context);
+    }
+    bool refine(unsigned long long version) {
+        if (!block || version != revision || complete == version || baking.load() ||
+            TestAFlag(A_PLUGIN1))
+            return false;
+        auto t = GetCOREInterface()->GetTime();
+        if (block->GetInt(viewportQuality, t) != 3 || block->GetInt(pauseGeneration, t))
+            return false;
+        complete = version;
+        NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+        GetCOREInterface()->RedrawViews(t);
+        return true;
+    }
+    void schedule(unsigned long long version) {
+        if (queued.exchange(version) == version)
+            return;
+        auto token = Animatable::GetHandleByAnim(this);
+        QTimer::singleShot(350, QCoreApplication::instance(), [token, version] {
+            try {
+                auto* anim = Animatable::GetAnimByHandle(token);
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != floor_id)
+                    return;
+                auto* mod = static_cast<FloorMod*>(anim);
+                auto expected = version;
+                if (mod->queued.compare_exchange_strong(expected, 0))
+                    mod->refine(version);
+            } catch (...) {
+            }
+        });
+    }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
     std::atomic<unsigned> baking{0};
@@ -1194,6 +1237,10 @@ class FloorMod final : public Modifier {
         if (interactive && block->GetInt(pauseGeneration, t))
             return cancel_error;
         int quality = interactive ? block->GetInt(viewportQuality, t) : 0;
+        auto version = revision.load();
+        auto* app = QCoreApplication::instance();
+        bool progressive =
+            quality == 3 && complete != version && app && QThread::currentThread() == app->thread();
         int maxBoxes = std::clamp(block->GetInt(proxyLimit, t), 1, 20000);
         bool draft = interactive && (block->GetInt(viewportDraft, t) || quality == 2);
         bool direct = os->obj->SuperClassID() != SHAPE_CLASS_ID;
@@ -1318,14 +1365,17 @@ class FloorMod final : public Modifier {
             proxy = estimate > maxBoxes;
             draft = draft || proxy || estimate > maxBoxes * .25;
         }
-        detailMode = proxy ? 2 : draft ? 1 : 0;
+        detailMode = progressive ? 3 : proxy ? 2 : draft ? 1 : 0;
         if (draft) {
             options.path.tolerance = std::max(options.path.tolerance, 2.);
             options.edges = {};
             options.surface = {};
         }
         tectonkit::Execution run;
-        run.workers = unsigned(std::clamp(block->GetInt(workerCount, t), 0, 8));
+        run.workers = unsigned(std::clamp(block->GetInt(workerCount, t), 0, 4096));
+        run.maximum = allowAll.load();
+        if (progressive)
+            run.preview_limit = std::size_t(maxBoxes);
         run.cache_limit =
             std::size_t(std::clamp(block->GetInt(panelCacheMB, t), 0, 128)) * 1024 * 1024;
         if (!run.cache_limit)
@@ -1391,6 +1441,10 @@ class FloorMod final : public Modifier {
                 distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
         }
         auto* data = std::get_if<tectonkit::Floor>(&result);
+        if (progressive && !run.stats.sampled) {
+            progressive = false;
+            detailMode = draft ? 1 : 0;
+        }
         if (showProjection ||
             (trace.layer &&
              (data || (std::get_if<tectonkit::FloorError>(&result) &&
@@ -1399,8 +1453,14 @@ class FloorMod final : public Modifier {
                 trace.analyze(*data);
             publish(*snapshot, trace);
         }
-        if (!data)
+        if (!data) {
+            auto* error = std::get_if<tectonkit::FloorError>(&result);
+            if (progressive && error &&
+                (*error == tectonkit::FloorError::empty ||
+                 *error == tectonkit::FloorError::no_projection))
+                schedule(version);
             return diagnose(result);
+        }
         if (run.cancelled())
             return cancel_error;
         int resultStatus = diagnose(result);
@@ -1430,6 +1490,8 @@ class FloorMod final : public Modifier {
             if (i == output->NumXTCObjects())
                 output->AddXTCObject(new TriObjectNormalXTC());
         }
+        if (progressive)
+            schedule(version);
         output->UnlockObject();
         os->obj = output.release();
         workers = int(run.stats.workers);
@@ -1440,11 +1502,17 @@ class FloorMod final : public Modifier {
         return resultStatus;
     }
 };
+void FeedbackAccessor::Set(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue) {
+    if (id == maximumPerformance && owner)
+        static_cast<FloorMod*>(owner)->allowAll = (value.i != 0);
+}
 void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue time,
                            Interval& valid) {
     valid = Interval(time, time);
     auto* mod = static_cast<FloorMod*>(owner);
-    if (id >= usedWorkers && id <= displayDetail) {
+    if (id == maximumPerformance) {
+        value.i = mod && mod->allowAll.load();
+    } else if (id >= usedWorkers && id <= displayDetail) {
         value.i = !mod                 ? 0
                   : id == usedWorkers  ? mod->workers.load()
                   : id == panelsBuilt  ? mod->built.load()
@@ -1736,7 +1804,16 @@ class MotifTools final : public FPStaticInterface {
     FN_2(1, TYPE_BOOL, copyLayers, TYPE_REFTARG, TYPE_REFTARG)
     FN_1(2, TYPE_INT, bakeInstances, TYPE_INODE)
     FN_1(3, TYPE_BOOL, clearCaches, TYPE_REFTARG)
+    FN_1(4, TYPE_BOOL, refinePreview, TYPE_REFTARG)
     END_FUNCTION_MAP
+    BOOL refinePreview(RefTargetHandle owner) noexcept try {
+        if (!owner || owner->ClassID() != floor_id)
+            return FALSE;
+        auto* mod = static_cast<FloorMod*>(owner);
+        return mod->refine(mod->revision.load());
+    } catch (...) {
+        return FALSE;
+    }
     BOOL clearCaches(RefTargetHandle owner) noexcept try {
         if (!owner || owner->ClassID() != floor_id)
             return FALSE;
@@ -1863,7 +1940,8 @@ MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, 
                       L"capture", 0, TYPE_STRING, 0, 1, L"source", 0, TYPE_INODE, 1, L"copyLayers",
                       0, TYPE_BOOL, 0, 2, L"source", 0, TYPE_REFTARG, L"target", 0, TYPE_REFTARG, 2,
                       L"bakeInstances", 0, TYPE_INT, 0, 1, L"source", 0, TYPE_INODE, 3,
-                      L"clearCaches", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, p_end);
+                      L"clearCaches", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, 4,
+                      L"refinePreview", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, p_end);
 
 void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
@@ -2192,7 +2270,10 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         wchar_t line[160]{}, old[160]{};
         if (GetDlgItem(hwnd, PERF_STATUS)) {
             auto* mod = static_cast<FloorMod*>(owner);
-            const wchar_t* mode = mod->detailMode == 2   ? L"Boxes"
+            EnableWindow(GetDlgItem(hwnd, WORK_EDIT), !mod->allowAll.load());
+            EnableWindow(GetDlgItem(hwnd, WORK_SPIN), !mod->allowAll.load());
+            const wchar_t* mode = mod->detailMode == 3   ? L"Sample"
+                                  : mod->detailMode == 2 ? L"Boxes"
                                   : mod->detailMode == 1 ? L"Draft"
                                                          : L"Full";
             if (value < 0)
@@ -2276,6 +2357,12 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     return TRUE;
 }
 extern "C" {
+__declspec(dllexport) int LibShutdown() noexcept try {
+    tectonkit::shutdown_workers();
+    return TRUE;
+} catch (...) {
+    return FALSE;
+}
 __declspec(dllexport) const MCHAR* LibDescription() { return L"TECTON KIT Floor"; }
 __declspec(dllexport) int LibNumberClasses() { return 1; }
 __declspec(dllexport) ClassDesc* LibClassDesc(int i) { return i == 0 ? &descriptor : nullptr; }

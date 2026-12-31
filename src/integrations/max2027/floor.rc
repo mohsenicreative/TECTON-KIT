@@ -155,7 +155,7 @@ BEGIN
     LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
 END
 
-ID_PERF DIALOGEX 0, 0, 116, 225
+ID_PERF DIALOGEX 0, 0, 116, 292
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -163,20 +163,23 @@ BEGIN
     CONTROL "Full", VIEW_FULL, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 3, 17, 30, 11
     CONTROL "Auto", VIEW_AUTO, "Button", BS_AUTORADIOBUTTON, 36, 17, 34, 11
     CONTROL "Boxes", VIEW_BOX, "Button", BS_AUTORADIOBUTTON, 73, 17, 41, 11
-    RTEXT "Box limit", -1, 1, 34, 58, 9
-    CONTROL "", PROXY_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 32, 42, 11
-    CONTROL "", PROXY_SPIN, "SpinnerControl", 0, 105, 32, 8, 11
-    RTEXT "Workers", -1, 1, 49, 58, 9
-    CONTROL "", WORK_EDIT, "CustEdit", WS_TABSTOP, 62, 47, 42, 11
-    CONTROL "", WORK_SPIN, "SpinnerControl", 0, 105, 47, 8, 11
-    RTEXT "Panel cache MB", -1, 1, 64, 58, 9
-    CONTROL "", CACHE_EDIT, "CustEdit", WS_TABSTOP, 62, 62, 42, 11
-    CONTROL "", CACHE_SPIN, "SpinnerControl", 0, 105, 62, 8, 11
-    LTEXT "0 workers = automatic", -1, 4, 78, 109, 10
-    CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 91, 110, 11
-    LTEXT "Hold Esc to cancel an edit.", -1, 4, 105, 110, 10
-    PUSHBUTTON "Clear caches", PERF_CLEAR, 3, 118, 110, 15
-    LTEXT "", PERF_STATUS, 4, 138, 108, 42
-    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 181, 110, 16
-    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 201, 108, 23
+    CONTROL "Progressive", VIEW_PROGRESS, "Button", BS_AUTORADIOBUTTON, 3, 30, 106, 11
+    RTEXT "Box / sample limit", -1, 1, 46, 58, 9
+    CONTROL "", PROXY_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 44, 42, 11
+    CONTROL "", PROXY_SPIN, "SpinnerControl", 0, 105, 44, 8, 11
+    RTEXT "Workers", -1, 1, 62, 58, 9
+    CONTROL "", WORK_EDIT, "CustEdit", WS_TABSTOP, 62, 60, 42, 11
+    CONTROL "", WORK_SPIN, "SpinnerControl", 0, 105, 60, 8, 11
+    LTEXT "0 = Auto (reserves 1 thread)", -1, 4, 76, 110, 11
+    CONTROL "Maximum Performance", PERF_MAX, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 89, 110, 12
+    LTEXT "Save first! Maximum can use all CPU threads and make Max unresponsive.", -1, 5, 103, 106, 32
+    RTEXT "Panel cache MB", -1, 1, 139, 58, 9
+    CONTROL "", CACHE_EDIT, "CustEdit", WS_TABSTOP, 62, 137, 42, 11
+    CONTROL "", CACHE_SPIN, "SpinnerControl", 0, 105, 137, 8, 11
+    CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 153, 110, 11
+    LTEXT "Hold Esc to cancel an edit.", -1, 4, 168, 110, 10
+    PUSHBUTTON "Clear caches", PERF_CLEAR, 3, 181, 110, 15
+    LTEXT "", PERF_STATUS, 4, 201, 108, 42
+    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 244, 110, 16
+    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 264, 108, 23
 END
