@@ -11,6 +11,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPainter>
@@ -120,9 +121,10 @@ void Preview::request(std::function<void()> fn) {
         return;
     }
     bool burst = timer->isActive();
-    if (burst && !fast->isActive())
-        fast->start(45);
-    timer->start(burst ? 220 : 85);
+    bool slow = lastFullMs > 120;
+    if ((burst || slow) && !fast->isActive())
+        fast->start(slow ? 90 : 45);
+    timer->start(slow ? std::clamp(lastFullMs, 300, 800) : burst ? 220 : 85);
 }
 void Preview::clear(const QString& message) {
     if (legend)
@@ -331,9 +333,17 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     const bool weights = heat && heat->isChecked();
     if (weights && !layer)
         return clear("Select a distribution layer to see its weights.");
+    QElapsedTimer latency;
+    latency.start();
     inspection.layer = layer;
-    if (coarse)
+    inspection.execution = coarse ? &draftRun : &fullRun;
+    inspection.execution->workers = 4;
+    inspection.execution->cache_limit = 4 * 1024 * 1024;
+    if (coarse) {
         g.edges = {};
+        g.surface = {};
+        g.path.tolerance = std::max(g.path.tolerance, 2.);
+    }
     auto result = generate_floor(rings, g, 16 * 1024 * 1024, &inspection);
     if (auto* error = std::get_if<FloorError>(&result);
         error && *error == FloorError::empty && weights && !inspection.probes.empty())
@@ -406,6 +416,8 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
                        .arg(inspection.incomplete ? " (partial scan)" : "");
     if (coarse)
         summary = "Fast draft   /   Edges and overlap checks pending";
+    if (!coarse)
+        lastFullMs = int(std::min<qint64>(latency.elapsed(), 10000));
     stats->setText(summary);
 } catch (...) {
     clear("Preview unavailable.");

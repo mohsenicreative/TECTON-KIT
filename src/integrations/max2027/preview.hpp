@@ -6,7 +6,7 @@
 #pragma once
 #include "editor.hpp"
 #include <QWidget>
-#include <tectonkit/generators/inspection.hpp>
+#include <tectonkit/generators/execution.hpp>
 class QPushButton;
 class QLabel;
 class QTimer;
@@ -26,6 +26,8 @@ class Preview final : public QWidget {
     QPushButton *manual, *heat = nullptr, *overlaps;
     bool coarse = false;
     Inspection inspection;
+    Execution fullRun, draftRun;
+    int lastFullMs = 0;
     std::function<void()> refresh;
 };
 } // namespace tectonkit::editor
