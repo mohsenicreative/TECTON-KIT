@@ -6,14 +6,118 @@
 #include "jobs.hpp"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <map>
+#include <mutex>
 #include <system_error>
 #include <thread>
 #include <tuple>
 
 namespace tectonkit {
 namespace {
+// One shared set of helper threads. A ticket stays on the caller's stack until
+// its final helper has released it. Workers never invoke Max, Qt or the caller poll.
+struct Ticket {
+    const std::function<void()>& run;
+    unsigned unclaimed = 0, outstanding = 0;
+    Ticket* next = nullptr;
+};
+class WorkerPool {
+    std::mutex mutex;
+    std::condition_variable ready, done;
+    std::vector<std::jthread> threads;
+    Ticket* head = nullptr;
+    unsigned active = 0;
+    bool stopping = false;
+    void serve() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            ready.wait(lock, [&] { return stopping || head; });
+            if (!head)
+                return;
+            Ticket* ticket = head;
+            if (!--ticket->unclaimed)
+                head = ticket->next;
+            lock.unlock();
+            ticket->run();
+            lock.lock();
+            if (!--ticket->outstanding)
+                done.notify_all();
+        }
+    }
+
+  public:
+    ~WorkerPool() { shutdown(); }
+    void shutdown() {
+        std::unique_lock lock(mutex);
+        stopping = true;
+        ready.notify_all();
+        done.wait(lock, [&] { return active == 0; });
+        lock.unlock();
+        for (auto& thread : threads)
+            thread.join();
+        lock.lock();
+        threads.clear();
+    }
+    unsigned size() {
+        std::lock_guard lock(mutex);
+        return unsigned(threads.size());
+    }
+    bool dispatch(unsigned requested, unsigned ceiling, Execution& run,
+                  const std::function<void()>& caller, const std::function<void()>& helper) {
+        std::unique_lock lock(mutex);
+        // Reserve capacity across simultaneous evaluations, including their callers.
+        auto& stats = run.stats;
+        while (!stopping && active >= ceiling) {
+            done.wait_for(lock, std::chrono::milliseconds(8));
+            lock.unlock();
+            if (run.cancelled())
+                return false;
+            lock.lock();
+        }
+        unsigned want = std::min(requested, ceiling > active ? ceiling - active : 1u);
+        if (stopping) {
+            lock.unlock();
+            stats.workers = 1;
+            caller();
+            return true;
+        }
+        while (threads.size() + 1 < want) {
+            try {
+                threads.emplace_back([this] { serve(); });
+            } catch (const std::system_error&) {
+                break;
+            } catch (const std::bad_alloc&) {
+                break;
+            }
+        }
+        unsigned helpers = std::min(want - 1, unsigned(threads.size()));
+        Ticket ticket{helper, helpers, helpers, head};
+        stats.workers = helpers + 1;
+        active += helpers + 1;
+        if (helpers) {
+            head = &ticket;
+            if (helpers * 2 >= threads.size())
+                ready.notify_all();
+            else
+                for (unsigned i = 0; i < helpers; i++)
+                    ready.notify_one();
+        }
+        lock.unlock();
+        caller();
+        lock.lock();
+        done.wait(lock, [&] { return ticket.outstanding == 0; });
+        active -= helpers + 1;
+        done.notify_all();
+        return true;
+    }
+};
+WorkerPool& pool() {
+    static WorkerPool shared;
+    return shared;
+}
 struct Piece {
     detail::Job job;
     Floor floor;
@@ -60,6 +164,22 @@ void append(Floor& dst, const Floor& src) {
     dst.reduced_edges += src.reduced_edges;
 }
 } // namespace
+unsigned worker_limit(unsigned logical, unsigned requested, bool maximum, std::size_t pending,
+                      std::size_t scratch) noexcept {
+    if (!pending)
+        return 0;
+    auto ceiling = maximum ? std::max(1u, logical) : logical > 1 ? logical - 1 : 1u;
+    if (!maximum && requested)
+        ceiling = std::min(ceiling, requested);
+    // Keep at least two eight-panel batches per participant. Large captured
+    // meshes also share a conservative transient scratch allowance.
+    auto useful = pending < 128 ? std::size_t(1) : pending / 16;
+    if (scratch)
+        useful = std::min(useful, std::max<std::size_t>(1, (128u << 20) / scratch));
+    return unsigned(std::min<std::size_t>(ceiling, useful));
+}
+unsigned pool_size() { return pool().size(); }
+void shutdown_workers() { pool().shutdown(); }
 class PanelCache {
   public:
     planar::Boundary boundary, mask;
@@ -110,7 +230,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         return FloorError::cancelled;
     if (jobs.empty())
         return FloorError::empty;
-    if (jobs.size() > 65536 || run.workers > 8)
+    if (jobs.size() > 65536)
         return FloorError::work_limit;
     if (trace.capture && jobs.size() != trace.probes.size())
         return FloorError::invalid_mesh;
@@ -119,8 +239,16 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         old.reset();
     std::vector<std::shared_ptr<const Piece>> results(jobs.size());
     std::vector<std::size_t> todo;
+    std::size_t stride = 1, activeIndex = 0;
+    if (run.preview_limit && jobs.size() > run.preview_limit) {
+        auto active = std::size_t(
+            std::count_if(jobs.begin(), jobs.end(), [](auto& job) { return job.active; }));
+        if (active)
+            stride = 1 + (active - 1) / run.preview_limit;
+    }
+    run.stats.sampled = stride > 1;
     for (std::size_t i = 0; i < jobs.size(); ++i) {
-        if (!jobs[i].active)
+        if (!jobs[i].active || (activeIndex++ % stride) != 0)
             continue;
         if (old && i < old->pieces.size() && old->pieces[i] && old->pieces[i]->job == jobs[i]) {
             results[i] = old->pieces[i];
@@ -176,21 +304,23 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             fail(FloorError::invalid_mesh);
         }
     };
-    auto threads =
-        run.workers ? run.workers : std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-    if (todo.size() < 128)
-        threads = 1;
-    std::vector<std::jthread> pool;
-    for (unsigned i = 1; i < threads; ++i) {
-        try {
-            pool.emplace_back(worker, false);
-        } catch (const std::system_error&) {
-            break;
+    if (!todo.empty()) {
+        auto logical = std::max(1u, std::thread::hardware_concurrency());
+        auto ceiling = run.maximum ? logical : std::max(1u, logical - 1);
+        std::size_t scratch = 0;
+        for (auto& e : g.motif.elements) {
+            auto estimate = [&](const MeshChoice& shape) {
+                scratch = std::max(scratch,
+                                   4 * (bytes(shape.mesh) + bytes(shape) + storage(shape.visible)));
+            };
+            estimate(e);
+            for (auto& a : e.alternatives)
+                estimate(a);
         }
+        auto count = worker_limit(logical, run.workers, run.maximum, todo.size(), scratch);
+        if (!pool().dispatch(count, ceiling, run, [&] { worker(true); }, [&] { worker(false); }))
+            return FloorError::cancelled;
     }
-    run.stats.workers = todo.empty() ? 0 : 1 + pool.size();
-    worker(true);
-    pool.clear();
     if (error.load() >= 0)
         return FloorError(error.load());
     run.stats.generated = todo.size();
@@ -224,6 +354,17 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                     next->pieces[i] = item;
                     run.stats.retained += n;
                 }
+            }
+        }
+        // Preserve matching, unshown panels so a coarse pass cannot evict an
+        // otherwise reusable layout. Never include these in the preview mesh.
+        if (!results[i] && next && stride > 1 && old && i < old->pieces.size() && old->pieces[i] &&
+            old->pieces[i]->job == jobs[i]) {
+            auto& saved = old->pieces[i];
+            auto n = sizeof(Piece) + storage(saved->job.ring) + bytes(saved->floor) + 32;
+            if (n <= run.cache_limit - run.stats.retained) {
+                next->pieces[i] = saved;
+                run.stats.retained += n;
             }
         }
         if (trace.capture) {

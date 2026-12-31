@@ -10,13 +10,22 @@
 
 namespace tectonkit {
 class PanelCache;
+// Limits include the calling thread. Only explicit Maximum may use the last logical CPU.
+unsigned worker_limit(unsigned logical, unsigned requested, bool maximum, std::size_t pending,
+                      std::size_t scratch = 0) noexcept;
+unsigned pool_size();
+void shutdown_workers();
 struct RunStats {
     std::size_t generated = 0, reused = 0, retained = 0, workers = 0;
+    bool sampled = false;
 };
 class Execution {
   public:
     // Per evaluation. Only the coordinating thread calls the optional host poll.
-    unsigned workers = 0; // Auto, at most eight including the caller.
+    unsigned workers = 0; // Auto when zero, otherwise an upper bound.
+    bool maximum = false;
+    // Zero for complete output. Positive values request an evenly sampled preview.
+    std::size_t preview_limit = 0;
     std::size_t cache_limit = 16 * 1024 * 1024;
     std::shared_ptr<const PanelCache> cache;
     std::stop_token stop;

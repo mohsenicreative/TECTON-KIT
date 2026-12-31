@@ -180,6 +180,11 @@ void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
 
 FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g, std::size_t budget,
                            Inspection* inspect) try {
+    if (inspect && inspect->execution) {
+        inspect->execution->stats = {};
+        if (!inspect->execution->cache_limit)
+            inspect->execution->cache.reset();
+    }
     if (cancelled(inspect))
         return FloorError::cancelled;
     if (inspect)
@@ -225,8 +230,10 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
     const Tick u = ticks(g.origin_u_mm), v = ticks(g.origin_v_mm),
                minimum = ticks(g.minimum_cut_mm);
     CutFilter filter(r);
-    std::size_t count = 0, discarded = 0;
+    std::size_t count = 0, discarded = 0, tiles = 0;
+    auto preview = inspect && inspect->execution ? inspect->execution->preview_limit : 0;
     if (!traverse(r, w, d, gap, g, u, v, h, [&](const Tile& tile) {
+            ++tiles;
             const auto& kept = filter.apply(r, tile, minimum, discarded);
             for (auto j = tile.y.first; j < tile.y.end; ++j)
                 for (auto i = tile.x.first; i < tile.x.end; ++i)
@@ -236,6 +243,23 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
         return FloorError::work_limit;
     if (!count)
         return FloorError::empty;
+    std::size_t stride = preview && tiles ? 1 + (tiles - 1) / preview : 1, index = 0;
+    if (stride > 1) {
+        inspect->execution->stats.sampled = true;
+        count = 0;
+        traverse(r, w, d, gap, g, u, v, h, [&](const Tile& tile) {
+            if (index++ % stride)
+                return;
+            const auto& kept = filter.apply(r, tile, minimum, discarded);
+            for (auto j = tile.y.first; j < tile.y.end; ++j)
+                for (auto i = tile.x.first; i < tile.x.end; ++i)
+                    if (kept.filled(i, j))
+                        ++count;
+        });
+        if (!count)
+            return FloorError::empty;
+        index = 0;
+    }
     if (count > budget / bytes_per_cell)
         return FloorError::budget;
     Floor out;
@@ -254,6 +278,8 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
             failure = FloorError::cancelled;
             return;
         }
+        if (index++ % stride)
+            return;
         auto first = out.mesh.triangles.size(), start = out.mesh.vertices.size();
         const auto& kept = filter.apply(r, tile, minimum, out.discarded_pieces);
         emit(out, kept, tile, static_cast<double>(tile.height) / planar::ticks_per_mm, cache);

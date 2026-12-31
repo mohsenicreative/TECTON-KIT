@@ -1051,15 +1051,17 @@ void execution_tests(bool benchmark) {
     execution.cache_limit = 64 * 1024 * 1024;
     auto parallel = run(&trace);
     match(reference, parallel);
-    CHECK(execution.stats.workers == 4 && execution.stats.generated >= 960 &&
-          execution.stats.reused == 0);
+    const auto logical = std::max(1u, std::thread::hardware_concurrency());
+    CHECK(execution.stats.workers == worker_limit(logical, 4, false, 960) &&
+          execution.stats.generated >= 960 && execution.stats.reused == 0);
     auto built = execution.stats.generated;
     match(reference, run(&trace));
     CHECK(execution.stats.generated == 0 && execution.stats.reused == built &&
           execution.stats.retained <= execution.cache_limit);
     if (benchmark) {
-        for (int mode = 0; mode < 4; ++mode) {
-            execution.workers = mode == 1 ? 1 : 4;
+        for (int mode = 0; mode < 7; ++mode) {
+            execution.workers = mode == 1 ? 1 : mode == 4 ? 8 : mode >= 5 ? 0 : 4;
+            execution.maximum = mode == 6;
             std::vector<double> times;
             for (int i = 0; i < 5; ++i) {
                 if (mode != 3)
@@ -1072,10 +1074,77 @@ void execution_tests(bool benchmark) {
                 match(reference, f);
             }
             std::sort(times.begin(), times.end());
-            std::cout << "mode " << mode << " median ms " << times[2] << " faces "
-                      << reference.mesh.triangles.size() << std::endl;
+            std::cout << "workers " << execution.stats.workers << " mode " << mode << " median ms "
+                      << times[2] << " faces " << reference.mesh.triangles.size() << std::endl;
         }
+        execution.maximum = false;
+        std::vector<double> samples, finishes;
+        for (int i = 0; i < 5; i++) {
+            execution.cache.reset();
+            execution.preview_limit = 96;
+            auto before = std::chrono::steady_clock::now();
+            auto sample = run(&trace);
+            auto first = std::chrono::steady_clock::now();
+            CHECK(execution.stats.sampled && sample.occupied_tiles <= 96);
+            execution.preview_limit = 0;
+            auto final = run(&trace);
+            auto last = std::chrono::steady_clock::now();
+            CHECK(execution.stats.reused > 0);
+            match(reference, final);
+            samples.push_back(std::chrono::duration<double, std::milli>(first - before).count());
+            finishes.push_back(std::chrono::duration<double, std::milli>(last - first).count());
+        }
+        std::sort(samples.begin(), samples.end());
+        std::sort(finishes.begin(), finishes.end());
+        std::cout << "Sample median ms " << samples[2] << " refine median ms " << finishes[2]
+                  << std::endl;
         return;
+    }
+    CHECK(worker_limit(32, 0, false, 960) == 31);
+    CHECK(worker_limit(32, 99, false, 960) == 31);
+    CHECK(worker_limit(32, 0, true, 960) == 32);
+    CHECK(worker_limit(128, 0, false, 8192) == 127);
+    CHECK(worker_limit(32, 0, false, 128) == 8);
+    CHECK(worker_limit(32, 0, false, 960, 16u << 20) == 8);
+    CHECK(worker_limit(1, 0, false, 960) == 1 && worker_limit(0, 0, false, 960) == 1);
+    CHECK(worker_limit(32, 0, false, 0) == 0 && worker_limit(32, 0, true, 12) == 1);
+    execution.workers = 0;
+    execution.cache.reset();
+    execution.preview_limit = 96;
+    auto coarse = run(&trace);
+    CHECK(execution.stats.sampled && coarse.occupied_tiles > 0 && coarse.occupied_tiles <= 96);
+    CHECK(execution.stats.generated <= 96);
+    execution.preview_limit = 0;
+    match(reference, run(&trace));
+    CHECK(execution.stats.reused > 0 && execution.stats.generated > 0);
+    execution.preview_limit = 96;
+    match(coarse, run(&trace));
+    execution.preview_limit = 0;
+    match(reference, run(&trace));
+    CHECK(execution.stats.generated == 0);
+    execution.maximum = true;
+    execution.cache.reset();
+    match(reference, run(&trace));
+    CHECK(execution.stats.workers == worker_limit(logical, 0, true, built));
+    auto pooled = pool_size();
+    CHECK(pooled + 1 >= execution.stats.workers);
+    execution.maximum = false;
+    execution.cache.reset();
+    match(reference, run(&trace));
+    CHECK(execution.stats.workers == worker_limit(logical, 0, false, built));
+    CHECK(pool_size() == pooled);
+    {
+        std::vector<std::jthread> callers;
+        for (int i = 0; i < 4; i++)
+            callers.emplace_back([&] {
+                Execution local;
+                local.workers = 6;
+                Inspection view;
+                view.execution = &local;
+                match(reference, run(&view));
+                match(reference, run(&view));
+                CHECK(!local.stats.generated);
+            });
     }
     auto cached = execution.cache;
     std::stop_source stop;
@@ -1134,12 +1203,25 @@ void execution_tests(bool benchmark) {
     CHECK(std::get<FloorError>(proxies(identical, malformed, 32)) == FloorError::invalid_mesh);
     identical.visible[0] ^= 1;
     CHECK(std::get<Instances>(instances(identical, trace)).prototypes.size() == 2);
+    g.repeat = {};
+    execution.preview_limit = 24;
+    auto gridPreview = run(&trace);
+    CHECK(execution.stats.sampled && gridPreview.occupied_tiles == 24);
+    execution.preview_limit = 2000;
+    match(run(nullptr), run(&trace));
+    CHECK(!execution.stats.sampled);
+    execution.preview_limit = 0;
+    match(run(nullptr), run(&trace));
     for (int i = 0; i <= 19; ++i) {
         g.distribution.pattern = PatternId(i);
         g.angle_degrees = 23;
         g.repeat = {};
         match(run(nullptr), run(&trace));
     }
+    shutdown_workers();
+    CHECK(pool_size() == 0);
+    match(run(nullptr), run(&trace));
+    CHECK(execution.stats.workers == 1);
 }
 void projection_benchmark() {
     TargetMesh t;
