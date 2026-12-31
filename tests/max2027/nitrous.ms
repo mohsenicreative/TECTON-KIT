@@ -209,7 +209,7 @@
         local rebuilt=probe pat cam (band*1.4) mm folder output "rebuilt"
         if rebuilt[1]!=3 or pat.detailUploads!=1 or pat.detailBufferInstances!=10000 do throw "Cache rebuild"
         if receding[1]!=3 or approaching[1]!=2 do throw "LOD hysteresis"
-        -- Ten independent layouts respect the per-modifier candidate limit.
+        -- Retain the multi-node baseline for comparison.
         local groupNodes=#(board)
         local mark=timeStamp()
         with redraw off (
@@ -236,6 +236,43 @@
         format "Scale instances % estimated detail KiB %\n" placements memory to:output
         if placements!=100000 do throw "Scale buffers"
         timedCamera board pat cam 4 (mm*100) output
+        for index=2 to 10 do delete groupNodes[index]
+        with redraw off (
+            board.pos=[0,0,0]
+            board.width=40000*mm
+            board.length=25000*mm
+            pat.edgeProfile=0
+            pat.panelCacheMB=128
+            pat.layerType[1]=6
+        )
+        mark=timeStamp()
+        local original=snapshotAsMesh board
+        format "Single cold % ms faces % verts % generation % us conversion % us cache KiB % panel KiB %\n" ((timeStamp())-mark) original.numfaces original.numverts pat.generationUS pat.conversionUS pat.meshCacheKB pat.panelCacheKB to:output
+        flush output
+        if original.numfaces!=1200000 or original.numverts!=800000 do throw "Single topology"
+        local singleView=probe pat cam (band*5) mm folder output "single"
+        if singleView[1]!=3 or pat.detailBufferInstances!=100000 do throw "Single detail"
+        mark=timeStamp()
+        marker.pos=[1000,1200,0]*mm
+        local edited=snapshotAsMesh board
+        format "Single edit % ms generation % us conversion % us reused vertices % faces % panels %\n" ((timeStamp())-mark) pat.generationUS pat.conversionUS pat.reusedVertices pat.reusedFaces pat.panelsReused to:output
+        flush output
+        if edited.numfaces!=1200000 or pat.reusedVertices<790000 or pat.reusedVertices>=800000 or pat.reusedFaces<1190000 or pat.reusedFaces>=1200000 do throw "Single edit reuse"
+        if pat.panelsReused<99000 do throw "Single panel reuse"
+        timedCamera board pat cam 4 (mm*100) output
+        pat.panelCacheMB=0
+        local cold=snapshotAsMesh board
+        if pat.meshCacheKB!=0 or cold.numfaces!=edited.numfaces or cold.numverts!=edited.numverts do throw "Single cache eviction"
+        local changed=0
+        for i=1 to edited.numverts do (
+            if (getVert edited i)!=(getVert original i) do changed+=1
+            if (getVert edited i)!=(getVert cold i) do throw "Single stale position"
+        )
+        if changed==0 do throw "Single missing edit"
+        for i=1 to edited.numfaces do (
+            if (getFace edited i)!=(getFace cold i) do throw "Single stale face"
+        )
+        format "Single verified % changed vertices against cold rebuild\n" changed to:output
         format "TECTON_PASS nitrous\n" to:output
     ) catch (format "FAILED %\n" (getCurrentException()) to:output)
     close output
