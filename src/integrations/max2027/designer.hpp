@@ -17,5 +17,7 @@ std::wstring encode(const Design& value);
 bool load(const std::wstring& path, Design& value);
 bool save(const std::wstring& path, const Design& value);
 using Capture = std::function<bool(unsigned, Element&)>;
-bool edit(Design&, const std::vector<editor::Node>&, const Capture&, int seed);
+bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture& capture, int seed,
+          const std::wstring& modulePath = {});
+bool browse(Design&, const std::wstring& directory, int seed);
 } // namespace tectonkit::designer

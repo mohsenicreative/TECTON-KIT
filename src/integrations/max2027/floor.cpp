@@ -278,6 +278,29 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         const auto mask = floor.visible[i];
         face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
     }
+    int maps = 0;
+    for (auto& range : floor.surfaces)
+        maps += int(range.uv.vertices.size());
+    if (maps) {
+        if (!target.setNumTVerts(maps + 1) || !target.setNumTVFaces(nf))
+            return false;
+        target.tVerts[0] = UVVert(0, 0, 0);
+        for (int i = 0; i < nf; ++i)
+            target.tvFace[i].setTVerts(0, 0, 0);
+    }
+    int next = 1;
+    for (auto& range : floor.surfaces) {
+        auto first = int(range.first_face);
+        for (int i = 0; i < int(range.materials.size()); ++i)
+            target.faces[first + i].setMatID(range.materials[i]);
+        int base = next;
+        for (auto p : range.uv.vertices)
+            target.tVerts[next++] = UVVert(float(p.x), float(p.y), float(p.z));
+        for (int i = 0; i < int(range.uv.triangles.size()); ++i) {
+            auto [a, b, c] = range.uv.triangles[i];
+            target.tvFace[first + i].setTVerts(base + a, base + b, base + c);
+        }
+    }
     target.InvalidateTopologyCache();
     target.InvalidateGeomCache();
     return true;
@@ -860,22 +883,62 @@ bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try 
         return false;
     tectonkit::Mesh result;
     std::vector<std::uint8_t> visibility;
+    tectonkit::SurfaceData surface;
+    if (mesh.mapSupport(1)) {
+        const int count = mesh.getNumMapVerts(1);
+        auto* verts = mesh.mapVerts(1);
+        auto* faces = mesh.mapFaces(1);
+        if (!verts || !faces || count < 1 || count > 3 * nf || mesh.getNumMapFaces(1) != nf)
+            return false;
+        for (int i = 0; i < count; ++i)
+            surface.uv.vertices.push_back(vector_mm(verts[i], 1));
+        for (int i = 0; i < nf; ++i) {
+            auto& indices = faces[i].t;
+            surface.uv.triangles.push_back({indices[0], indices[1], indices[2]});
+        }
+    }
     for (int i = 0; i < nv; ++i)
         result.vertices.push_back(vector_mm(mesh.verts[i], 1));
     for (int i = 0; i < nf; ++i) {
         auto& f = mesh.faces[i];
+        surface.materials.push_back(f.getMatID());
         result.triangles.push_back({f.v[0], f.v[1], f.v[2]});
         visibility.push_back(static_cast<std::uint8_t>(
             (f.getEdgeVis(0) ? 1 : 0) | (f.getEdgeVis(1) ? 2 : 0) | (f.getEdgeVis(2) ? 4 : 0)));
     }
     if (!tectonkit::normalize_element(result))
         return false;
+    static_cast<tectonkit::SurfaceData&>(element) = std::move(surface);
     element.mesh = std::move(result);
     element.visible = std::move(visibility);
     return true;
 } catch (...) {
     return false;
 }
+
+// The same host-thread snapshot path is available to noninteractive authoring tools.
+// FP copies TYPE_STRING into the script value. Keep the buffer alive across the return.
+class MotifTools final : public FPStaticInterface {
+    std::wstring encoded;
+
+  public:
+    DECLARE_DESCRIPTOR(MotifTools)
+    BEGIN_FUNCTION_MAP
+    FN_1(0, TYPE_STRING, captureMotif, TYPE_INODE)
+    END_FUNCTION_MAP
+    const MCHAR* captureMotif(INode* node) noexcept try {
+        tectonkit::designer::Design design;
+        auto& e = design.motif.elements.emplace_back();
+        if (!capture_element(node, GetCOREInterface()->GetTime(), e))
+            return L"";
+        encoded = tectonkit::designer::encode(design);
+        return encoded.c_str();
+    } catch (...) {
+        return L"";
+    }
+};
+MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, nullptr, FP_CORE, 0,
+                      L"capture", 0, TYPE_STRING, 0, 1, L"source", 0, TYPE_INODE, p_end);
 
 void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
@@ -894,7 +957,10 @@ void edit_motif(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
         return node && node->TestForLoop(FOREVER, &pb) != REF_SUCCEED &&
                capture_element(node, t, element);
     };
-    if (tectonkit::designer::edit(design, scene_nodes(), capture, pb.GetInt(seed_id, t)) &&
+    wchar_t path[32768]{};
+    auto length = GetModuleFileNameW(module, path, 32768);
+    if (tectonkit::designer::edit(design, scene_nodes(), capture, pb.GetInt(seed_id, t),
+                                  std::wstring(path, length)) &&
         IsWindow(hwnd) && map.GetParamBlock() == &pb) {
         auto text = tectonkit::designer::encode(design);
         bool applied = false;

@@ -48,6 +48,40 @@ int main(int argc, char** argv) {
         d->findChild<QDoubleSpinBox*>("pitchU")->setValue(780);
         d->findChild<QComboBox*>("meshSource")->setCurrentIndex(1);
         d->findChild<QPushButton*>("Capture mesh")->click();
+        auto* add = d->findChild<QPushButton*>("Add variant");
+        add->click();
+        d->findChild<QPushButton*>("Remove variant")->click();
+        add->click();
+        auto* weight = d->findChild<QSpinBox*>("weight");
+        auto* variant = d->findChild<QComboBox*>("variant");
+        if (variant->count() != 2)
+            std::abort();
+        weight->setValue(0);
+        variant->setCurrentIndex(0);
+        weight->setValue(0);
+        if (ok->isEnabled())
+            std::abort();
+        weight->setValue(3);
+        variant->setCurrentIndex(1);
+        weight->setValue(1);
+        auto* canvas = d->findChild<QLabel*>("motifPreview");
+        list->setCurrentRow(0);
+        Qt::KeyboardModifiers keys = Qt::NoModifier;
+        auto mouse = [&](QEvent::Type type, QPointF pos) {
+            QMouseEvent event(
+                type, pos, pos, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, keys);
+            QApplication::sendEvent(canvas, &event);
+        };
+        mouse(QEvent::MouseButtonPress, {200, 140});
+        mouse(QEvent::MouseMove, {230, 130});
+        mouse(QEvent::MouseButtonRelease, {230, 130});
+        for (auto mode : {Qt::ShiftModifier, Qt::ControlModifier}) {
+            keys = mode;
+            mouse(QEvent::MouseButtonPress, {230, 130});
+            mouse(QEvent::MouseMove, {240, 125});
+            mouse(QEvent::MouseButtonRelease, {240, 125});
+        }
         if (list->currentRow() != 1 || list->count() != 2 || !ok->isEnabled() ||
             d->findChild<QLabel*>("motifPreview")->pixmap().isNull())
             std::abort();
@@ -57,11 +91,17 @@ int main(int argc, char** argv) {
         e.mesh.vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 1}};
         e.mesh.triangles = {{0, 1, 2}};
         e.visible = {5};
+        e.materials = {9};
+        e.uv.vertices = {{.125, .25, 0}, {1, 0, 0}, {1, 1, 0}};
+        e.uv.triangles = {{0, 1, 2}};
         return handle == 42;
     };
     if (!designer::edit(design, {{42, L"Test"}}, capture, 7) || design.motif.width != 780 ||
         design.motif.elements[0].size.y != 56.123456 || design.motif.elements.size() != 2 ||
-        design.motif.elements[1].size.x != 120 ||
+        design.motif.elements[1].size.x < 149 || design.motif.elements[1].angle != 10 ||
+        design.motif.elements[1].center.x < 380 || design.motif.elements[1].center.y < 175 ||
+        design.motif.elements[1].weight != 3 || design.motif.elements[1].alternatives.size() != 1 ||
+        design.motif.elements[1].alternatives.front().weight != 1 ||
         design.motif.elements[1].visible != std::vector<std::uint8_t>{5})
         return 40;
     const auto json = designer::encode(design);
@@ -79,8 +119,44 @@ int main(int argc, char** argv) {
     if (!tmp.isValid() || !designer::save(path, design) || designer::save(path, {}) ||
         !designer::load(path, loaded) || designer::encode(loaded) != json)
         return 42;
+    if (loaded.motif.elements.at(1).alternatives.at(0).materials.at(0) != 9 ||
+        loaded.motif.elements.at(1).uv.vertices.at(0).y != .25)
+        return 45;
+    designer::Design plain;
+    plain.name = L"Panel";
+    plain.motif.elements.emplace_back();
+    if (!designer::save(tmp.filePath("second.tecton.json").toStdWString(), plain))
+        return 46;
+    QFile badFile(tmp.filePath("bad.tecton.json"));
+    if (!badFile.open(QIODevice::WriteOnly))
+        return 47;
+    badFile.write("{}");
+    badFile.close();
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* search = d->findChild<QLineEdit*>();
+        auto* cards = d->findChild<QListWidget*>();
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        if (cards->count() != 2 || cards->item(0)->icon().isNull())
+            std::abort();
+        search->setText("missing");
+        if (ok->isEnabled())
+            std::abort();
+        search->setText("second");
+        if (!cards->currentItem()->text().startsWith("Panel"))
+            std::abort();
+        search->setText("mEsH");
+        if (!ok->isEnabled() || !cards->currentItem()->text().startsWith("Relief"))
+            std::abort();
+        ok->click();
+    });
+    if (!designer::browse(plain, tmp.path().toStdWString(), 7) || designer::encode(plain) != json)
+        return 48;
     const std::pair<std::wstring, std::wstring> corruptions[]{
-        {L"\"version\":1", L"\"version\":2"},
+        {L"\"weight\":3", L"\"weight\":-1"},
+        {L"\"materials\":[9]", L"\"materials\":[65536]"},
+        {L"[0,1,2]", L"[0,1,3]"},
+        {L"\"version\":2", L"\"version\":3"},
         {L"\"id\":1", L"\"id\":0"},
         {L"[0,1,2,5]", L"[0,1,3,5]"},
         {L"\"angle\":0", L"\"angle\":999999"}};
@@ -90,6 +166,38 @@ int main(int argc, char** argv) {
         if (designer::decode(bad.c_str(), loaded) || designer::encode(loaded) != json)
             return 43;
     }
+    // Exercise the same nested library workflow used by the plugin, in a private folder.
+    if (app.arguments().size() < 2 || !QDir(tmp.path()).mkdir("presets"))
+        return 49;
+    for (auto filename : {"ashlar.tecton.json", "relief.tecton.json", "mosaic.tecton.json"}) {
+        if (!QFile::copy(QDir(app.arguments().at(1)).filePath(filename),
+                         tmp.filePath(QString("presets/") + filename)))
+            return 50;
+    }
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QTimer::singleShot(0, [] {
+            auto* library = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* cards = library->findChild<QListWidget*>();
+            if (cards->count() != 3)
+                std::abort();
+            library->findChild<QLineEdit*>()->setText("mosaic");
+            if (cards->currentRow() < 0 || !cards->currentItem()->text().contains("Faceted"))
+                std::abort();
+            library->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        d->findChild<QPushButton*>("Library...")->click();
+        if (d->findChild<QComboBox*>("variant")->count() != 2 ||
+            d->findChild<QSpinBox*>("weight")->value() != 3)
+            std::abort();
+        d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    if (!designer::edit(plain, {}, capture, 71,
+                        tmp.filePath("out/max2027/plugins/v9/TectonFloor.dlm").toStdWString()) ||
+        plain.name != L"Faceted mosaic" ||
+        plain.motif.elements.at(0).alternatives.at(0).uv.vertices.size() != 6)
+        return 51;
+
     QFile huge(QString::fromStdWString(path));
     if (!huge.resize(designer::byte_limit + 1) || designer::load(path, loaded) ||
         designer::decode(nullptr, loaded) || designer::decode(L"{", loaded) ||

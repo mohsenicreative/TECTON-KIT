@@ -41,3 +41,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 ## Authored patterns
 
 [ADR 012](decisions/012-motifs.md) separates the owned C++ motif from Qt serialization and Max capture. The generator enumerates each element against its own candidate window, applies cell repeats, samples dimensions and hands the result to the polygon generator. Panels and captured triangles share selection, layer transforms and output budgets. Only panels are cut. [Preset contract and examples](motifs.md).
+
+[ADR 013](decisions/013-variants.md) extends motifs with weighted choices and independent surface data. Every emitted mesh can carry a range of face IDs and channel‑1 map topology. The Max adapter resolves these ranges into output faces. The Qt library enumerates a bounded local folder and draws cards using the generator. No file scan occurs during modifier evaluation.

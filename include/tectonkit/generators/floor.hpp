@@ -38,7 +38,11 @@ struct PanelPattern {
 };
 using FloorV1 = PanelPattern;
 enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };
+struct SurfaceRange : SurfaceData {
+    std::size_t first_face = 0;
+};
 struct Floor {
+    std::vector<SurfaceRange> surfaces;
     Mesh mesh;
     // Edge bits AB, BC, CA. Internal tessellation is hidden.
     std::vector<std::uint8_t> visible;

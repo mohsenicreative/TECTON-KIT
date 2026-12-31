@@ -508,6 +508,67 @@ void procedural() {
         CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
 }
+void variants() {
+    PanelPattern g;
+    g.distribution.pattern = PatternId::motif;
+    auto& m = g.motif;
+    m.width = 50;
+    m.depth = 40;
+    auto& e = m.elements.emplace_back();
+    e.center = {25, 20, 0};
+    e.size = {40, 30, 1};
+    e.mesh.vertices = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+    e.mesh.triangles = {{0, 1, 2}, {0, 2, 3}};
+    e.visible = {3, 6};
+    e.weight = 3;
+    e.materials = {6, 9};
+    e.uv.vertices = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {-1, 2, 0}};
+    e.uv.triangles = {{0, 1, 2}, {4, 2, 3}};
+    auto& other = e.alternatives.emplace_back(e);
+    other.weight = 1;
+    other.materials = {16, 19};
+    other.mesh.vertices[0].z = 1;
+    CHECK(m.valid());
+    int hits = 0, changed = 0;
+    for (int i = -5000; i < 5000; ++i) {
+        PanelKey key{-11, i};
+        auto& choice = e.choose(key, 8);
+        hits += &choice == &other;
+        changed += &choice != &e.choose(key, 9);
+        CHECK(&choice == &e.choose(key, 8));
+    }
+    CHECK(hits > 2300 && hits < 2700 && changed > 3000);
+    e.weight = 0;
+    auto result = std::get<Floor>(generate_floor(room, g));
+    CHECK(result.surfaces.size() == 4);
+    for (std::size_t i = 0; i < 4; ++i) {
+        auto& range = result.surfaces[i];
+        CHECK(range.first_face == 2 * i && range.materials == other.materials && range.uv == e.uv);
+    }
+    CHECK(std::get<FloorError>(generate_floor(room, g, 900)) == FloorError::budget);
+    other.weight = 0;
+    CHECK(!m.valid());
+    e.weight = 1;
+    CHECK(&e.choose({0, 0}, 0) == &e);
+    other.weight = -1;
+    CHECK(!m.valid());
+    other.weight = 1;
+    other.uv.triangles[0][1] = 100;
+    CHECK(!m.valid());
+    other.uv = e.uv;
+    other.uv.vertices[1].x = NAN;
+    CHECK(!m.valid());
+    other.uv = e.uv;
+    other.materials.clear();
+    other.materials.push_back(3);
+    CHECK(!m.valid());
+    other.materials.clear();
+    auto copy = other;
+    e.alternatives.resize(7, copy);
+    CHECK(m.valid());
+    e.alternatives.push_back(copy);
+    CHECK(!m.valid());
+}
 void motifs() {
     PanelPattern g;
     g.distribution.pattern = PatternId::motif;
@@ -717,6 +778,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "variants")
+        variants();
     else if (suite == "motifs")
         motifs();
     else if (suite == "layers")

@@ -25,7 +25,7 @@ bool parse(const QByteArray& data, Design& value) {
         return false;
     const auto root = QJsonDocument::fromJson(data).object();
     if (root.size() != 5 || root.value("format") != "tecton-motif" ||
-        root.value("version").toInt() != 1)
+        (root.value("version").toInt() != 1 && root.value("version").toInt() != 2))
         return false;
     Design draft;
     auto& m = draft.motif;
@@ -48,7 +48,8 @@ bool parse(const QByteArray& data, Design& value) {
     for (const auto item : entries) {
         auto o = item.toObject();
         auto& e = m.elements.emplace_back();
-        const bool mesh = o.contains("mesh");
+        const bool legacy = root.value("version").toInt() == 1;
+        const bool mesh = o.contains(legacy ? "mesh" : "choices");
         if (o.size() != (mesh ? 7 : 6) || !o.value("enabled").isBool() ||
             !o.value("angle").isDouble())
             return false;
@@ -60,32 +61,76 @@ bool parse(const QByteArray& data, Design& value) {
             return false;
         if (!mesh)
             continue;
-        auto obj = o.value("mesh").toObject();
-        auto points = obj.value("vertices").toArray(), triangles = obj.value("faces").toArray();
-        if (obj.size() != 2 || points.isEmpty() || triangles.isEmpty() ||
-            std::size_t(points.size()) > vertices || std::size_t(triangles.size()) > faces)
+        auto choices = legacy ? QJsonArray{o.value("mesh")} : o.value("choices").toArray();
+        if (choices.isEmpty() || choices.size() > Element::max_choices)
             return false;
-        vertices -= std::size_t(points.size());
-        faces -= std::size_t(triangles.size());
-        for (const auto p : points)
-            if (!vector3(p, e.mesh.vertices.emplace_back()))
-                return false;
-        for (const auto face : triangles) {
-            auto a = face.toArray();
-            if (a.size() != 4)
-                return false;
-            Triangle tri{};
-            for (int j = 0; j < 3; ++j) {
-                int v = a[j].toInt(-1);
-                if (v < 0 || v >= points.size())
-                    return false;
-                tri[j] = static_cast<unsigned>(v);
+        for (int index = 0; index < choices.size(); ++index) {
+            auto obj = choices[index].toObject();
+            auto& choice = index ? e.alternatives.emplace_back() : static_cast<MeshChoice&>(e);
+            if (!legacy) {
+                choice.weight = obj.take("weight").toInt(-1);
+                if (obj.contains("materials")) {
+                    auto ids = obj.take("materials").toArray();
+                    if (ids.isEmpty() || std::size_t(ids.size()) > faces)
+                        return false;
+                    for (auto id : ids) {
+                        int n = id.toInt(-1);
+                        if (n < 0 || n > 65535)
+                            return false;
+                        choice.materials.push_back(static_cast<std::uint16_t>(n));
+                    }
+                }
+                if (obj.contains("uvw")) {
+                    auto uv = obj.take("uvw").toObject();
+                    auto verts = uv.value("vertices").toArray(),
+                         indices = uv.value("faces").toArray();
+                    if (uv.size() != 2 || verts.isEmpty() || indices.isEmpty() ||
+                        std::size_t(verts.size()) > 3 * faces ||
+                        std::size_t(indices.size()) > faces)
+                        return false;
+                    for (auto v : verts)
+                        if (!vector3(v, choice.uv.vertices.emplace_back()))
+                            return false;
+                    for (auto f : indices) {
+                        auto a = f.toArray();
+                        if (a.size() != 3)
+                            return false;
+                        auto& tri = choice.uv.triangles.emplace_back();
+                        for (int i = 0; i < 3; ++i) {
+                            auto n = a[i].toInt(-1);
+                            if (n < 0 || n >= verts.size())
+                                return false;
+                            tri[i] = unsigned(n);
+                        }
+                    }
+                }
             }
-            int mask = a[3].toInt(-1);
-            if (mask < 0 || mask > 7)
+            auto points = obj.value("vertices").toArray(), triangles = obj.value("faces").toArray();
+            if (obj.size() != 2 || points.isEmpty() || triangles.isEmpty() ||
+                std::size_t(points.size()) > vertices || std::size_t(triangles.size()) > faces)
                 return false;
-            e.mesh.triangles.push_back(tri);
-            e.visible.push_back(static_cast<std::uint8_t>(mask));
+            vertices -= std::size_t(points.size());
+            faces -= std::size_t(triangles.size());
+            for (const auto p : points)
+                if (!vector3(p, choice.mesh.vertices.emplace_back()))
+                    return false;
+            for (const auto face : triangles) {
+                auto a = face.toArray();
+                if (a.size() != 4)
+                    return false;
+                Triangle tri{};
+                for (int j = 0; j < 3; ++j) {
+                    int v = a[j].toInt(-1);
+                    if (v < 0 || v >= points.size())
+                        return false;
+                    tri[j] = static_cast<unsigned>(v);
+                }
+                int mask = a[3].toInt(-1);
+                if (mask < 0 || mask > 7)
+                    return false;
+                choice.mesh.triangles.push_back(tri);
+                choice.visible.push_back(static_cast<std::uint8_t>(mask));
+            }
         }
     }
     if (!m.valid())
@@ -111,19 +156,41 @@ QByteArray serialize(const Design& value) {
                       {"sizeMM", triple(e.size)},
                       {"variation", triple(e.variation)}};
         if (!e.mesh.vertices.empty()) {
-            QJsonArray points, faces;
-            for (auto p : e.mesh.vertices)
-                points.append(triple(p));
-            for (std::size_t i = 0; i < e.mesh.triangles.size(); ++i) {
-                auto [a, b, c] = e.mesh.triangles[i];
-                faces.append(QJsonArray{int(a), int(b), int(c), int(e.visible[i])});
-            }
-            o["mesh"] = QJsonObject{{"vertices", points}, {"faces", faces}};
+            QJsonArray choices;
+            auto append = [&](const MeshChoice& shape) {
+                QJsonArray points, faces;
+                for (auto p : shape.mesh.vertices)
+                    points.append(triple(p));
+                for (std::size_t i = 0; i < shape.mesh.triangles.size(); ++i) {
+                    auto [a, b, c] = shape.mesh.triangles[i];
+                    faces.append(QJsonArray{int(a), int(b), int(c), int(shape.visible[i])});
+                }
+                QJsonObject entry{{"vertices", points}, {"faces", faces}, {"weight", shape.weight}};
+                if (!shape.materials.empty()) {
+                    QJsonArray ids;
+                    for (auto id : shape.materials)
+                        ids.append(int(id));
+                    entry["materials"] = ids;
+                }
+                if (!shape.uv.vertices.empty()) {
+                    QJsonArray verts, indices;
+                    for (auto p : shape.uv.vertices)
+                        verts.append(triple(p));
+                    for (auto [a, b, c] : shape.uv.triangles)
+                        indices.append(QJsonArray{int(a), int(b), int(c)});
+                    entry["uvw"] = QJsonObject{{"vertices", verts}, {"faces", indices}};
+                }
+                choices.append(entry);
+            };
+            append(e);
+            for (auto& shape : e.alternatives)
+                append(shape);
+            o["choices"] = choices;
         }
         elements.append(o);
     }
     auto bytes = QJsonDocument(QJsonObject{{"format", "tecton-motif"},
-                                           {"version", 1},
+                                           {"version", 2},
                                            {"name", title},
                                            {"cellMM", QJsonArray{m.width, m.depth}},
                                            {"elements", elements}})

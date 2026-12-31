@@ -8,15 +8,25 @@
 #include <tectonkit/generators/distribution.hpp>
 
 namespace tectonkit {
-struct Element {
+struct SurfaceData {
+    std::vector<std::uint16_t> materials;
+    Mesh uv; // Channel 1 has independent indices. Degenerate UV triangles are legal.
+};
+struct MeshChoice : SurfaceData {
     Mesh mesh{};
     std::vector<std::uint8_t> visible{};
+    int weight = 100;
+};
+struct Element : MeshChoice {
+    static constexpr int max_choices = 8;
     int id = 0;
     bool enabled = true;
     Point center{300, 150, 0}; // XY center in the cell and base elevation in mm
     Point size{596, 296, 20};
     Point variation{}; // maximum percent reduction by axis
     double angle = 0;
+    std::vector<MeshChoice> alternatives;
+    const MeshChoice& choose(PanelKey key, int seed) const noexcept;
     Point dimensions(PanelKey key, int seed) const noexcept;
 };
 struct Motif {

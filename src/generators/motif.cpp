@@ -19,6 +19,28 @@ std::uint64_t mix(std::uint64_t n) {
     return n ^ (n >> 31);
 }
 } // namespace
+const MeshChoice& Element::choose(PanelKey key, int seed) const noexcept {
+    if (alternatives.empty())
+        return *this;
+    unsigned total = weight;
+    for (auto& choice : alternatives)
+        total += choice.weight;
+    if (!total)
+        return *this;
+    const auto state =
+        mix(mix(std::uint64_t(key.row)) ^ mix(std::uint64_t(key.column) + 0xd1b54a32d192ed03ULL) ^
+            mix(std::uint64_t(seed) + 17));
+    auto ticket = state % total;
+    if (ticket < unsigned(weight))
+        return *this;
+    ticket -= weight;
+    for (auto& choice : alternatives) {
+        if (ticket < unsigned(choice.weight))
+            return choice;
+        ticket -= choice.weight;
+    }
+    return *this;
+}
 Point Element::dimensions(PanelKey key, int seed) const noexcept {
     const auto state =
         mix(mix(std::uint64_t(key.row)) ^ mix(std::uint64_t(key.column) + 0x9e3779b97f4a7c15ULL) ^
@@ -60,22 +82,51 @@ bool Motif::valid() const noexcept {
             !(std::abs(e.angle) <= 360000))
             return false;
         used[e.id] = true;
-        const auto& mesh = e.mesh;
-        auto count = mesh.triangles.size();
-        if (mesh.vertices.size() > vertices || count > faces || e.visible.size() != count)
+        if (e.alternatives.size() >= Element::max_choices)
             return false;
-        vertices -= mesh.vertices.size();
-        faces -= count;
-        if (mesh.vertices.empty() && !count)
-            continue;
-        if (!valid_triangles(mesh))
+        int total = 0;
+        auto validChoice = [&](const MeshChoice& choice) {
+            const auto& mesh = choice.mesh;
+            auto count = mesh.triangles.size();
+            if (choice.weight < 0 || choice.weight > 10000 || mesh.vertices.size() > vertices ||
+                count > faces || choice.visible.size() != count ||
+                (!choice.materials.empty() && choice.materials.size() != count))
+                return false;
+            total += choice.weight;
+            vertices -= mesh.vertices.size();
+            faces -= count;
+            const auto& uv = choice.uv;
+            if (!uv.vertices.empty() || !uv.triangles.empty()) {
+                if (!count || uv.vertices.empty() || uv.vertices.size() > 3 * count ||
+                    uv.triangles.size() != count)
+                    return false;
+                for (auto p : uv.vertices)
+                    if (!range(p, -1e6, 1e6))
+                        return false;
+                for (auto tri : uv.triangles)
+                    for (auto i : tri)
+                        if (i >= uv.vertices.size())
+                            return false;
+            }
+            if (mesh.vertices.empty() && !count)
+                return e.alternatives.empty();
+            if (!valid_triangles(mesh))
+                return false;
+            for (auto p : mesh.vertices)
+                if (!range(p, 0, 1))
+                    return false;
+            for (auto mask : choice.visible)
+                if (mask > 7)
+                    return false;
+            return true;
+        };
+        if (!validChoice(e))
             return false;
-        for (auto p : mesh.vertices)
-            if (!range(p, 0, 1))
+        for (auto& choice : e.alternatives)
+            if (!validChoice(choice))
                 return false;
-        for (auto mask : e.visible)
-            if (mask > 7)
-                return false;
+        if (!total)
+            return false;
     }
     return true;
 }

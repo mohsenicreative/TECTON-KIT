@@ -86,11 +86,14 @@ bool fits(const Boundary& boundary, Point center, std::array<Point, 3> axes) {
     }
     return inside;
 }
-bool emit_mesh(Floor& out, const Element& e, const Ring& panel, Point anchor, double height,
+bool emit_mesh(Floor& out, const MeshChoice& e, const Ring& panel, Point anchor, double height,
                const Frame& pose, const Boundary& boundary, bool after, double minimum,
                std::size_t& work, std::size_t& budget, FloorError& failure) {
     const auto& mesh = e.mesh;
+    const bool mapped = !e.materials.empty() || !e.uv.vertices.empty();
     const auto cost =
+        (mapped ? sizeof(SurfaceRange) : 0) + e.materials.size() * sizeof(std::uint16_t) +
+        e.uv.vertices.size() * sizeof(Point) + e.uv.triangles.size() * sizeof(Triangle) +
         mesh.vertices.size() * sizeof(Point) + mesh.triangles.size() * (sizeof(Triangle) + 1);
     std::size_t checks = 0;
     for (auto& ring : boundary)
@@ -131,6 +134,8 @@ bool emit_mesh(Floor& out, const Element& e, const Ring& panel, Point anchor, do
         }
         out.mesh.vertices.push_back(q);
     }
+    if (mapped)
+        out.surfaces.push_back({static_cast<const SurfaceData&>(e), out.mesh.triangles.size()});
     for (auto [a, b, c] : mesh.triangles)
         out.mesh.triangles.push_back({a + offset, b + offset, c + offset});
     out.visible.insert(out.visible.end(), e.visible.begin(), e.visible.end());
@@ -497,8 +502,9 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             return true;
         const double height = mm(sample.height);
         if (element && !element->mesh.vertices.empty())
-            return emit_mesh(out, *element, panel, anchor, height, pose, boundary, g.clip_after,
-                             mm(ticks(g.minimum_cut_mm)), work, budget, failure);
+            return emit_mesh(out, element->choose(key, grid.seed), panel, anchor, height, pose,
+                             boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), work, budget,
+                             failure);
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
         std::vector<Point> base;
         bool whole = false;

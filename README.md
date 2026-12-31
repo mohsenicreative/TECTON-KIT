@@ -17,7 +17,7 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | Tool | Workflow |
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
-| [Motif designer](docs/motifs.md) | Mix panels and captured meshes in a repeating cell. Save a portable preset. [Try the examples](presets). |
+| [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and channel‑1 UVs. [Try the examples](presets). |
 | [Repeat editor](docs/floor.md#repeat-and-clipping) | Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
 | [Distribution layers](docs/distribution-design.md) | Stack up to 16 influences. Use a bitmap, spline, object pivot or camera to control panel presence, size, position and rotation. Uniform, grid and seeded random sources are also available. |
 | [Tecton Grid](docs/max2027.md) | Create an independent rectangular array of solid panels with editable dimensions and spacing. |

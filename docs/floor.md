@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v8
+# Panel patterns in Tecton Floor v9
 
 ## Use it in 3ds Max 2027
 
@@ -58,7 +58,7 @@ Angle rotates the lattice counterclockwise in the selected plane about the lower
 | minimumCutMM | 0 | 0 to 10,000 mm |
 | patternPlane | 0 | 0 XY, 1 YZ, 2 ZX |
 
-Lengths are local physical millimetres. Positive gaps separate tiles. Zero minimum keeps all pieces. A positive minimum removes each connected piece whose span along the first panel edge or its perpendicular is smaller than the threshold. Equality survives. A narrow arm attached to a larger piece may remain. Removed cuts leave open space. Adjust the origin to balance border cuts without removing them. Half bond repeats every two row pitches along V before distribution. Rotate the node to orient a local plane freely in world space. Curved targets and direct fitting to arbitrary mesh faces are outside this version. Faces use hard shading. Generated panels default to MAXScript material ID 1 without a generated UV layout.
+Lengths are local physical millimetres. Positive gaps separate tiles. Zero minimum keeps all pieces. A positive minimum removes each connected piece whose span along the first panel edge or its perpendicular is smaller than the threshold. Equality survives. A narrow arm attached to a larger piece may remain. Removed cuts leave open space. Adjust the origin to balance border cuts without removing them. Half bond repeats every two row pitches along V before distribution. Rotate the node to orient a local plane freely in world space. Curved targets and direct fitting to arbitrary mesh faces are outside this version. Faces use hard shading. Generated panels default to MAXScript material ID 1 without a generated UV layout. [Captured mesh variants](motifs.md#mesh-variants-and-materials) retain their material IDs and channel‑1 UVW coordinates. Assign a matching material to the target node.
 
 ## Repeat and clipping
 
@@ -167,3 +167,5 @@ Run `./scripts/test-max2027.ps1 -Test layers` for stack defaults, references, an
 Run `./scripts/test-max2027.ps1 -Test repeat` in PowerShell to exercise offsets, skipping, invalid-input recovery, undo, all twenty transformed patterns with a hole, a Scanline render and a fresh-process reload. Pass `-PreviousLayers` with a trusted v6 layers.max to check migration. Keep the referenced bitmap available.
 
 Run `./scripts/test-max2027.ps1 -Test motif` to exercise the original two [example presets](../presets), seed variation, invalid data, undo, clone, repeat, render and fresh-process reload. Pass `-PreviousRepeat` with a trusted v7 repeat.max to check its 2,660 faces.
+
+Run `./scripts/test-max2027.ps1 -Test variants` to capture a Max box and edited mesh, delete the source, verify the rebuilt UV and material ID, then generate the mosaic example. The fixture checks weights, UV seams, both rendered colors and a fresh-process reload. Pass `-PreviousMotif` with a trusted v8 motif.max to verify legacy data.
