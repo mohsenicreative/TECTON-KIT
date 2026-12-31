@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v21. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v22. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -12,9 +12,20 @@ Open **Performance and instances** on Tecton Floor v21. Start with **Progressive
 | Auto | Estimate panel count from the footprint and pitch or motif cell. Above one quarter of the box limit use draft. Above the limit use boxes |
 | Boxes | Use up to the box limit in grouped axis-aligned bounds, even for small layouts |
 | Progressive | Show an evenly spaced sample of candidates after an edit, then request the complete layout after 350 ms of idle time |
-| Nitrous | Keep full geometry in the stack. Draw cyan wire bounds when the object appears small in the current viewport |
+| Nitrous | Keep full geometry in the stack. Use detailed instances at medium distances and cyan wire bounds at long distances |
 
-**Nitrous** is intended for camera navigation. **LOD below (px)** compares the projected diagonal of the world bounding box at its center with a threshold (default 320, range 16–4,096). Increase it to switch to bounds sooner. On the way back, full detail resumes at 120% of the threshold. For example, 500 px switches to proxies below 500 px and returns to full detail at 600 px. Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
+**Nitrous** is intended for camera navigation. **LOD below (px)** compares the projected diagonal of the world bounding box at its center with a threshold (default 320, range 16–4,096). Increase it to switch to bounds sooner. On the way back, the more detailed mode resumes at 120% of each transition. Each threshold is based on the whole layout.
+
+| At a 500 px threshold | Moving away | Moving closer |
+| --- | --- | --- |
+| Native mesh ↔ detailed instances | Below 1,500 px | At 1,800 px |
+| Detailed instances ↔ wire bounds | Below 500 px | At 600 px |
+
+**GPU detail MB** sets the estimated buffer allowance per evaluated layout (default 32 MiB, maximum 256 MiB). Zero disables the middle level. The allowance excludes the full Max mesh, wire buffers, CPU planning, driver overhead and render items still held by Max. Use **Clear caches** to request a fresh evaluation. Visible geometry can immediately refill the cache.
+
+At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Distinct UV offsets or material IDs can prevent sharing. A Multi/Sub-Object material, unsupported vertex streams, a layout without repeats, or exceeding the limits selects the native mesh. The planner accepts at most 20,000 placements, 128 distinct prototypes and one million triangles. Unassigned nodes use a flat object color in the middle range.
+
+Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
 **Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar or path layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Captured guide data and mesh projection still use foreground evaluation. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
 
@@ -52,6 +63,7 @@ local pat = $.modifiers[1]
 pat.viewportQuality = 3  -- 0 Full, 1 Auto, 2 Boxes, 3 Progressive, 4 Nitrous
 pat.backgroundRefinement = true
 pat.lodPixels = 320
+pat.detailCacheMB = 32
 pat.proxyLimit = 1000
 pat.maximumPerformance = false
 pat.workerCount = 0
@@ -75,14 +87,19 @@ The last detail code reports 0 for full, 1 for draft, 2 for boxes, 3 for a progr
 | `previewUploads` / `previewDraws` | New instance batches for the evaluation and cumulative wire draw callbacks since the preview cache was created |
 | `previewChunks` / `previewReusedChunks` | Spatial groups and how many reused existing instance data |
 | `previewCulledChunks` / `previewInstances` | Offscreen groups and submitted box instances in the last view |
+| `detailPrototypes` / `detailBufferInstances` | Cached triangle meshes and placements verified in SDK instance buffers |
+| `detailCacheKB` / `detailUploads` | Estimated KiB and cumulative prototype uploads on the current evaluation |
+| `detailUVMask` | Uploaded UV channels as bits 0–3. For example, 9 indicates channels 1 and 4 |
 | `previewPixelSpan` | Estimated diagonal in viewport pixels before switching detail |
-| `previewLOD` | 0 no decision, 1 detailed mesh, 2 wire bounds. Reports the most recently evaluated view |
+| `previewLOD` | 0 no decision, 1 detailed mesh, 2 wire bounds, 3 detailed instances. Reports the most recently evaluated view |
 
 Use the [full-host camera test](max2027.md) to distinguish a prepared preview from a visible draw. The draw counter survives partial edits until the GPU cache is cleared. Segment counts represent equivalent edges after instancing. They measure work submitted through Nitrous, not GPU time or frame rate.
 
 ## Camera redraw measurements
 
-Run `./scripts/test-nitrous.ps1` separately from Batch. The [full-host runner](max2027.md) uses a 10,000-panel layout with 200,000 triangles and a distant camera. After warming each mode it times three sets of 12 horizontal camera steps, including complete redraw and message processing. A local 3264 × 1600 run took a median 98 ms in Full and 95 ms in Nitrous with 10,000 box instances and 32 batches. These figures describe scripted host time. The small difference may reflect run-to-run variation. They exclude the initial geometry build and do not predict interactive FPS.
+Run `./scripts/test-nitrous.ps1` separately from Batch. The [full-host runner](max2027.md) uses a 10,000-panel layout with 200,000 triangles and a distant camera. After warming each mode it times three sets of 12 horizontal camera steps, including complete redraw and message processing. A v21 local 3264 × 1600 run took a median 98 ms in Full and 95 ms in Nitrous with 10,000 box instances and 32 batches. These figures describe scripted host time. The small difference may reflect run-to-run variation. They exclude the initial geometry build and do not predict interactive FPS.
+
+The v22 run used the same 10,000-panel fixture and timed a second camera range. Medians for 12 redraws were 102 ms native and 94 ms wire at distance, then 100 ms native and 103 ms instanced at middle distance. The detail pass reused one mesh for all 10,000 placements. These results show no consistent redraw advantage. Check the intended scene before selecting a mode.
 
 ## Reproduce the measurements
 

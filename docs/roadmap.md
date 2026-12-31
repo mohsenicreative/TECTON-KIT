@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v21
+## Milestone status through v22
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -119,6 +119,12 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - Scripted Max 2027.1 verified full and proxy decisions at the same 549 px extent depending on direction. A pivot edit replaced 1 of 16 batches. Crossing a viewport edge culled 5 groups and restored all 960 instances on return.
   - The 10,000-panel fixture retained 200,000 triangles in the stack. Median times over three sets of 12 scripted camera redraws were 98 ms Full and 95 ms Nitrous. This narrow difference on one workstation does not establish a general speedup.
   - Next, test mixed viewport layouts, device resets and larger scenes. Measure memory, expensive material workloads and redraw variation before tuning the group limit. Projection and captured guides still refine on the host.
+
+- **4–5 • Detailed viewport geometry v22.** [ADR 026](decisions/026-detail.md) and [performance controls](performance.md) describe exact instance grouping, the intermediate LOD range and the separate buffer budget.
+  - MSVC and GCC each passed 25/25 CPU suites and 30 repeated viewport tests. The native build passed 26/26 including Qt. All 19 Max Batch workflows passed across 36 stages including 17 reloads. Map faces, UV vertices on channels 1, 2 and 4, and material IDs matched exactly in the surface fixture.
+  - Max 2027.1 switched between three display levels. The scripted checker used one prototype for 960 placements, with channels 1 and 4 uploaded. Mean absolute RGB difference against native display was 8.77 on a 0–255 scale across the central 240 × 180 pixels. Clipped panels produced a second prototype. A Multi/Sub-Object material selected native geometry.
+  - A 1 MiB budget declined the 10,000-panel detail plan. At 32 MiB the SDK buffer contained 10,000 instances, estimated at 1,255 KiB with the prototype. Explicit cache clearing rebuilt the set. Detailed redraw took 103 ms versus 100 ms native for 12 camera steps in this run.
+  - Next, profile upload latency, renderer contention and resident memory across simultaneous views. Verify device recovery, additional material types, driver configurations and high-DPI UI. Keep full native mesh fallback available.
 
 ## Public source
 

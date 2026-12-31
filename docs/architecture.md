@@ -67,3 +67,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 024](decisions/024-viewport.md) separates CPU refinement from view-dependent display. The core owns a bounded queue and checks refinement identity. The Max adapter owns scene invalidation, polling, mesh conversion and Nitrous resources. A camera switch changes render items while the evaluated Nitrous mesh remains complete.
 
 [ADR 025](decisions/025-instancing.md) introduces stable spatial grouping and conservative bounds tests in the CPU library. The adapter retains immutable instance batches across edits and selects visible batches independently per view. Progressive evaluation also accepts copied layer and cutout inputs.
+
+[ADR 026](decisions/026-detail.md) adds an intermediate triangle display level. The core groups exact translated copies and estimates buffer requirements. The Max adapter reads final corner normals and maps, builds instance data and retains native mesh display for unsupported materials or layouts.
