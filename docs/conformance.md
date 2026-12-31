@@ -1,5 +1,7 @@
 # Project panels onto a mesh
 
+[Visual guide](README.md) · [Direct mesh layouts](direct.md) · [Layout diagnostics](inspection.md)
+
 For a mesh without a separate spline, see [Direct mesh layouts](direct.md). This page describes using an external target.
 
 Use **Mesh conformance** for a roof, a sloping floor or a relief surface. The spline defines the pattern footprint. A separate scene object supplies the surface and optional face selection.

@@ -1,5 +1,7 @@
 # Distribution layers
 
+[Visual guide](README.md) · [Movable relief example](README.md#try-a-movable-relief) · [Inspect weights](inspection.md#inspect-an-influence)
+
 Open **Distribution → Edit layers** on Tecton Floor. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. **Apply** updates the viewport and leaves the draft open. Each successful apply is one Max undo step. **OK** saves pending changes and closes. **Cancel** discards changes made since the last Apply. Save errors appear inside the editor so the draft remains available.
 
 For a spline, pivot, helper or camera choose **Pick in viewport** and click the source. Right-click to leave pick mode. The menu contains referenced and newly picked nodes, avoiding a scan of the entire scene. Use a separate source that does not depend on the target modifier. For scripted transfers, TectonMotifs.copyLayers sourceModifier targetModifier copies the layer settings and source references through the same save function. It returns false for a cycle or an active undo hold.

@@ -1,5 +1,7 @@
 # Edge finishing
 
+[Visual guide](README.md) · [UVs and materials](surfaces.md) · [Draft previews](#draft-previews)
+
 In **Tecton Floor → Edge finishing → Edit edges and normals**, try Round with a 2 mm radius, four segments and smoothing at 35°. The diagram magnifies the requested cross section. Finish underside too mirrors the profile along the lower rim.
 
 | MAXScript property | Default | Meaning |

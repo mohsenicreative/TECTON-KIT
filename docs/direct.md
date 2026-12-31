@@ -1,5 +1,7 @@
 # Direct mesh layouts
 
+[Visual guide](README.md) · [Project a spline](conformance.md) · [Large layouts](performance.md)
+
 Apply **Tecton Floor** directly to a mesh. The modifier reads the evaluated triangles below it in the stack. You can also use [a spline and a separate target](conformance.md) to control the layout footprint independently.
 
 ![Scanline render of the direct mesh test with panels crossing a roof ridge](images/direct.png)

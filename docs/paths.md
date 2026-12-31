@@ -1,5 +1,7 @@
 # Follow a spline
 
+[Visual guide](README.md) · [Openings](openings.md) · [Influence mapping](#influence-mapping)
+
 Build a curved panel surface using the same patterns and layers as the flat layout. Use a single planar spline and choose whether each panel should bend or stay flat.
 
 ![Circular wall with a helper-driven projection and two materials, rendered in 3ds Max](images/path.png)

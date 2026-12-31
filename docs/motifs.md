@@ -1,5 +1,7 @@
 # Design a repeating motif
 
+[Visual guide](README.md) · [Try a preset](README.md#try-a-preset) · [Canvas controls](#browse-and-edit) · [Mesh variants](#mesh-variants-and-materials)
+
 A motif is one repeated cell. Its pitch sets the distance to the next cell along the surface U and V axes. Each element has its own size, angle, elevation and optional mesh.
 
 ![Nine cells of the relief preset rendered in Max, each with a panel and a four-sided pyramid](images/motif.png)

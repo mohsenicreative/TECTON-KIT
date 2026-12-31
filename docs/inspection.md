@@ -1,5 +1,7 @@
 # Layout diagnostics and spacing
 
+[Visual guide](README.md) · [Distribution layers](distribution-design.md) · [Viewport detail](performance.md#viewport-detail)
+
 ## Inspect an influence
 
 Open **Distribution → Edit layers**, add **Random lift** and select **Weights**. Switch between the 3D and top views. Increase the transform to see the result and change falloff to see how the selection responds.

@@ -1,25 +1,34 @@
 # Panel patterns in Tecton Floor v19
 
-For heavy scenes, see [preview detail, workers, caching and instance baking](performance.md).
+[Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
-Apply Tecton Floor directly to [a mesh or selected faces](direct.md), or start with the spline workflow below.
+Use **Tecton Floor** on a closed outline to lay out floors, walls and ceilings. For other inputs, see [spline paths](paths.md), [mesh faces](direct.md) or [projection onto a separate mesh](conformance.md).
 
 ## Use it in 3ds Max 2027
 
-Build both modules and run [the session loader](../scripts/load-max2027.ms) as described in [Max development](max2027.md). The loader can add the floor module to a process where the previous grid is already registered. Restart Max to replace an already loaded module. Load both modules before opening a saved test scene.
+[Build and load the plug-ins](max2027.md#launch-with-a-workspace-build) before opening your scene.
 
-To follow an open or curved spline, use [Spline path](paths.md). For a flat panel layout use the default outline mode below.
+1. Draw a closed, flat spline with straight segments. For a hole, add a second closed loop to the same shape. For doors, windows or linked profiles, use [architectural openings](openings.md).
+2. Apply **Tecton Floor** from the modifier list. Choose the local plane that contains the outline. XY keeps Z constant, YZ keeps X constant and ZX keeps Y constant.
+3. Open **Panel Pattern → Browse patterns**. Search by name and double-click a thumbnail or choose **Use pattern**. Cancel leaves the selection intact.
+4. Edit the shape below the modifier to change the footprint. For a large scene, try [progressive previews](performance.md#viewport-detail).
 
-1. Draw a closed, flat spline with straight segments in one local plane. For a built-in hole, add a second closed spline to the same shape. For doors, windows or linked profiles, use [Architectural openings](openings.md). Keep all knots at the same local Z for XY. For a vertical spline select YZ (constant X) or ZX (constant Y).
-2. Select the shape and apply **Tecton Floor** from the modifier list. To use the Listener on the selected shape, run the line below after loading.
+<details>
+<summary><strong>MAXScript example for a selected outline</strong></summary>
 
 ~~~maxscript
 addModifier $ (TectonFloor widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 patternID:9 patternAngle:17.25 patternSeed:73 densityPercent:85 heightVariationPercent:30 originUMM:-75 originVMM:45 minimumCutMM:50)
 ~~~
 
-3. Edit the shape below the modifier to change the footprint. Open **Panel Pattern → Browse patterns…**. Search by name and choose a thumbnail with **Use pattern** or a double click. Cancel leaves the selection intact. The samples use a fixed window and full density. The Random sample uses the current seed. The viewport shows the actual clipping, density and heights. Select **About TECTON KIT** in the chooser for author and license details.
+</details>
 
-| Thumbnail | patternID | Row placement |
+## Pattern reference
+
+![Twenty built-in Tecton Floor layouts rendered in 3ds Max](images/patterns.png)
+
+The chooser shows each pattern at full density in a fixed window. The Random thumbnail uses the current seed. The viewport shows actual clipping, density and heights. Choose **About TECTON KIT** in the gallery for author and license details.
+
+| Pattern | `patternID` | Placement |
 | --- | ---: | --- |
 | Aligned | 0 | Joints line up across rows |
 | Half bond | 1 | Alternate rows shift left by half the pitch |
@@ -42,6 +51,8 @@ addModifier $ (TectonFloor widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 patte
 | Triangles | 18 | Split rectangular cells into two triangles, leaving a perpendicular gap along the diagonal |
 | Cross split | 19 | Alternate split direction on adjacent cells |
 | [Custom motif](motifs.md) | 20 | Use **Motif designer** to build a cell or load a preset. The gallery holds the twenty built-in patterns. |
+
+## Layout controls
 
 Angle rotates the lattice counterclockwise in the selected plane about the lower bounding-box corner. U/V offsets move along the rotated axes. The boundary and influence sources stay fixed. Columns advance along U and rows along V. Earlier rows and columns can still intersect the boundary. Pitch includes the gap. For the original bonds, row shifts round down to a 0.1 mm tick. Thickness extends along the positive remaining axis.
 
@@ -126,7 +137,25 @@ Open **Edge finishing → Edit edges and normals** for the [profile and shading 
 - For path mode, use a single planar spline and check its [turns and thickness](paths.md). In outline mode check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - In outline mode use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
 - Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.
-- Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Motif designer** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15), invalid motif (-16), invalid surface settings (-17), invalid edge controls (-18), an invalid path (-19) or invalid openings and clearances (-20). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
+- Increase the tile size if the layout exceeds the work or memory limits below. If every panel is removed, including at zero density, Max shows the source shape.
+
+### Evaluation status
+
+Check the status below **Motif designer** or read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces, excluding candidates omitted by density. Instances share the most recent evaluation.
+
+| Code | Meaning | Code | Meaning |
+| ---: | --- | ---: | --- |
+| −1 | Waiting for evaluation | −13 | Herringbone dimensions |
+| −2 | Source or plane | −14 | Layer settings or sources |
+| −3 | Dimensions | −15 | Repeat settings |
+| −4 | Invalid loops | −16 | Motif |
+| −5 | Legacy axis diagnostic | −17 | Surface settings |
+| −6 | Work or memory limit | −18 | Edge controls |
+| −7 | Empty result | −19 | Spline path |
+| −8 | Mesh conversion | −20 | Openings or clearances |
+| −9 | Internal failure | −21 | Projection target or eligible faces |
+| −10 | Out-of-bounds input | −22 | Projection reach or coverage |
+| | | −23 | [Paused or cancelled](performance.md#viewport-detail) |
 
 ## Standalone contract
 

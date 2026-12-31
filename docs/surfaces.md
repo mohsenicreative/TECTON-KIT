@@ -1,5 +1,7 @@
 # UV and materials
 
+[Visual guide](README.md) · [Edge finishing](edges.md) · [Mesh variants](motifs.md#mesh-variants-and-materials)
+
 Open **Tecton Floor → UV and materials → Edit UV and materials**. The four tabs configure independent UV channels. The table selects a material once for each generated panel. Settings belong to the modifier and are embedded in the scene.
 
 ![Teal and orange checker textures with seeded rotation, scale and offset on 80 panels](images/surface.png)
