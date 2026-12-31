@@ -674,6 +674,11 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             }
         return finish(nullptr);
     };
+    if (scheduled) {
+        if (auto fast = detail::replay_layout(g, boundary, bounds.low, bounds.high, budget,
+                                              *inspect, build))
+            return std::move(*fast);
+    }
     auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
                         double elevation) {
         if (scheduled && jobs.size() >= panel_candidate_limit)

@@ -17,6 +17,7 @@ namespace tectonkit {
 inline constexpr unsigned panel_candidate_limit = 131072;
 enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
 struct Repeat {
+    bool operator==(const Repeat&) const = default;
     static constexpr int capacity = 16;
     int count = 0, phase = 0;
     RepeatBy by{};

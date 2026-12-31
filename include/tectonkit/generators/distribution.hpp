@@ -33,6 +33,7 @@ enum class PatternId : int {
     motif = 20
 };
 struct Distribution {
+    bool operator==(const Distribution&) const = default;
     PatternId pattern = PatternId::legacy;
     int seed = 0;
     int density_percent = 100;

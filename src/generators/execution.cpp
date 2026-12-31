@@ -180,8 +180,21 @@ unsigned worker_limit(unsigned logical, unsigned requested, bool maximum, std::s
 }
 unsigned pool_size() { return pool().size(); }
 void shutdown_workers() { pool().shutdown(); }
+struct LayoutKey {
+    double width, depth, height, gap, u, v, angle;
+    bool stagger;
+    Distribution distribution;
+    Repeat repeat;
+    explicit LayoutKey(const PanelPattern& g)
+        : width(g.width_mm), depth(g.depth_mm), height(g.thickness_mm), gap(g.gap_mm),
+          u(g.origin_u_mm), v(g.origin_v_mm), angle(g.angle_degrees), stagger(g.stagger),
+          distribution(g.distribution), repeat(g.repeat) {}
+    bool operator==(const LayoutKey&) const = default;
+};
 class PanelCache {
   public:
+    LayoutKey layout;
+    LayerStack fields;
     planar::Boundary boundary, mask;
     SurfaceSettings surface;
     EdgeSettings edges;
@@ -192,11 +205,15 @@ class PanelCache {
     std::vector<std::array<double, 2>> bands;
     std::vector<std::shared_ptr<const Piece>> pieces;
     PanelCache(const PanelPattern& g, const planar::Boundary& b)
-        : boundary(b), mask(g.projection_mask), surface(g.surface), edges(g.edges), motif(g.motif),
-          seed(g.distribution.seed), clip(g.clip_after), transform(!g.stack.rows.empty()),
-          minimum(g.minimum_cut_mm) {
+        : layout(g), boundary(b), mask(g.projection_mask), surface(g.surface), edges(g.edges),
+          motif(g.motif), seed(g.distribution.seed), clip(g.clip_after),
+          transform(!g.stack.rows.empty()), minimum(g.minimum_cut_mm) {
         if (g.stack.route)
             bands = g.stack.route->joints;
+        else if (g.stack.cost() &&
+                 std::all_of(g.stack.rows.begin(), g.stack.rows.end(),
+                             [](const Layer& l) { return l.enabled() && l.image.pixels.empty(); }))
+            fields = g.stack;
     }
     bool matches(const PanelPattern& g, const planar::Boundary& b) const {
         return clip == g.clip_after && transform == !g.stack.rows.empty() &&
@@ -207,6 +224,9 @@ class PanelCache {
     std::size_t footprint() const {
         auto n = sizeof(*this) + storage(boundary) + storage(mask) + storage(pieces) +
                  storage(bands) + storage(motif.elements);
+        n += storage(fields.rows);
+        for (auto& l : fields.rows)
+            n += storage(l.guides);
         for (auto& ring : boundary)
             n += storage(ring);
         for (auto& ring : mask)
@@ -221,9 +241,44 @@ class PanelCache {
         return n;
     }
 };
+// A complete cache is an ordered spatial layout. Empty rings in replay mode
+// borrow the corresponding immutable piece without allocating another ring.
+std::optional<FloorResult> detail::replay_layout(const PanelPattern& g, const planar::Boundary& b,
+                                                 planar::Point2 lo, planar::Point2 hi,
+                                                 std::size_t budget, Inspection& trace,
+                                                 const Build& build) {
+    auto& run = *trace.execution;
+    const auto* old = run.cache.get();
+    if (!old || !run.cache_limit || run.preview_limit || trace.layer || old->fields.rows.empty() ||
+        old->layout != LayoutKey(g) || !old->matches(g, b) ||
+        g.stack.cost() > 8388608 / std::max<size_t>(1, old->pieces.size()) ||
+        std::any_of(old->pieces.begin(), old->pieces.end(), [](auto& piece) { return !piece; }))
+        return {};
+    auto dirty = changed_regions(old->fields, g.stack);
+    if (!dirty || dirty->empty())
+        return {};
+    std::vector<Job> jobs(old->pieces.size());
+    if (trace.capture)
+        trace.probes.reserve(jobs.size());
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        if (i % 128 == 0 && run.cancelled())
+            return FloorResult{FloorError::cancelled};
+        const auto& prior = old->pieces[i]->job;
+        if (trace.capture)
+            trace.probes.push_back({prior.anchor, {}});
+        if (std::any_of(dirty->begin(), dirty->end(),
+                        [&](auto& box) { return box.contains(prior.anchor, g.stack.surface); })) {
+            jobs[i] = prior;
+            jobs[i].active = g.stack.evaluate(prior.key, prior.anchor, lo, hi, jobs[i].pose,
+                                              nullptr, &trace.cache);
+        } else
+            jobs[i].active = true;
+    }
+    return run_jobs(g, b, jobs, budget, trace, build, true);
+}
 FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                              std::vector<Job>& jobs, std::size_t budget, Inspection& trace,
-                             const Build& build) try {
+                             const Build& build, bool replay) try {
     auto& run = *trace.execution;
     run.stats = {};
     if (run.cancelled())
@@ -250,7 +305,12 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     for (std::size_t i = 0; i < jobs.size(); ++i) {
         if (!jobs[i].active || (activeIndex++ % stride) != 0)
             continue;
-        if (old && i < old->pieces.size() && old->pieces[i] && old->pieces[i]->job == jobs[i]) {
+        if (replay && jobs[i].ring.empty()) {
+            results[i] = old->pieces[i];
+            ++run.stats.field_reused;
+            ++run.stats.reused;
+        } else if (old && i < old->pieces.size() && old->pieces[i] &&
+                   old->pieces[i]->job == jobs[i]) {
             results[i] = old->pieces[i];
             ++run.stats.reused;
         } else

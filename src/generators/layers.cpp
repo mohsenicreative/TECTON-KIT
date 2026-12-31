@@ -3,6 +3,7 @@
 // TECTON KIT | Original author: Mohammadreza Mohseni
 // https://github.com/mohsenicreative/TECTON-KIT
 
+#include "jobs.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -314,15 +315,62 @@ void Inspection::prepare(const LayerStack& stack) {
                                mul(l.forward, l.radius / std::sqrt(dot(l.forward, l.forward)))))});
         }
 }
+bool detail::FieldRegion::contains(Point center, const Frame& surface) const {
+    auto p = project(axes, world ? surface.apply(center) : center);
+    return p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && p.z >= low.z &&
+           p.z <= high.z;
+}
+// Outside both the previous and new support the raw weight is exactly zero.
+// Compare all other settings, including inversion and ordered layer identity.
+std::optional<std::vector<detail::FieldRegion>> detail::changed_regions(const LayerStack& before,
+                                                                        const LayerStack& after) {
+    if (before.route || after.route || before.surface != after.surface ||
+        before.rows.size() != after.rows.size())
+        return {};
+    std::vector<FieldRegion> regions;
+    for (size_t i = 0; i < after.rows.size(); ++i) {
+        const auto& a = before.rows[i];
+        const auto& b = after.rows[i];
+        if (a == b)
+            continue;
+        auto settings = static_cast<const LayerSettings&>(a);
+        settings.radius = b.radius;
+        if (!b.enabled() || a.id != b.id || settings != static_cast<const LayerSettings&>(b) ||
+            (b.kind != SourceKind::pivot && b.kind != SourceKind::spline) || a.period != 0 ||
+            b.period != 0)
+            return {};
+        for (auto* l : {&a, &b}) {
+            const auto& f = after.surface;
+            const double r = l->radius + 1e-6;
+            FieldRegion box{
+                {1e100, 1e100, 1e100}, {-1e100, -1e100, -1e100}, l->projection, l->world};
+            for (auto seg : l->guides)
+                for (Point q : {seg.a, seg.b}) {
+                    auto p = project(l->projection, l->world ? q : inverse(f, diff(q, f.origin)));
+                    box.low = {std::min(box.low.x, p.x - r), std::min(box.low.y, p.y - r),
+                               std::min(box.low.z, p.z - r)};
+                    box.high = {std::max(box.high.x, p.x + r), std::max(box.high.y, p.y + r),
+                                std::max(box.high.z, p.z + r)};
+                }
+            regions.push_back(box);
+        }
+    }
+    return regions;
+}
 void DistanceCache::prepare(const LayerStack& stack) {
     hits = misses = 0;
+    std::array<bool, 16> active{};
     for (auto& l : stack.rows)
         if (l.enabled() && (l.kind == SourceKind::spline || l.kind == SourceKind::pivot)) {
+            active.at(l.id - 1) = true;
             auto& e = entries.at(l.id - 1);
             if (e.world != l.world || e.projection != l.projection || e.frame != stack.surface ||
                 e.guides != l.guides || e.period != l.period)
                 e = Entry{stack.surface, l.projection, l.world, l.guides, {}, l.period};
         }
+    for (size_t i = 0; i < active.size(); ++i)
+        if (!active[i])
+            entries[i] = {};
 }
 bool LayerStack::evaluate(PanelKey key, Point center, planar::Point2 lo, planar::Point2 hi,
                           Frame& pose, Reading* reading, DistanceCache* cache) const {
