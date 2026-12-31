@@ -1222,8 +1222,23 @@ void execution_tests(bool benchmark) {
         CHECK(plan_detail(mapped, trace, 1 << 20).groups.size() == 2);
         mapped.surfaces[1].map(3).vertices[1].x = 2;
         CHECK(plan_detail(mapped, trace, 1 << 20).groups.size() == 3);
+        for (size_t i = 0; i < 960; ++i) {
+            mapped.surfaces[i].materials.assign(12, std::uint16_t(i % 2));
+            mapped.surfaces[i].map(3).vertices[0].x = double(i) / 960;
+        }
+        auto packed = plan_detail(mapped, trace, 8 << 20);
+        CHECK(packed.groups.size() == 2 && packed.count == 960);
+        std::vector<int> seen(960 * 12);
+        for (auto& group : packed.groups) {
+            CHECK(group.first_faces.size() == 1 && group.packed_faces.size() == 480 * 12);
+            for (auto face : group.packed_faces) {
+                CHECK(face < seen.size() && !seen[face] && int(face / 12 % 2) == group.material);
+                ++seen[face];
+            }
+        }
+        CHECK(plan_detail(mapped, trace, packed.bytes - 1).groups.empty());
         for (size_t i = 0; i < 129; ++i)
-            mapped.surfaces[i].materials[0] = std::uint16_t(i);
+            mapped.surfaces[i].materials.assign(12, std::uint16_t(i));
         CHECK(plan_detail(mapped, trace, 1 << 20).groups.empty());
     }
     identical.visible[0] ^= 1;
@@ -1249,6 +1264,43 @@ void execution_tests(bool benchmark) {
     CHECK(pool_size() == 0);
     match(run(nullptr), run(&trace));
     CHECK(execution.stats.workers == 1);
+}
+void scale_benchmark() {
+    using Clock = std::chrono::steady_clock;
+    PanelPattern g{95, 95, 12, 5};
+    g.repeat.count = 1;
+    const Boundary domain{rect(0, 0, 10000, 10000)};
+    std::vector<Floor> layouts;
+    std::vector<double> build, planning;
+    std::size_t triangles = 0, estimate = 0;
+    for (int i = 0; i < 10; ++i) {
+        Inspection trace;
+        Execution execution;
+        execution.cache_limit = 0;
+        trace.execution = &execution;
+        auto begin = Clock::now();
+        auto result = generate_floor(domain, g, 64u << 20, &trace);
+        auto generated = Clock::now();
+        CHECK(std::holds_alternative<Floor>(result));
+        auto& floor = layouts.emplace_back(std::get<Floor>(std::move(result)));
+        auto plan = plan_detail(floor, trace, 32u << 20);
+        auto end = Clock::now();
+        CHECK(plan.count == 10000 && plan.groups.size() == 1 &&
+              floor.mesh.triangles.size() == 120000);
+        if (i)
+            CHECK(floor.mesh == layouts.front().mesh);
+        triangles += floor.mesh.triangles.size();
+        estimate += plan.bytes;
+        build.push_back(std::chrono::duration<double, std::milli>(generated - begin).count());
+        planning.push_back(std::chrono::duration<double, std::milli>(end - generated).count());
+    }
+    auto median = [](auto v) {
+        std::sort(v.begin(), v.end());
+        return (v[4] + v[5]) * .5;
+    };
+    std::cout << "10 x 10000 panels, " << triangles << " triangles, median build ms "
+              << median(build) << ", median plan ms " << median(planning)
+              << ", total detail estimate bytes " << estimate << std::endl;
 }
 void viewport_tests() {
     CHECK(use_bounds(100, 1000, 1920, 320));
@@ -2073,6 +2125,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "scale_benchmark")
+        scale_benchmark();
     else if (suite == "execution" || suite == "execution_benchmark")
         execution_tests(suite == "execution_benchmark");
     else if (suite == "viewport")

@@ -435,7 +435,7 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
         (!f.smoothing.empty() && f.smoothing.size() != count))
         return FloorError::invalid_mesh;
     std::map<std::size_t, std::vector<std::size_t>> buckets;
-    std::size_t face = 0, surface = 0;
+    std::size_t face = 0, surface = 0, previous = 0;
     for (auto& probe : trace.probes) {
         if (probe.first == probe.end)
             continue;
@@ -444,6 +444,46 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
         if (out.placements.size() >= std::min<std::size_t>(limit, 65536))
             return FloorError::work_limit;
         auto origin = f.mesh.vertices[f.mesh.triangles[face][0]];
+        // Consecutive translated panels usually have the same source index order.
+        // Verify every corner and attribute before bypassing remapping and hashing.
+        auto prior = previous;
+        previous = face;
+        bool mapped = surface < f.surfaces.size() && f.surfaces[surface].first_face == face;
+        auto repeats = [&] {
+            if (out.placements.empty() || face - prior != probe.end - face)
+                return false;
+            auto& prototype = out.prototypes[out.placements.back().prototype];
+            if (mapped != !prototype.surfaces.empty())
+                return false;
+            if (mapped && static_cast<const SurfaceData&>(f.surfaces[surface]) !=
+                              static_cast<const SurfaceData&>(prototype.surfaces.front()))
+                return false;
+            auto offset = std::int64_t(f.mesh.triangles[face][0]) - f.mesh.triangles[prior][0];
+            for (size_t i = 0; i < probe.end - face; ++i) {
+                const auto a = prior + i, b = face + i;
+                if (f.visible[a] != f.visible[b] ||
+                    (!f.smoothing.empty() && f.smoothing[a] != f.smoothing[b]) ||
+                    (!f.normals.empty() && f.normals[a] != f.normals[b]))
+                    return false;
+                for (int j = 0; j < 3; ++j) {
+                    auto ia = f.mesh.triangles[a][j], ib = f.mesh.triangles[b][j];
+                    if (std::int64_t(ib) - ia != offset)
+                        return false;
+                    auto v = f.mesh.vertices[ib];
+                    if (Point{v.x - origin.x, v.y - origin.y, v.z - origin.z} !=
+                        prototype.mesh.vertices[prototype.mesh.triangles[i][j]])
+                        return false;
+                }
+            }
+            return true;
+        };
+        if (repeats()) {
+            out.placements.push_back({out.placements.back().prototype, origin});
+            face = probe.end;
+            if (mapped)
+                ++surface;
+            continue;
+        }
         Floor part;
         part.occupied_tiles = 1;
         if (surface < f.surfaces.size() && f.surfaces[surface].first_face == face) {

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <tectonkit/generators/viewport.hpp>
 #include <thread>
@@ -76,25 +77,75 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
         return {};
     auto grouped = instances(floor, trace, 20000, 128);
     auto* data = std::get_if<Instances>(&grouped);
-    if (!data || data->placements.size() <= data->prototypes.size())
-        return {};
     DetailPlan out;
-    out.count = data->placements.size();
-    out.bytes = out.count * placement_bytes;
-    if (out.bytes > budget)
-        return {};
-    for (auto& part : data->prototypes) {
-        auto faces = part.mesh.triangles.size();
-        if (faces > (budget - out.bytes) / (3 * corner_bytes))
+    auto material = [](const SurfaceData& surface) -> int {
+        if (surface.materials.empty())
+            return 0;
+        auto id = surface.materials.front();
+        for (auto v : surface.materials)
+            if (v != id)
+                return -1;
+        return id;
+    };
+    if (data && data->placements.size() > data->prototypes.size()) {
+        out.count = data->placements.size();
+        for (auto& part : data->prototypes) {
+            auto id = part.surfaces.empty() ? 0 : material(part.surfaces.front());
+            out.groups.push_back({part.mesh.triangles.size(), {}, {}, id});
+        }
+        std::size_t first = 0;
+        for (auto p : data->placements) {
+            auto& group = out.groups[p.prototype];
+            group.first_faces.push_back(first);
+            first += group.triangles;
+        }
+    } else {
+        // An SDK instance UV override is constant over a mesh. Preserve unique UV
+        // transforms by packing corner streams into bounded batches per material.
+        if (!data && std::get<FloorError>(grouped) != FloorError::work_limit)
             return {};
-        out.bytes += faces * 3 * corner_bytes;
-        out.groups.push_back({faces, {}});
+        if (!valid_triangles(floor.mesh) ||
+            floor.mesh.triangles.size() > budget / (3 * corner_bytes))
+            return {};
+        std::map<int, std::size_t> slots;
+        size_t face = 0, surface = 0;
+        for (auto& p : trace.probes) {
+            if (p.first == p.end)
+                continue;
+            if (p.first != face || p.end <= face || p.end > floor.mesh.triangles.size() ||
+                ++out.count > 20000)
+                return {};
+            int id = 0;
+            if (surface < floor.surfaces.size() && floor.surfaces[surface].first_face == face) {
+                auto& range = floor.surfaces[surface++];
+                if (!range.materials.empty() && range.materials.size() != p.end - face)
+                    return {};
+                id = material(range);
+            }
+            auto slot = slots.find(id);
+            if (slot == slots.end() || out.groups[slot->second].triangles + p.end - face > 8192) {
+                if (out.groups.size() >= 128)
+                    return {};
+                slots[id] = out.groups.size();
+                out.groups.push_back({0, {face}, {}, id});
+            }
+            auto& group = out.groups[slots[id]];
+            group.triangles += p.end - face;
+            while (face < p.end)
+                group.packed_faces.push_back(face++);
+        }
+        if (face != floor.mesh.triangles.size() || surface != floor.surfaces.size() ||
+            out.count <= out.groups.size())
+            return {};
     }
-    std::size_t first = 0;
-    for (auto p : data->placements) {
-        auto& group = out.groups[p.prototype];
-        group.first_faces.push_back(first);
-        first += group.triangles;
+    for (auto& group : out.groups) {
+        auto bytes = group.first_faces.size() * placement_bytes;
+        if (bytes > budget - out.bytes)
+            return {};
+        out.bytes += bytes;
+        if (group.triangles > (budget - out.bytes) / (3 * corner_bytes))
+            return {};
+        out.bytes += group.triangles * 3 * corner_bytes;
     }
     return out;
 } catch (...) {

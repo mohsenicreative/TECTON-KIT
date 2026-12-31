@@ -27,6 +27,9 @@ std::vector<Cluster> partition_preview(Cluster boxes);
 struct DetailGroup {
     std::size_t triangles = 0;
     std::vector<std::size_t> first_faces;
+    // Non-empty when different corner attributes are packed into one translated mesh.
+    std::vector<std::size_t> packed_faces;
+    int material = 0;
 };
 struct DetailPlan {
     std::vector<DetailGroup> groups;
