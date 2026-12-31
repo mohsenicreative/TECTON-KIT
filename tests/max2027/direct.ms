@@ -76,12 +76,18 @@
     if lit<300 do throw "Missing panels"
     setUserProp board "savedCount" finished.numfaces
     if not (saveMaxFile (folder+"\\direct.max") quiet:true) do throw "Save"
+    pat.projectionGuides=false
     pat.proxyLimit=10
     pat.viewportQuality=3
     local sampleMesh=snapshotAsMesh board
     if pat.lastPreviewDetail!=3 or pat.lastEvaluation<0 or sampleMesh.numfaces>=finished.numfaces do throw "Sample geometry"
-    local tools19=globalVars.get #TectonMotifs
-    if not (tools19.refinePreview pat) do throw "Refine"
+    if pat.refinementState!=1 do throw "Projection submission"
+    for i=1 to 100 while pat.lastPreviewDetail==3 do (
+        sleep 0.05
+        windows.processPostedMessages()
+        local pending=snapshotAsMesh board
+    )
+    if pat.refinementState!=2 or pat.projectionPlaced<1 do throw "Background projection"
     local refinedMesh=snapshotAsMesh board
     if refinedMesh.numfaces!=finished.numfaces or refinedMesh.numverts!=finished.numverts do throw "Refined topology"
     for i=1 to finished.numverts do if (getVert finished i)!=(getVert refinedMesh i) do throw "Refined positions"

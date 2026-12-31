@@ -1310,6 +1310,31 @@ void single_benchmark() {
     };
     report("build", builds);
     report("plan", plans);
+    baseline = {};
+    auto& layer = g.stack.rows.emplace_back();
+    layer.kind = SourceKind::pivot;
+    layer.radius = 175;
+    layer.move.z = 60;
+    std::array<Mesh, 2> references;
+    std::vector<double> moves;
+    for (int pass = 0; pass < 31; ++pass) {
+        const auto index = pass % 2;
+        const Point p = index ? Point{21000, 13700, 0} : Point{18700, 11300, 0};
+        layer.guides = {{p, p}};
+        if (pass < 2)
+            references[index] = std::get<Floor>(generate_floor(domain, g)).mesh;
+        Inspection trace;
+        trace.execution = &run;
+        auto begin = Clock::now();
+        auto hot = generate_floor(domain, g, 64u << 20, &trace);
+        auto end = Clock::now();
+        CHECK(std::get<Floor>(hot).mesh == references[index]);
+        if (pass) {
+            CHECK(run.stats.field_reused == 99968 && run.stats.reused == 99976);
+            moves.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+        }
+    }
+    report("helper edit", moves);
 }
 void scale_benchmark() {
     using Clock = std::chrono::steady_clock;
@@ -1348,7 +1373,56 @@ void scale_benchmark() {
               << median(build) << ", median plan ms " << median(planning)
               << ", total detail estimate bytes " << estimate << std::endl;
 }
+void spatial_tests() {
+    const Boundary area{rect(0, 0, 4000, 2500)};
+    PanelPattern g{95, 95, 12, 5};
+    auto& l = g.stack.rows.emplace_back();
+    l.kind = SourceKind::pivot;
+    l.guides = {{{250, 250, 0}, {250, 250, 0}}};
+    l.radius = 175;
+    l.move.z = 60;
+    Inspection trace;
+    Execution run;
+    trace.execution = &run;
+    auto verify = [&](bool fast) {
+        auto hot = std::get<Floor>(generate_floor(area, g, 64u << 20, &trace));
+        auto cold = std::get<Floor>(generate_floor(area, g));
+        CHECK(hot.mesh == cold.mesh && hot.visible == cold.visible);
+        CHECK((run.stats.field_reused > 0) == fast);
+        CHECK(trace.probes.size() == 1000 && trace.probes.back().end == hot.mesh.triangles.size());
+    };
+    verify(false);
+    l.guides = {{{1250, 850, 0}, {1250, 850, 0}}};
+    verify(true);
+    CHECK(run.stats.field_reused == 982 && run.stats.generated == 18);
+    l.radius = 225;
+    verify(true);
+    l.kind = SourceKind::spline;
+    l.world = true;
+    l.invert = true;
+    g.stack.surface.origin = {50, 50, 20};
+    verify(false);
+    l.guides[0].a.x += 800;
+    verify(true);
+    l.projection = Projection::yz;
+    verify(false);
+    l.guides[0].b.y += 400;
+    verify(true);
+    g.origin_u_mm = 1;
+    l.radius = 240;
+    CHECK(std::holds_alternative<Floor>(generate_floor(area, g, 64u << 20, &trace)));
+    CHECK(!run.stats.field_reused);
+    g.origin_u_mm = 0;
+    run.cache_limit = 4096;
+    verify(false);
+    l.radius = 150;
+    verify(false);
+    CHECK(run.stats.retained <= run.cache_limit);
+    trace.cache.prepare({});
+    CHECK(trace.cache.entries[0].distances.empty());
+}
 void viewport_tests() {
+    spatial_tests();
     CHECK(use_bounds(100, 1000, 1920, 320));
     CHECK(use_bounds(100, 1000, 3500, 320, true));
     CHECK(!use_bounds(100, 1000, 3900, 320, true));
@@ -1431,6 +1505,28 @@ void viewport_tests() {
     CHECK(layered->take(stamp, domain, exec, result));
     CHECK(std::get<Floor>(result).mesh.vertices.front().z >= 33);
     g.stack.rows.clear();
+    TargetMesh target{
+        {{{0, 0, 0}, {3200, 0, 0}, {3200, 2400, 50}, {0, 2400, 50}}, {{0, 1, 2}, {0, 2, 3}}},
+        {1, 1}};
+    ConformSettings cfg;
+    cfg.deform = true;
+    cfg.selected = true;
+    PanelPattern projected{195, 195, 10, 5};
+    ProjectionReport expected, report;
+    auto cold = std::get<Floor>(conform(domain, projected, target, cfg, expected));
+    auto async = start_refinement(stamp, domain, projected, exec, &target, cfg);
+    CHECK(async && async->matches(projected, &target, cfg) && !async->matches(projected));
+    target.selected[1] = 0;
+    CHECK(!async->matches(projected, &target, cfg));
+    target.selected[1] = 1;
+    cfg.offset = 10;
+    CHECK(!async->matches(projected, &target, cfg));
+    target.mesh.vertices.clear();
+    wait(async);
+    CHECK(!async->take(stamp, domain, exec, result));
+    CHECK(async->take(stamp, domain, exec, result, &report));
+    CHECK(report.placed == expected.placed && report.faces == expected.faces &&
+          std::get<Floor>(result).mesh == cold.mesh);
     auto invalid = start_refinement(stamp, {}, g, exec);
     wait(invalid);
     CHECK(!invalid->take(stamp, {}, exec, result));

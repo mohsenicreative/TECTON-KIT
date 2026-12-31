@@ -258,6 +258,8 @@
         format "Single edit % ms generation % us conversion % us reused vertices % faces % panels %\n" ((timeStamp())-mark) pat.generationUS pat.conversionUS pat.reusedVertices pat.reusedFaces pat.panelsReused to:output
         flush output
         if edited.numfaces!=1200000 or pat.reusedVertices<790000 or pat.reusedVertices>=800000 or pat.reusedFaces<1190000 or pat.reusedFaces>=1200000 do throw "Single edit reuse"
+        format "Field samples reused % process conversion KiB %\n" pat.fieldSamplesReused pat.totalConversionKB to:output
+        if pat.fieldSamplesReused<99900 or pat.totalConversionKB>262144 or pat.totalConversionKB<pat.meshCacheKB do throw "Spatial replay or conversion budget"
         if pat.panelsReused<99000 do throw "Single panel reuse"
         timedCamera board pat cam 4 (mm*100) output
         pat.panelCacheMB=0
@@ -273,6 +275,31 @@
             if (getFace edited i)!=(getFace cold i) do throw "Single stale face"
         )
         format "Single verified % changed vertices against cold rebuild\n" changed to:output
+        -- Saturate the shared conversion budget. A rejected cache must still
+        -- produce a complete mesh and be able to reserve space after release.
+        with redraw off (
+            local retained=#()
+            local spills=0
+            local retry=undefined
+            for slot=1 to 6 do (
+                local slab=rectangle width:(40000*mm) length:(25000*mm)
+                local layout=makePattern widthMM:95 depthMM:95 gapMM:5 panelCacheMB:1 viewportQuality:0 edgeProfile:0
+                addModifier slab layout
+                if (snapshotAsMesh slab).numfaces!=1200000 or layout.totalConversionKB>262144 do throw "Global conversion cap"
+                if layout.meshCacheKB==0 then (
+                    retry=slab
+                    spills+=1
+                ) else append retained slab
+            )
+            format "Conversion pressure retained % bypassed % KiB %\n" retained.count spills pat.totalConversionKB to:output
+            flush output
+            if spills<1 or retained.count<1 do throw "Conversion pressure"
+            local released=retained[1]
+            released.modifiers[1].panelCacheMB=0
+            if (snapshotAsMesh released).numfaces!=1200000 or released.modifiers[1].meshCacheKB!=0 do throw "Release reservation"
+            retry.modifiers[1].thicknessMM=27
+            if (snapshotAsMesh retry).numfaces!=1200000 or retry.modifiers[1].meshCacheKB==0 do throw "Reclaim reservation"
+        )
         format "TECTON_PASS nitrous\n" to:output
     ) catch (format "FAILED %\n" (getCurrentException()) to:output)
     close output
