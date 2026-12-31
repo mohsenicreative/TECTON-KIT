@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+// TECTON KIT | Original author: Mohammadreza Mohseni
+// https://github.com/mohsenicreative/TECTON-KIT
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <tectonkit/generators/layers.hpp>
+
+namespace tectonkit {
+namespace {
+Point add(Point a, Point b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Point mul(Point a, double k) { return {a.x * k, a.y * k, a.z * k}; }
+Point diff(Point a, Point b) { return add(a, mul(b, -1)); }
+double dot(Point a, Point b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Point cross(Point a, Point b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+Point linear(const Frame& f, Point p) {
+    return add(add(mul(f.x, p.x), mul(f.y, p.y)), mul(f.z, p.z));
+}
+double determinant(const Frame& f) { return dot(f.x, cross(f.y, f.z)); }
+Point inverse(const Frame& f, Point p) {
+    return mul({dot(p, cross(f.y, f.z)), dot(p, cross(f.z, f.x)), dot(p, cross(f.x, f.y))},
+               1 / determinant(f));
+}
+bool within(Point p, double lo, double hi) {
+    return p.x >= lo && p.x <= hi && p.y >= lo && p.y <= hi && p.z >= lo && p.z <= hi;
+}
+bool bounded(Point p) { return within(p, -1e7, 1e7); }
+Point project(Projection axes, Point p) {
+    switch (axes) {
+    case Projection::xy:
+        return {p.x, p.y, 0};
+    case Projection::yz:
+        return {p.y, p.z, 0};
+    case Projection::zx:
+        return {p.z, p.x, 0};
+    default:
+        return p;
+    }
+}
+// SplitMix64 finalizer. Keep chance, source and selection on independent streams.
+std::uint64_t mix(std::uint64_t v) {
+    v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
+    return v ^ (v >> 31);
+}
+double noise(const Layer& l, PanelKey key, unsigned stream) {
+    auto v = mix(std::uint64_t(l.seed) * 128 + std::uint64_t(l.id) * 4 + stream);
+    return double(mix(mix(v ^ std::uint64_t(key.row)) ^ std::uint64_t(key.column)) >> 11) * 0x1p-53;
+}
+double weight(const Layer& l, const Frame& surface, Point center, PanelKey key, planar::Point2 lo,
+              planar::Point2 hi) {
+    auto projected = [&](Point p) { return project(l.projection, l.world ? surface.apply(p) : p); };
+    const auto p = projected(center);
+    switch (l.kind) {
+    case SourceKind::uniform:
+        return l.level * 0.01;
+    case SourceKind::random:
+        return noise(l, key, 1);
+    case SourceKind::grid: {
+        auto wave = [&](double d) {
+            return 1 - 2 * std::abs(std::remainder(d, l.radius)) / l.radius;
+        };
+        return wave(p.x) * wave(p.y) * wave(p.z);
+    }
+    case SourceKind::camera: {
+        double depth = dot(diff(surface.apply(center), l.eye), l.forward) /
+                       std::sqrt(dot(l.forward, l.forward));
+        return depth < 0 ? 0 : std::max(0., 1 - depth / l.radius);
+    }
+    case SourceKind::image: {
+        Point a = p, b = p;
+        // Fit the image to the projected boundary box. Clamp edge candidates.
+        a = {1e30, 1e30, 0};
+        b = mul(a, -1);
+        for (double x : {lo.x, hi.x})
+            for (double y : {lo.y, hi.y}) {
+                auto q = projected({x, y, 0});
+                a.x = std::min(q.x, a.x);
+                a.y = std::min(q.y, a.y);
+                b.x = std::max(q.x, b.x);
+                b.y = std::max(q.y, b.y);
+            }
+        auto uv = [](double v, double low, double high) {
+            return high - low > 1e-9 ? (v - low) / (high - low) : 0.5;
+        };
+        return l.image.sample(uv(p.x, a.x, b.x), uv(p.y, a.y, b.y));
+    }
+    default: {
+        auto guide = [&](Point q) {
+            return project(l.projection, l.world ? q : inverse(surface, diff(q, surface.origin)));
+        };
+        double best = l.radius * l.radius;
+        for (auto s : l.guides) {
+            auto a = guide(s.a), d = diff(guide(s.b), a), r = diff(p, a);
+            const auto dd = dot(d, d);
+            auto delta = diff(r, mul(d, dd > 0 ? std::clamp(dot(r, d) / dd, 0., 1.) : 0));
+            best = std::min(best, dot(delta, delta));
+        }
+        return std::max(0., 1 - std::sqrt(best) / l.radius);
+    }
+    }
+}
+void compose(Frame& pose, const Layer& l, double w, const Frame& surface) {
+    auto radians = mul(l.turn, w * std::numbers::pi / 180);
+    auto scale = add({1, 1, 1}, mul(l.scale, w * 0.01));
+    auto rotate = [](double& a, double& b, double angle) {
+        const double c = std::cos(angle), s = std::sin(angle), x = c * a - s * b;
+        b = s * a + c * b;
+        a = x;
+    };
+    auto transform = [&](Point p, bool translate) {
+        if (l.world)
+            p = linear(surface, p);
+        p = {p.x * scale.x, p.y * scale.y, p.z * scale.z};
+        rotate(p.y, p.z, radians.x);
+        rotate(p.z, p.x, radians.y);
+        rotate(p.x, p.y, radians.z);
+        if (translate)
+            p = add(p, mul(l.move, w));
+        return l.world ? inverse(surface, p) : p;
+    };
+    pose = {transform(pose.x, false), transform(pose.y, false), transform(pose.z, false),
+            transform(pose.origin, true)};
+}
+} // namespace
+Point Frame::apply(Point p) const noexcept { return add(linear(*this, p), origin); }
+bool LayerSettings::valid() const noexcept {
+    return kind >= SourceKind::uniform && kind <= SourceKind::camera &&
+           selection >= Selection::transform_only && selection <= Selection::probability &&
+           projection >= Projection::xy && projection <= Projection::xyz &&
+           curve >= Curve::linear && curve <= Curve::step && chance >= 0 && chance <= 100 &&
+           level >= 0 && level <= 100 && low >= 0 && low < high && high <= 100 && seed >= 0 &&
+           radius >= 0.1 && radius <= 1000000 && within(scale, -99, 900) &&
+           within(move, -1000000, 1000000) && within(turn, -360000, 360000);
+}
+bool LayerStack::active() const noexcept {
+    return std::any_of(rows.begin(), rows.end(), [](const auto& l) { return l.enabled(); });
+}
+std::size_t LayerStack::cost() const noexcept {
+    std::size_t total = 0;
+    for (auto& l : rows)
+        if (l.enabled())
+            total += l.guides.size();
+    return total;
+}
+bool LayerStack::valid() const noexcept {
+    if (rows.size() > capacity)
+        return false;
+    if (active() && (!bounded(surface.x) || !bounded(surface.y) || !bounded(surface.z) ||
+                     !bounded(surface.origin) || !(std::abs(determinant(surface)) > 1e-12)))
+        return false;
+    bool used[capacity + 1]{};
+    std::size_t pixels = pixel_limit;
+    for (auto& l : rows) {
+        if (l.id < 1 || l.id > capacity || used[l.id] || !l.valid())
+            return false;
+        used[l.id] = true;
+        if (!l.enabled())
+            continue;
+        if (l.kind == SourceKind::camera &&
+            (!bounded(l.eye) || !bounded(l.forward) || dot(l.forward, l.forward) < 1e-12))
+            return false;
+        if ((l.kind == SourceKind::pivot && l.guides.size() != 1) ||
+            (l.kind == SourceKind::spline && l.guides.empty()) ||
+            l.guides.size() > Influences::max_segments)
+            return false;
+        for (auto s : l.guides)
+            if (!bounded(s.a) || !bounded(s.b))
+                return false;
+        const auto& im = l.image;
+        if (l.kind == SourceKind::image &&
+            (im.width == 0 || im.height == 0 || im.width > Influences::max_side ||
+             im.height > Influences::max_side || im.width * im.height != im.pixels.size()))
+            return false;
+        if (im.pixels.size() > pixels)
+            return false;
+        pixels -= im.pixels.size();
+    }
+    return true;
+}
+bool LayerStack::evaluate(PanelKey key, Point center, planar::Point2 lo, planar::Point2 hi,
+                          Frame& pose) const noexcept {
+    pose = {};
+    for (auto& l : rows) {
+        if (!l.enabled() || noise(l, key, 0) >= l.chance * 0.01)
+            continue;
+        auto w = std::clamp(
+            (100 * weight(l, surface, center, key, lo, hi) - l.low) / (l.high - l.low), 0., 1.);
+        if (l.curve == Curve::smooth)
+            w = w * w * (3 - 2 * w);
+        if (l.curve == Curve::step)
+            w = w >= 0.5 ? 1 : 0;
+        if (l.invert)
+            w = 1 - w;
+        constexpr int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+        if ((l.selection == Selection::threshold && w < 0.5) ||
+            (l.selection == Selection::ordered &&
+             w < (bayer[key.row & 3][key.column & 3] + 0.5) / 16) ||
+            (l.selection == Selection::probability && noise(l, key, 2) >= w))
+            return false;
+        if (w > 0)
+            compose(pose, l, w, surface);
+    }
+    return true;
+}
+} // namespace tectonkit
