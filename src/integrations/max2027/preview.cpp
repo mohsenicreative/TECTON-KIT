@@ -337,7 +337,8 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     latency.start();
     inspection.layer = layer;
     inspection.execution = coarse ? &draftRun : &fullRun;
-    inspection.execution->workers = 4;
+    inspection.execution->workers = 0;
+    inspection.execution->preview_limit = coarse && !weights ? 512 : 0;
     inspection.execution->cache_limit = 4 * 1024 * 1024;
     if (coarse) {
         g.edges = {};
@@ -415,7 +416,7 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
                        .arg(inspection.pairs)
                        .arg(inspection.incomplete ? " (partial scan)" : "");
     if (coarse)
-        summary = "Fast draft   /   Edges and overlap checks pending";
+        summary = "Fast draft   /   Full layout and edge checks pending";
     if (!coarse)
         lastFullMs = int(std::min<qint64>(latency.elapsed(), 10000));
     stats->setText(summary);
