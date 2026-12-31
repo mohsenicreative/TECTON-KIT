@@ -71,3 +71,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 026](decisions/026-detail.md) adds an intermediate triangle display level. The core groups exact translated copies and estimates buffer requirements. The Max adapter reads final corner normals and maps, builds instance data and retains native mesh display for unsupported materials or layouts.
 
 [ADR 027](decisions/027-viewport-profiling.md) separates exact repeated meshes from packed material batches. GPU stream reuse and optional wire timestamp queries belong to the Max adapter. Profile generation, planning, conversion and view callbacks separately using the [performance guide](performance.md).
+
+[ADR 028](decisions/028-incremental-conversion.md) preflights the CPU merge and keeps reusable Max conversion data in the adapter. Exact point and face checks allow localized edits while every evaluation still produces an independent mesh.

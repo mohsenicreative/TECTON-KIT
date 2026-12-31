@@ -54,7 +54,7 @@ Panels are cut to the spline. Mesh elements are placed whole if their projected 
 
 ### Automated capture
 
-With v23 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
+With v24 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
 
 ~~~maxscript
 localPattern = TectonFloor()
@@ -84,4 +84,4 @@ UTF-8 JSON, maximum 2 MiB. See [ADR 012](decisions/012-motifs.md) and [ADR 013](
 | materials | Optional ID per triangle, 0–65,535 internally. MAXScript displays IDs starting at 1. |
 | uvw, uvw2, uvw3, uvw4 | Each channel is an optional object containing vertices and faces. Up to three UVW vertices per geometric triangle in total. Coordinates within ±1,000,000. One zero-based index triple per triangle. |
 
-All elements and variants combined may store 8,192 vertices and 16,384 triangles. The generator considers up to 65,536 candidate addresses including margins. Oversized elements over a tiny pitch can exhaust this budget. Increase pitch or reduce reach. The [automated fixture](../tests/max2027/motif.ms) demonstrates MAXScript assignment and rendering.
+All elements and variants combined may store 8,192 vertices and 16,384 triangles. The generator considers up to 131,072 candidate addresses including margins. Oversized elements over a tiny pitch can exhaust this budget. Increase pitch or reduce reach. The [automated fixture](../tests/max2027/motif.ms) demonstrates MAXScript assignment and rendering.

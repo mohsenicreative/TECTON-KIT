@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v23. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v24. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -23,7 +23,7 @@ Open **Performance and instances** on Tecton Floor v23. Start with **Progressive
 
 **GPU detail MB** sets the estimated buffer allowance per evaluated layout (default 32 MiB, maximum 256 MiB). Zero disables the middle level. The allowance excludes the full Max mesh, wire buffers, CPU planning, driver overhead and render items still held by Max. Use **Clear caches** to request a fresh evaluation. Visible geometry can immediately refill the cache.
 
-At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Use the existing weighted IDs with a Max Multi/Sub-Object material to vary panel finishes. For a different texture placement on each panel, set panel UV mapping and adjust jitter and the surface seed. When too many panels have unique attributes, the planner packs their actual corner streams into batches by material. This costs more memory than sharing identical geometry. A panel using multiple submaterials, a missing or nested submaterial, unsupported streams or an over-budget layout uses native display. The planner accepts at most 20,000 placements, 128 batches and one million triangles. Unassigned nodes use a flat object color in the middle range.
+At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Use the existing weighted IDs with a Max Multi/Sub-Object material to vary panel finishes. For a different texture placement on each panel, set panel UV mapping and adjust jitter and the surface seed. When too many panels have unique attributes, the planner packs their actual corner streams into batches by material. This costs more memory than sharing identical geometry. A panel using multiple submaterials, a missing or nested submaterial, unsupported streams or an over-budget layout uses native display. The planner accepts at most 131,072 placements, 128 batches and 2.5 million triangles. Unassigned nodes use a flat object color in the middle range.
 
 Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
@@ -44,7 +44,8 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 - **Workers** includes the caller. Zero (Auto) uses up to the detected logical processor count minus one, with a minimum of one. A custom value from 1 to 4,096 applies a lower ceiling. A 32-thread system can use 31 participants. This is a concurrency limit. Windows still decides where threads run.
 - **Save your work before enabling Maximum Performance.** Only this checkbox can use the last logical processor on a multicore workstation. It overrides the worker setting and can make Max unresponsive. The opt-in resets when a saved scene is reopened. Leave it off when sharing the CPU with other demanding tasks.
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
-- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection and distance data. **Clear caches** releases these three snapshots. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
+- Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. If either check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
+- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
@@ -105,6 +106,8 @@ The adapter retains one set of immutable streams per modifier. It compares their
 | `detailStreamHits` / `detailStreamWrites` | Reused and replaced position, normal, UV or index buffers on the last detail build |
 | `detailStreamKB` | KiB of retained stream payload before SDK overhead |
 | `detailPackedPanels` / `detailMaterials` | Panels combined into material batches and number of resolved submaterials |
+| `meshCacheKB` | Conversion arrays retained in KiB, separate from panel and GPU storage |
+| `reusedVertices` / `reusedFaces` | Converted positions and base faces copied during the latest evaluation |
 | `wireGPUTicks` / `wireGPUSamples` | Last raw device delta and completed sample count with `profileGPU` enabled |
 | `previewPixelSpan` | Estimated diagonal in viewport pixels before switching detail |
 | `previewLOD` | 0 no decision, 1 detailed mesh, 2 wire bounds, 3 detailed instances. Reports the most recently evaluated view |
@@ -119,7 +122,7 @@ The v22 run used the same 10,000-panel fixture and timed a second camera range. 
 
 ## Large scenes
 
-Run `floor_tests scale_benchmark` on each CPU build and `./scripts/test-nitrous.ps1` in a separate session. Both fixtures retain ten independent layouts with 10,000 panels each. The CPU test uses flat boxes (1.2 million triangles). The Max scene uses beveled panels (2 million triangles). These tests do not exercise 100,000 panels in a single modifier.
+Run `floor_tests scale_benchmark` on each CPU build and `./scripts/test-nitrous.ps1` in a separate session. Both fixtures retain ten independent layouts with 10,000 panels each. The CPU test uses flat boxes (1.2 million triangles). The Max scene uses beveled panels (2 million triangles). The separate v24 fixture below measures a single modifier.
 
 The local v23 CPU run measured the following medians per 10,000-panel layout. The planning columns compare runs before and after adding the exact consecutive-panel check on this fixture.
 
@@ -129,6 +132,28 @@ The local v23 CPU run measured the following medians per 10,000-panel layout. Th
 | GCC | 9.81 ms | 6.62 ms | 1.08 ms |
 
 In Max 2027.1 at 3264 × 1600, the ten layouts took 196 ms to set up and snapshot in the running session. Detail buffers held 100,000 placements and the estimated total was 12,550 KiB. Twelve camera redraws took a median 109 ms. For a single 10,000-panel layout, the distant comparison was 102 ms native versus 86 ms wire. The middle range was 95 ms native versus 101 ms detail. Results depend on materials, visibility, driver and host load. No universal frame-rate gain is established.
+
+## One modifier with 100,000 panels
+
+Use a 40 × 25 m rectangle with 95 × 95 mm panels, 5 mm gaps and no edge finishing. The 400 × 250 layout produces 800,000 vertices and 1.2 million triangles. The 131,072 candidate limit includes margins. The 64 MiB geometry payload limit still applies, so complex edges, maps or projection can reduce the achievable count.
+
+Run `floor_tests single_benchmark` with Auto workers. A one-step repeat invokes the scheduled generator. Each of 30 warm iterations checks the complete mesh against the first and requires 100,000 cache hits. Timings below are milliseconds on a Ryzen 9 9950X in RelWithDebInfo. Planning covers the CPU detail plan. Peak working set was sampled at roughly 25 ms intervals and includes the reference mesh.
+
+| Compiler | Cold generation | Warm median / p95 | Warm plan median / p95 | Sampled peak |
+| --- | ---: | ---: | ---: | ---: |
+| MSVC | 87.21 | 67.55 / 70.39 | 16.23 / 17.03 | 208 MiB |
+| GCC | 61.39 | 44.84 / 53.94 | 10.09 / 10.23 | 209 MiB |
+
+The [Max camera test](../tests/max2027/nitrous.ms) uses one Tecton Floor modifier, a point helper with a 175 mm radius, a 128 MiB panel cache and a 32 MiB GPU detail allowance. Run `./scripts/test-nitrous.ps1` with Max closed or in an independent session. In Max 2027.1 at 3264 × 1600 the final v24 run recorded the following times, in milliseconds.
+
+| Evaluation | Host snapshot | Generation | Conversion | Reused panels |
+| --- | ---: | ---: | ---: | ---: |
+| Initial layout | 196 | 114.87 | 28.32 | 0 |
+| Move helper | 171 | 109.99 | 8.21 | 99,976 |
+
+Max reused 799,808 vertices and 1,199,712 faces. The fixture compared every position and triangle index against a cache-disabled rebuild and detected 192 changed vertices relative to the original. The panel and conversion caches reported 88,380 and 51,562 KiB respectively. Nitrous used one detailed prototype for 100,000 instances with an estimated 12,503 KiB detail payload. Twelve camera redraws took a median 110 ms over three samples.
+
+The snapshot measurements are individual observations in a running host. They include work outside the two timed stages. Generation still evaluates fields and assembles the full result. The fixture measures one simple pattern and does not establish a general frame rate or a memory ceiling for Max.
 
 ## Reproduce the measurements
 

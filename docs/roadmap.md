@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v23
+## Milestone status through v24
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -130,7 +130,13 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - MSVC and GCC each passed 25/25 CPU suites and 30 repeated viewport runs. Native CTest passed 26/26 including offscreen Qt. All 19 Max Batch workflows passed across 36 stages including 17 fresh-process reloads.
   - The Max 2027.1 camera workflow checked weighted submaterials and UV jitter against native display. A UV edit reused 16 streams and replaced 4 across four batches. A fully visible 16-chunk preview used one render item. The opt-in wire timing path returned 511 uncalibrated GPU samples.
   - The ten-layout scene held 100,000 detailed placements and two million triangles. Median host time for 12 redraws was 109 ms. Single-layout detailed redraw remained slower than native in this run. CPU grouping of repeated flat panels improved on both compilers. See the benchmark tables for scope.
-  - Next, measure memory peaks and long-running cache behavior, check additional GPUs and simultaneous views, and profile expensive textured scenes. A single modifier retains its existing limits. Full Max mesh conversion and mixed-ID panel fallback remain.
+  - Next, measure memory peaks and long-running cache behavior, check additional GPUs and simultaneous views, and profile expensive textured scenes. The v24 work below addresses single-modifier scale and conversion. Mixed-ID panel fallback remains.
+
+- **4–5 • Large layouts and incremental conversion v24.** [ADR 028](decisions/028-incremental-conversion.md) records the aggregate budget check, preallocated mesh assembly and bounded conversion cache. See the [single-modifier benchmark](performance.md#one-modifier-with-100000-panels).
+  - MSVC and GCC each passed 25/25 CPU suites, 30 repeated viewport tests and 30 cached 100,000-panel runs with exact mesh equality. Native CTest passed 26/26 including offscreen Qt.
+  - All 19 isolated Max Batch workflows passed across 36 stages, including 17 fresh-process reloads.
+  - Max 2027.1 displayed 100,000 detailed instances on one modifier. Moving a helper changed 192 vertices. Every position and face index matched a fresh, cache-disabled evaluation. Conversion took 8.21 ms on the edit. Field evaluation and merging still require a full pass.
+  - Next, profile field updates and spatial invalidation, textured and projected layouts, large-scene memory over repeated edits and concurrent views. Check background projection on owned snapshots before expanding the asynchronous path.
 
 ## Public source
 

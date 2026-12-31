@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v23
+# Panel patterns in Tecton Floor v24
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -161,7 +161,7 @@ Check the status below **Motif designer** or read `$.modifiers[1].lastEvaluation
 
 [planar::decompose](../include/tectonkit/core/planar.hpp) accepts a Boundary of implicitly closed rings in mm. It returns an integer cell grid or planar::Error. The overlap helper takes a sorted axis and returns a half-open range of intersecting cells. [generate_floor](../include/tectonkit/generators/floor.hpp) returns a Floor, planar::Error or FloorError. The standalone dimensions each accept 0.1–10,000 mm. Floor contains an owned indexed Mesh, a visibility mask per triangle and an occupied tile count. A tile split by a cutout counts once even if it has several components.
 
-For unrotated IDs 0–7 on orthogonal boundaries without active layers, edge settings or repeats, each pass permits 65,536 candidates and 250,000 tile-cell intersections including empty cells. Both passes classify cuts identically. The first counts retained cells. The default 64 MiB payload budget reserves at most eight vertices, twelve triangles and twelve edge masks per occupied cell, excluding temporary storage and Max's mesh copy. See [ADR 005](decisions/005-floor.md).
+For unrotated IDs 0–7 on orthogonal boundaries without active layers, edge settings or repeats, each pass permits 131,072 candidates and 250,000 tile-cell intersections including empty cells. Both passes classify cuts identically. The first counts retained cells. The default 64 MiB payload budget reserves at most eight vertices, twelve triangles and twelve edge masks per occupied cell, excluding temporary storage and Max's mesh copy. See [ADR 005](decisions/005-floor.md).
 
 Active edge settings, repeats, layers, rotated and polygonal cases use the [polygon path](decisions/009-polygon.md). [ADR 011](decisions/011-repeat.md) describes the transformed clipping path. The straight-edge boundary may be concave, with disjoint interior holes. Triangles are supported. Input vertices snap to 0.1 mm. Intersections use double precision. Very thin features can be lost or rejected in float conversion.
 
