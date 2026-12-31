@@ -2,6 +2,8 @@
 
 TECTON KIT is a source-only development preview. The version numbers below identify scene parameter formats. They are not release tags. The initial public commits group the current implementation by development stage and dependency order. Earlier experimental builds are described here for compatibility testing.
 
+The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
+
 ## Milestone status through v19
 
 | Milestone | Delivered | Remaining |
@@ -12,8 +14,8 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 | 3 · Initial generators | Panels, patterns, influences, motifs, UVs, edges, openings, paths and mesh workflows | Check in-host UX, instance behavior, chart seams and difficult folds |
 | 4 · CPU robustness and performance | Shared worker pool, adaptive CPU limits, cancellation, progressive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
 | 5 · Hybrid computing | CPU reference path and decision criteria | Prototype acceleration, test parity and fallback, measure transfer costs |
-| 6 · Local intelligence | Offline command and process design | Implement validated commands, optional inference and evaluation |
 | 7 · Release | Public source, attribution, notices and documentation | CI, support matrix, installation, signing, release review and packaging |
+| 6 · Local intelligence (post-release) | Offline command and process design | Revisit optional inference only after the first release |
 
 ## Completed work
 
@@ -116,5 +118,8 @@ The source distribution includes the [Apache 2.0 license](../LICENSE), original 
 2. **3 • Generators.** Check target transforms, instanced stacks, curved guide accuracy, animated references, external bitmap relinking and cycle rejection. Extend [distribution layers](distribution-design.md) with grid phase and evaluate oblique plane frames. Explore seam-crossing openings, curved chart seams and difficult folded selections, tighter far-branch collision diagnostics and stable guide projection at neighboring runs. Profile subdivision and per-panel UV remapping on long routes. Evaluate vertical corner treatments and profile fitting on sloping cuts. Consider per-face material remapping and additional map channels as needed. Measure library scan latency before adding caching. Test concavity, holes, self-intersections, precision, normals, UVs, materials, seeded placement, undo/redo, clone, instance, save/reload and rendering.
 3. **4 • CPU scaling.** Profile real viewport edits, peak retained and temporary memory, camera navigation and Esc latency. Verify native undo and shared ownership with large scene stacks. Measure conversion and projection costs before expanding parallelism or adding SIMD.
 4. **5 • Hybrid computing.** Compare D3D12 and optionally CUDA to CPU including transfers. Require parity tests, bounded memory, missing runtime and device-loss fallback. Retain a CPU-only install.
-5. **6 • Local Intelligence.** Isolate optional inference, validate typed commands and confirm consequential edits. Review runtime and weight terms before any distribution. Test reopening without models.
-6. **7 • Release.** Confirm supported host matrix, SDK terms, dependency notices and Apache 2.0 attribution. Add public CPU CI, private SDK checks where permitted, packaging, signing evaluation, security and contributor policies, changelog and user documentation. Publish binaries only after a separate release review.
+5. **7 • Release.** Confirm supported host matrix, SDK terms, dependency notices and Apache 2.0 attribution. Add public CPU CI, private SDK checks where permitted, packaging, signing evaluation, security and contributor policies, changelog and user documentation. Publish binaries only after a separate release review.
+
+## After the first release
+
+**6 • Local Intelligence.** Isolate optional inference, validate typed commands and confirm consequential edits. Review runtime and weight terms before any distribution. Test reopening without models.

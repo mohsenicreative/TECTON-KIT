@@ -1,0 +1,19 @@
+# TECTON KIT development history
+
+## Unreleased
+
+The first release will ship without local intelligence. Model integration is deferred until after the first release. The v-numbers below track development and scene parameter formats. No compiled release has been published.
+
+| Stage | Changes |
+| --- | --- |
+| v19 | Shared CPU workers, adaptive scheduling, session-only Maximum Performance and progressive viewport sampling |
+| v18 | Parallel panel generation, incremental caching, cancellation, proxies and native instance baking |
+| v16–v17 | Mesh projection, selected faces, direct mesh input, exact layout boundaries, unfolding and adaptive refinement |
+| v13–v15 | Spline-following layouts, architectural openings, rigid and flexible bends and corner joints |
+| v10–v12 | Procedural UVs, weighted materials, edge finishing, smoothing, normals, heatmaps and spacing diagnostics |
+| v7–v9 | Repeating offsets, user-defined motifs, visual presets and weighted mesh variants |
+| v4–v6 | Influence fields, rotated polygon clipping and distribution layers |
+| v1–v3 | Native panels, spline boundaries, holes, layout controls and selectable patterns |
+| Foundation | Portable C++20 geometry, automated tests and native 3ds Max 2027 integration |
+
+See the [roadmap](docs/roadmap.md) for verification results and remaining work.
