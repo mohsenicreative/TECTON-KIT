@@ -76,3 +76,5 @@ Read-only counts are projectionFaces, projectionIgnored, projectionPlaced, proje
 This is directional projection. The original joints, openings and distribution layers are computed in the flat layout before projection. Spacing measured along a slope may change. Sampling can bridge narrow holes and jump between overlapping surfaces. Turn on **Clip to target edges** for [exact trimming in the projection plane](direct.md) on a single sheet. Directional projection cannot wrap around overhangs or guarantee collision clearance. Dense subdivision can exceed the work or memory limits. The target is limited to 500,000 vertices and 250,000 triangles before filtering.
 
 Run ./scripts/test-max2027.ps1 -Test conform for the roof render and fresh-process reload. See [ADR 020](decisions/020-conformance.md) for the geometry and host contracts.
+
+In Progressive mode, disable projection guides and set the guide slot to zero to allow background refinement. The first sample and scene capture run on the host. A worker can project the full layout onto copied triangles. Editing the target or selected faces invalidates the result. See [performance controls](performance.md).

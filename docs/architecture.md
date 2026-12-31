@@ -73,3 +73,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 027](decisions/027-viewport-profiling.md) separates exact repeated meshes from packed material batches. GPU stream reuse and optional wire timestamp queries belong to the Max adapter. Profile generation, planning, conversion and view callbacks separately using the [performance guide](performance.md).
 
 [ADR 028](decisions/028-incremental-conversion.md) preflights the CPU merge and keeps reusable Max conversion data in the adapter. Exact point and face checks allow localized edits while every evaluation still produces an independent mesh.
+
+[ADR 029](decisions/029-spatial-refinement.md) adds spatial reuse for complete ordered layouts and CPU-only projection tickets. The Max adapter checks target identity by value before publication and accounts for conversion reservations across modifiers.

@@ -55,6 +55,6 @@ This queries the default adapter via [CheckFeatureSupport](https://learn.microso
 
 ## Benchmark plan
 
-Run `floor_tests single_benchmark` in RelWithDebInfo to check the candidate and byte limits, one cold layout and 30 identical warm runs with 100,000 panels. Each warm run checks exact mesh equality and complete panel reuse. The [Max fixture](performance.md#one-modifier-with-100000-panels) checks a localized edit against a cache-disabled rebuild.
+Run `floor_tests single_benchmark` in RelWithDebInfo to check the candidate and byte limits, one cold layout and 30 identical warm runs with 100,000 panels. Each warm run checks exact mesh equality and complete panel reuse. The second phase alternates a point helper between two positions for 30 edits, comparing each result with a serial reference and checking field and panel reuse counts. The [Max fixture](performance.md#one-modifier-with-100000-panels) checks a localized edit against a cache-disabled rebuild.
 
 For broader coverage, add a separate release harness for 1, 1,000, 10,000 and 100,000 panels within an explicit budget. Verify counts and geometry before timing. Record revision, compiler flags, hardware, memory peak, cold latency and median/p95 of at least 30 warm runs. Separate generation, validation, conversion and viewport timings. Include transfers, device allocation, fallback and cancellation when supported. CTest wall times are not benchmarks.

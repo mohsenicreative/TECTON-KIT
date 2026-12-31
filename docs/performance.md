@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v24. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v25. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -27,7 +27,7 @@ At middle distance, exact translated copies share geometry. Separate prototypes 
 
 Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
-**Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar or path layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Captured guide data and mesh projection still use foreground evaluation. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
+**Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar, path or projected layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Projection uses a private copy of the target mesh, face selection and projection settings. The first sample, guide displays and layer inspection run in the foreground. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
 
 Progressive mode limits the first pass before panel construction. Sampled panels can be reused during refinement. If the entire layout fits under the limit, no extra pass is requested. A later parameter or input change supersedes an earlier timer. The sample is temporary and can omit small features or even miss all visible panels. The limit controls panel candidates, not triangle count. Lower it for expensive meshes. Refine now from MAXScript with TectonMotifs.refinePreview pat. The completed pass can still occupy the Max thread. Turn off the separate viewport draft option to refine to full detail.
 
@@ -44,8 +44,8 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 - **Workers** includes the caller. Zero (Auto) uses up to the detected logical processor count minus one, with a minimum of one. A custom value from 1 to 4,096 applies a lower ceiling. A 32-thread system can use 31 participants. This is a concurrency limit. Windows still decides where threads run.
 - **Save your work before enabling Maximum Performance.** Only this checkbox can use the last logical processor on a multicore workstation. It overrides the worker setting and can make Max unresponsive. The opt-in resets when a saved scene is reopened. Leave it off when sharing the CPU with other demanding tasks.
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
-- Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. If either check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
-- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
+- Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. All live modifiers together can reserve up to 256 MiB for conversion arrays. If a check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
+- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
@@ -106,6 +106,8 @@ The adapter retains one set of immutable streams per modifier. It compares their
 | `detailStreamHits` / `detailStreamWrites` | Reused and replaced position, normal, UV or index buffers on the last detail build |
 | `detailStreamKB` | KiB of retained stream payload before SDK overhead |
 | `detailPackedPanels` / `detailMaterials` | Panels combined into material batches and number of resolved submaterials |
+| `fieldSamplesReused` | Anchors outside changed guide bounds whose layer stack did not need evaluation |
+| `totalConversionKB` | Process-wide conversion array reservations in KiB across live modifiers |
 | `meshCacheKB` | Conversion arrays retained in KiB, separate from panel and GPU storage |
 | `reusedVertices` / `reusedFaces` | Converted positions and base faces copied during the latest evaluation |
 | `wireGPUTicks` / `wireGPUSamples` | Last raw device delta and completed sample count with `profileGPU` enabled |
@@ -154,6 +156,19 @@ The [Max camera test](../tests/max2027/nitrous.ms) uses one Tecton Floor modifie
 Max reused 799,808 vertices and 1,199,712 faces. The fixture compared every position and triangle index against a cache-disabled rebuild and detected 192 changed vertices relative to the original. The panel and conversion caches reported 88,380 and 51,562 KiB respectively. Nitrous used one detailed prototype for 100,000 instances with an estimated 12,503 KiB detail payload. Twelve camera redraws took a median 110 ms over three samples.
 
 The snapshot measurements are individual observations in a running host. They include work outside the two timed stages. Generation still evaluates fields and assembles the full result. The fixture measures one simple pattern and does not establish a general frame rate or a memory ceiling for Max.
+
+### Local helper and spline edits
+
+For dense layouts, increase **Panel cache MB** until the complete layout fits. The example above uses 128 MiB. Move a helper or edit a spline and check `fieldSamplesReused`. Changes to a guide or its radius can reuse anchors outside both its previous and current bounds. A long spline can cover a large region. Partial caches, missing panels, path layouts, bitmap stacks and guide inspection use regular generation. Mesh assembly still processes every retained panel.
+
+The v25 Max 2027.1 run on the same fixture took 156 ms for the initial snapshot and 85 ms for a helper move. The edit spent 40.29 ms generating and 6.60 ms converting. It skipped 99,968 field samples and reused 99,976 panels. Every position and triangle index matched a cache-disabled rebuild. Twelve redraws took a median 104 ms. These host results describe one workstation and one edit. The standalone `single_benchmark` alternates two helper positions and compares each result against the corresponding serial mesh. The table gives generation times across 30 moves with Max Batch closed. These timings exclude host conversion and display.
+
+| Compiler | Median | p95 |
+| --- | ---: | ---: |
+| MSVC | 43.36 ms | 47.55 ms |
+| GCC | 28.13 ms | 28.99 ms |
+
+A second Max run took 159 ms initially and 84 ms for the same edit. The pressure test then added six 100,000-panel modifiers alongside existing reservations. Three retained conversion data and three bypassed retention. All six generated 1.2 million triangles each. Total conversion reservations reached 227,812 KiB. Disabling retention on one modifier allowed a previously bypassed modifier to cache its next evaluation.
 
 ## Reproduce the measurements
 

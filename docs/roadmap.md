@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v24
+## Milestone status through v25
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -136,7 +136,13 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - MSVC and GCC each passed 25/25 CPU suites, 30 repeated viewport tests and 30 cached 100,000-panel runs with exact mesh equality. Native CTest passed 26/26 including offscreen Qt.
   - All 19 isolated Max Batch workflows passed across 36 stages, including 17 fresh-process reloads.
   - Max 2027.1 displayed 100,000 detailed instances on one modifier. Moving a helper changed 192 vertices. Every position and face index matched a fresh, cache-disabled evaluation. Conversion took 8.21 ms on the edit. Field evaluation and merging still require a full pass.
-  - Next, profile field updates and spatial invalidation, textured and projected layouts, large-scene memory over repeated edits and concurrent views. Check background projection on owned snapshots before expanding the asynchronous path.
+  - The v25 work below extends localized field edits and background projection.
+
+- **4–5 • Spatial edits and background projection v25.** [ADR 029](decisions/029-spatial-refinement.md) documents the complete-cache requirement, guide bounds, target snapshots and memory limits.
+  - On the 100,000-panel Max fixture, moving a helper skipped 99,968 field evaluations and rebuilt 24 panels. The snapshot took 85 ms. All vertices and triangle indices matched a cold rebuild. See [measurements](performance.md#local-helper-and-spline-edits).
+  - MSVC and GCC each passed 25/25 suites, 30 repeated viewport tests and 30 alternating helper edits against serial reference meshes. Native CTest passed 26/26 including Qt. All 19 Max Batch workflows passed across 36 stages including 17 fresh-process reloads. The direct workflow verified background mesh refinement with projection guides disabled, vertex parity, map face counts and scene reload.
+  - Six additional 100,000-panel modifiers exercised conversion cache admission, bypass and successful reuse of released space under the 256 MiB shared limit.
+  - Next, measure large textured and projected layouts, profile ordered assembly and index reuse, and explore spatial updates on partial caches. Paths, bitmap stacks and incomplete layouts still take the regular sampling path.
 
 ## Public source
 
