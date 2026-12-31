@@ -5,9 +5,12 @@
 
 #include "nitrous.hpp"
 #include <Graphics/InstanceDisplayGeometry.h>
+#include <Graphics/MaterialConversionHelper.h>
 #include <Graphics/Matrix44.h>
+#include <Graphics/QueryHandle.h>
 #include <MeshNormalSpec.h>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <tectonkit/generators/viewport.hpp>
@@ -56,13 +59,58 @@ struct UnitBox {
         return true;
     }
 };
+// One outstanding sample. Never flush or wait for the hardware on a redraw.
+// The public device API exposes timestamps without a calibrated frequency.
+class WireTimer {
+    ng::QueryHandle start, finish;
+    bool initialized = false, pending = false, failed = false;
+
+  public:
+    bool begin(QueryStats& stats) noexcept try {
+        if (failed)
+            return false;
+        if (!initialized) {
+            if (!start.Initialize(ng::QueryType_TimeStamp) ||
+                !finish.Initialize(ng::QueryType_TimeStamp) ||
+                start.GetDataSize() != sizeof(UINT64) || finish.GetDataSize() != sizeof(UINT64)) {
+                failed = true;
+                return false;
+            }
+            initialized = true;
+        }
+        if (pending) {
+            UINT64 a = 0, b = 0;
+            if (!finish.GetData(&b, sizeof(b), false) || !start.GetData(&a, sizeof(a), false))
+                return false;
+            if (b >= a && b - a <= INT_MAX) {
+                stats.ticks = int(b - a);
+                ++stats.samples;
+            }
+            pending = false;
+        }
+        start.End();
+        return true;
+    } catch (...) {
+        failed = true;
+        return false;
+    }
+    void end() noexcept try {
+        finish.End();
+        pending = true;
+    } catch (...) {
+        failed = true;
+    }
+};
 // Keep instance matrices alive for the lifetime of the SDK geometry.
 class Wires final : public vi::InstanceDisplayGeometry {
     std::vector<Matrix3> transforms;
     std::shared_ptr<std::atomic<int>> calls;
 
   public:
-    explicit Wires(std::shared_ptr<std::atomic<int>> counter) : calls(std::move(counter)) {}
+    std::shared_ptr<QueryStats> queries;
+    WireTimer timer;
+    Wires(std::shared_ptr<std::atomic<int>> counter, std::shared_ptr<QueryStats> query)
+        : calls(std::move(counter)), queries(std::move(query)) {}
     bool create(const Cluster& boxes, UnitBox& unit) {
         for (auto& buffer : unit.buffers)
             AddVertexBuffer(buffer);
@@ -86,7 +134,10 @@ class Wires final : public vi::InstanceDisplayGeometry {
         return CreateInstanceData(data);
     }
     void Display(ng::DrawContext& ctx, int start, int count, int lod) override try {
+        bool sampling = queries->enabled && timer.begin(*queries);
         InstanceDisplayGeometry::Display(ctx, start, count, lod);
+        if (sampling)
+            timer.end();
         ++*calls;
     } catch (...) {
     }
@@ -96,8 +147,9 @@ struct Batch {
     Box3 bounds;
     Wires* geometry;
     ng::IRenderGeometryPtr retained;
-    Batch(const Cluster& input, std::shared_ptr<std::atomic<int>> calls)
-        : boxes(input), geometry(new Wires(calls)), retained(geometry) {
+    Batch(const Cluster& input, std::shared_ptr<std::atomic<int>> calls,
+          std::shared_ptr<QueryStats> query)
+        : boxes(input), geometry(new Wires(calls, query)), retained(geometry) {
         bounds.Init();
         for (auto b : boxes) {
             bounds += as_max(b.low);
@@ -135,7 +187,27 @@ std::array<ClipPlane, 4> sides(ViewExp& view) {
     return result;
 }
 } // namespace
+struct Timed {
+    std::atomic<int>& output;
+    Clock::time_point start = Clock::now();
+    ~Timed() { output = micros(start); }
+};
+// Retain one generation of immutable corner streams, keyed by batch and semantic.
+// Index order is sequential, so an unchanged count suffices for the index buffer.
+struct Stream {
+    std::vector<Point3> values;
+    ng::VertexBufferHandle handle;
+};
+struct Streams {
+    std::array<Stream, 6> attributes;
+    ng::IndexBufferHandle indices;
+    size_t count = 0;
+};
 struct Cache {
+    std::shared_ptr<QueryStats> queries = std::make_shared<QueryStats>();
+    size_t estimate = 0;
+    std::vector<Streams> streams;
+    std::shared_ptr<Batch> aggregate;
     std::mutex mutex;
     std::unique_ptr<UnitBox> unit;
     Batches last;
@@ -150,7 +222,8 @@ using Items = std::vector<ng::RenderItemHandle>;
 class Panels final : public vi::InstanceDisplayGeometry {
   public:
     bool create(::Mesh& mesh, const DetailGroup& group, const ng::MaterialRequiredStreams& required,
-                int& mask, INode& owner) {
+                int& mask, INode& owner, Streams& dest, const Streams* previous, Counters& counters,
+                ng::BaseMaterialHandle* material) {
         auto first = int(group.first_faces.front());
         auto anchor = [&](int face) { return mesh.verts[mesh.faces[face].v[0]]; };
         auto origin = anchor(first);
@@ -159,7 +232,7 @@ class Panels final : public vi::InstanceDisplayGeometry {
         std::vector<unsigned> indices;
         std::array<std::vector<Point3>, 4> uv;
         for (size_t i = 0; i < group.triangles; ++i) {
-            auto face = first + int(i);
+            auto face = group.packed_faces.empty() ? first + int(i) : int(group.packed_faces[i]);
             for (int j = 0; j < 3; ++j) {
                 positions.push_back(mesh.verts[mesh.faces[face].v[j]] - origin);
                 normals.push_back(spec ? spec->GetNormal(face, j)
@@ -180,12 +253,23 @@ class Panels final : public vi::InstanceDisplayGeometry {
         ng::MaterialRequiredStreams streams;
         auto add = [&](std::vector<Point3>& values, ng::MeshChannelCategory kind, int channel = 0,
                        int usage = 0) {
-            ng::VertexBufferHandle buffer;
-            if (values.size() != indices.size() ||
-                !buffer.Initialize(sizeof(Point3), values.size(), values.data()) ||
-                !buffer.RealizeToHWMemory(true))
+            if (values.size() != indices.size())
                 return false;
-            AddVertexBuffer(buffer);
+            auto slot = channel ? channel + 1 : kind == ng::MeshChannelPosition ? 0 : 1;
+            auto& stream = dest.attributes[slot];
+            size_t bytes = values.size() * sizeof(Point3);
+            if (previous && previous->attributes[slot].values.size() == values.size() &&
+                std::memcmp(values.data(), previous->attributes[slot].values.data(), bytes) == 0) {
+                stream.handle = previous->attributes[slot].handle;
+                ++counters.streamHits;
+            } else {
+                if (!stream.handle.Initialize(sizeof(Point3), values.size(), values.data()) ||
+                    !stream.handle.RealizeToHWMemory(true))
+                    return false;
+                ++counters.streamWrites;
+            }
+            stream.values = std::move(values);
+            AddVertexBuffer(stream.handle);
             ng::MaterialRequiredStreamElement field;
             field.SetChannelCategory(kind);
             field.SetType(ng::VertexFieldFloat3);
@@ -218,11 +302,17 @@ class Panels final : public vi::InstanceDisplayGeometry {
                     return false;
                 mask |= 1 << (ch - 1);
             }
-        ng::IndexBufferHandle ib;
-        if (!ib.Initialize(ng::IndexTypeInt, indices.size(), indices.data()) ||
-            !ib.RealizeToHWMemory(true))
-            return false;
-        SetIndexBuffer(ib);
+        dest.count = indices.size();
+        if (previous && previous->count == dest.count) {
+            dest.indices = previous->indices;
+            ++counters.streamHits;
+        } else {
+            if (!dest.indices.Initialize(ng::IndexTypeInt, indices.size(), indices.data()) ||
+                !dest.indices.RealizeToHWMemory(true))
+                return false;
+            ++counters.streamWrites;
+        }
+        SetIndexBuffer(dest.indices);
         SetStreamRequirement(streams);
         SetPrimitiveType(ng::PrimitiveTriangleList);
         SetPrimitiveCount(group.triangles);
@@ -235,7 +325,10 @@ class Panels final : public vi::InstanceDisplayGeometry {
         auto wire = owner.GetWireColor();
         AColor color(GetRValue(wire) / 255.f, GetGValue(wire) / 255.f, GetBValue(wire) / 255.f,
                      1.f);
-        if (!owner.GetMtl()) {
+        if (material) {
+            data.pViewportMaterials = material;
+            data.numViewportMaterials = 1;
+        } else if (!owner.GetMtl()) {
             data.pColors = &color;
             data.numColors = 1;
         }
@@ -257,7 +350,9 @@ class Preview final : public TriObject {
     std::shared_ptr<const std::vector<Cluster>> layout;
     std::shared_ptr<Cache> cache;
     Batches batches;
+    std::shared_ptr<Batch> aggregate;
     std::map<unsigned, Items> nodes;
+    std::map<unsigned, ng::RenderItemHandle> combinedItems;
     // Max can clear per-view items between redraws. Keep direction independently.
     std::map<std::pair<unsigned, int>, int> history;
     std::shared_ptr<Counters> stats;
@@ -268,12 +363,13 @@ class Preview final : public TriObject {
     std::unique_ptr<Detailed> shaded;
     bool detailed(const ng::UpdateDisplayContext& ctx, ng::UpdateNodeContext& node,
                   INode* owner) try {
-        if (!plan || !plan->count || !owner || (owner->GetMtl() && owner->GetMtl()->IsMultiMtl()))
+        if (!plan || !plan->count || !owner)
             return false;
         auto material = owner->GetMtl() ? Animatable::GetHandleByAnim(owner->GetMtl()) : 0;
         if (shaded && shaded->owner == owner->GetHandle() && shaded->material == material &&
             shaded->wire == owner->GetWireColor() && shaded->streams == ctx.GetRequiredStreams())
             return !shaded->items.empty();
+        Timed timer{stats->detailUS};
         shaded = std::make_unique<Detailed>();
         shaded->owner = owner->GetHandle();
         shaded->material = material;
@@ -282,12 +378,46 @@ class Preview final : public TriObject {
         stats->detailKB = stats->detailGroups = stats->detailBufferInstances = stats->uvMask = 0;
         std::vector<ng::IRenderGeometryPtr> handles;
         Items generated;
-        int active = 0;
+        stats->streamKB = stats->packed = stats->materials = 0;
+        auto* mtl = owner->GetMtl();
+        bool multi = mtl && mtl->IsMultiMtl();
+        if (multi && mtl->ClassID() != MULTI_MATERIAL_CLASS_ID)
+            return false;
+        std::map<int, ng::BaseMaterialHandle> submaterials;
+        int active = 0, packed = 0, placements = 0;
+        stats->streamHits = stats->streamWrites = 0;
+        std::vector<Streams> next(plan->groups.size());
+        std::vector<Streams> old;
+        {
+            std::lock_guard lock(cache->mutex);
+            old.swap(cache->streams);
+        }
         for (auto& group : plan->groups) {
+            auto index = handles.size();
+            ng::BaseMaterialHandle* sub = nullptr;
+            auto* requirements = &shaded->streams;
+            if (multi) {
+                if (group.material < 0)
+                    return false;
+                auto* child = mtl->GetSubMtl(group.material);
+                if (!child || child->IsMultiMtl())
+                    return false;
+                auto [it, added] = submaterials.try_emplace(group.material);
+                if (added)
+                    it->second = ng::MaterialConversionHelper::ConvertMaxToNitrousMaterial(
+                        *child, ctx.GetDisplayTime(), true);
+                sub = &it->second;
+                if (!sub->IsValid())
+                    return false;
+            }
+            placements += int(group.first_faces.size());
+            if (!group.packed_faces.empty())
+                ++packed;
             auto* geo = new Panels();
             ng::IRenderGeometryPtr keep(geo);
             int mask = 0;
-            if (!geo->create(GetMesh(), group, shaded->streams, mask, *owner))
+            if (!geo->create(GetMesh(), group, *requirements, mask, *owner, next[index],
+                             index < old.size() ? &old[index] : nullptr, *stats, sub))
                 return false;
             active |= mask;
             ng::RenderItemHandleArray target;
@@ -314,7 +444,20 @@ class Preview final : public TriObject {
         shaded->items = std::move(generated);
         shaded->geometry = std::move(handles);
         stats->detailGroups = int(plan->groups.size());
-        stats->detailBufferInstances = int(plan->count);
+        stats->detailBufferInstances = placements;
+        stats->packed = packed ? int(plan->count) : 0;
+        stats->materials = int(submaterials.size());
+        size_t retained = 0;
+        for (auto& buffers : next) {
+            retained += buffers.count * sizeof(unsigned);
+            for (auto& attr : buffers.attributes)
+                retained += attr.values.size() * sizeof(Point3);
+        }
+        stats->streamKB = int((retained + 1023) / 1024);
+        {
+            std::lock_guard lock(cache->mutex);
+            cache->streams = std::move(next);
+        }
         stats->detailKB = int((plan->bytes + 1023) / 1024);
         stats->detailUploads += int(plan->groups.size());
         stats->uvMask = active;
@@ -332,6 +475,8 @@ class Preview final : public TriObject {
         if (budgetMB > 0 && budgetMB <= 256)
             plan = std::make_shared<DetailPlan>(plan_detail(source, trace, size_t(budgetMB) << 20));
         stats->calls = cache->calls;
+        stats->queries = cache->queries;
+        stats->queries->enabled = stats->profile;
         bounds.Init();
         Cluster input;
         auto point = [&](Point p) {
@@ -383,6 +528,7 @@ class Preview final : public TriObject {
             return false;
         if (!usable || !batches.empty())
             return true;
+        Timed timer{stats->wireUS};
         std::lock_guard lock(cache->mutex);
         if (!cache->unit) {
             auto unit = std::make_unique<UnitBox>();
@@ -400,7 +546,7 @@ class Preview final : public TriObject {
                 next.push_back(cache->last[i]);
                 ++reused;
             } else {
-                auto batch = std::make_shared<Batch>(group, cache->calls);
+                auto batch = std::make_shared<Batch>(group, cache->calls, cache->queries);
                 if (!batch->geometry->create(group, *cache->unit)) {
                     discard();
                     return true;
@@ -409,6 +555,11 @@ class Preview final : public TriObject {
                 ++changed;
             }
         }
+        if (changed || cache->last.size() != next.size())
+            cache->aggregate.reset();
+        if (!plan || !plan->count || plan->bytes < cache->estimate)
+            cache->streams.clear();
+        cache->estimate = plan ? plan->bytes : 0;
         cache->last = next;
         batches = std::move(next);
         stats->uploaded = stats->segments.load();
@@ -424,6 +575,7 @@ class Preview final : public TriObject {
         if (!usable || batches.empty())
             return TriObject::UpdatePerNodeItems(ctx, node, items);
         shaded.reset();
+        combinedItems.clear();
         if (auto* owner = node.GetRenderNode().GetMaxNode())
             nodes.erase(owner->GetHandle());
         return true;
@@ -435,6 +587,7 @@ class Preview final : public TriObject {
         try {
         if (!usable || batches.empty() || !node.GetRenderNode().IsValid())
             return false;
+        Timed timer{stats->viewUS};
         auto* owner = node.GetRenderNode().GetMaxNode();
         auto& wires = nodes[owner ? owner->GetHandle() : 0];
         if (wires.empty()) {
@@ -456,6 +609,10 @@ class Preview final : public TriObject {
         auto count = items.GetNumberOfRenderItems();
         bool previous =
             count && std::find(wires.begin(), wires.end(), items.GetRenderItem(0)) != wires.end();
+        auto existing = combinedItems.find(owner ? owner->GetHandle() : 0);
+        previous = previous || (count && existing != combinedItems.end() &&
+                                items.GetRenderItem(0) == existing->second);
+        stats->items = 0;
         bool low = false, medium = false;
         bool wasDetail = false;
         Matrix3 world;
@@ -496,6 +653,41 @@ class Preview final : public TriObject {
                 instances += int(batches[i]->boxes.size());
             }
             stats->culled = int(wires.size() - visible.size());
+            // Keep the incremental path for localized edits. Avoid repacking unchanged chunks.
+            if (visible.size() == wires.size() && visible.size() > 1 &&
+                (!stats->uploads || !stats->reused)) {
+                if (!aggregate) {
+                    std::lock_guard lock(cache->mutex);
+                    if (cache->last == batches)
+                        aggregate = cache->aggregate;
+                    if (!aggregate) {
+                        Cluster all;
+                        all.reserve(instances);
+                        for (auto& batch : batches)
+                            all.insert(all.end(), batch->boxes.begin(), batch->boxes.end());
+                        auto combined = std::make_shared<Batch>(all, cache->calls, cache->queries);
+                        if (combined->geometry->create(all, *cache->unit)) {
+                            aggregate = combined;
+                            if (cache->last == batches)
+                                cache->aggregate = combined;
+                        }
+                    }
+                }
+                if (aggregate) {
+                    auto& compact = combinedItems[owner ? owner->GetHandle() : 0];
+                    if (!compact.IsValid()) {
+                        ng::RenderItemHandleArray target;
+                        aggregate->geometry->GenerateInstances(true, ctx, node, target);
+                        if (target.GetNumberOfRenderItems()) {
+                            compact = target.GetRenderItem(0);
+                            compact.SetVisibilityGroup(ng::RenderItemVisible_Gizmo);
+                        }
+                    }
+                    if (compact.IsValid())
+                        visible.assign(1, compact);
+                }
+            }
+            stats->items = int(visible.size());
             stats->instances = instances;
             size_t i = 0;
             while (i < count && i < visible.size() && items.GetRenderItem(i) == visible[i])
@@ -510,6 +702,7 @@ class Preview final : public TriObject {
         stats->culled = stats->instances = 0;
         if (medium) {
             stats->lod = 3;
+            stats->items = int(shaded->items.size());
             stats->instances = int(plan->count);
             auto& target = shaded->items;
             size_t i = 0;

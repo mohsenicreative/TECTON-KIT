@@ -132,3 +132,5 @@
 #define BG_CHECK 400
 #define DETAIL_EDIT 401
 #define DETAIL_SPIN 402
+#define PROFILE_GPU 403
+#define PROFILE_TIMES 404

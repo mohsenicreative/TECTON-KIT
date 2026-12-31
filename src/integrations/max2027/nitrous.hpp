@@ -5,6 +5,7 @@
 
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <max.h>
 #include <memory>
 #include <tectonkit/generators/inspection.hpp>
@@ -13,7 +14,20 @@
 namespace tectonkit::nitrous {
 struct Cache;
 std::shared_ptr<Cache> make_cache();
+using Clock = std::chrono::steady_clock;
+inline int micros(Clock::time_point start) {
+    auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+    return int(us > 2147483647 ? 2147483647 : us);
+}
+struct QueryStats {
+    std::atomic<bool> enabled{false};
+    std::atomic<int> ticks{0}, samples{0};
+};
 struct Counters {
+    bool profile = false;
+    std::shared_ptr<QueryStats> queries;
+    std::atomic<int> planUS{0}, wireUS{0}, detailUS{0}, viewUS{0}, streamHits{0}, streamWrites{0},
+        streamKB{0}, items{0}, packed{0}, materials{0};
     std::atomic<int> detailKB{0}, detailGroups{0}, detailBufferInstances{0}, detailUploads{0},
         uvMask{0};
     std::atomic<int> span{0};

@@ -185,7 +185,22 @@ enum Field {
     detailBufferInstances,
     detailUploads,
     detailMaps,
-    detailBudget
+    detailBudget,
+    stat_planUS,
+    stat_wireUS,
+    stat_detailUS,
+    stat_viewUS,
+    stat_streamHits,
+    stat_streamWrites,
+    stat_streamKB,
+    stat_items,
+    stat_packed,
+    stat_materials,
+    stat_generationUS,
+    stat_conversionUS,
+    profileGPU,
+    stat_ticks,
+    stat_samples
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -242,6 +257,21 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     detailBufferInstances,L"detailBufferInstances",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     detailUploads,L"detailUploads",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     detailMaps,L"detailUVMask",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_planUS,L"previewPlanUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_wireUS,L"previewWireUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_detailUS,L"previewDetailUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_viewUS,L"previewViewUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_streamHits,L"detailStreamHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_streamWrites,L"detailStreamWrites",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_streamKB,L"detailStreamKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_items,L"previewItems",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_packed,L"detailPackedPanels",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_materials,L"detailMaterials",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_generationUS,L"generationUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    profileGPU,L"profileGPU",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PROFILE_GPU,p_end,
+    stat_ticks,L"wireGPUTicks",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_samples,L"wireGPUSamples",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_conversionUS,L"conversionUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     detailBudget,L"detailCacheMB",TYPE_INT,0,IDS_PERF,p_default,32,p_range,0,256,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,DETAIL_EDIT,DETAIL_SPIN,1.f,p_end,
     instanceCount,L"previewInstances",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     drawCount,L"previewDraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1096,6 +1126,7 @@ class FloorMod final : public Modifier {
         });
     }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
+    std::atomic<int> generationUS{0}, conversionUS{0};
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
     std::atomic<unsigned> baking{0};
     std::atomic<std::shared_ptr<const tectonkit::Instances>> preparedInstances;
@@ -1484,6 +1515,7 @@ class FloorMod final : public Modifier {
                         block->GetInt(background, t) && app &&
                         QThread::currentThread() == app->thread();
         auto* inspection = &trace;
+        const auto generationStart = tectonkit::nitrous::Clock::now();
         tectonkit::FloorResult result;
         if (project) {
             if (!direct)
@@ -1533,6 +1565,7 @@ class FloorMod final : public Modifier {
             if (run.cache_limit)
                 distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
         }
+        generationUS = tectonkit::nitrous::micros(generationStart);
         auto* data = std::get_if<tectonkit::Floor>(&result);
         if (progressive && !run.stats.sampled) {
             progressive = false;
@@ -1571,9 +1604,11 @@ class FloorMod final : public Modifier {
         const auto destroy = [](TriObject* obj) { obj->DeleteThis(); };
         std::unique_ptr<TriObject, decltype(destroy)> output(nullptr, destroy);
         if (nitrous) {
+            auto planStart = tectonkit::nitrous::Clock::now();
             auto boxes = tectonkit::proxies(*data, trace, std::size_t(maxBoxes));
             if (auto* simple = std::get_if<tectonkit::Floor>(&boxes)) {
                 auto counters = std::make_shared<tectonkit::nitrous::Counters>();
+                counters->profile = block->GetInt(profileGPU, t) != 0;
                 auto buffers = gpu.load();
                 if (!buffers) {
                     buffers = tectonkit::nitrous::make_cache();
@@ -1583,6 +1618,7 @@ class FloorMod final : public Modifier {
                     *data, trace, block->GetInt(detailBudget, t), *simple, scale, z, axis,
                     block->GetInt(lodPixels, t), counters, buffers));
                 if (output) {
+                    counters->planUS = tectonkit::nitrous::micros(planStart);
                     display.store(counters);
                     detailMode = 4;
                 }
@@ -1590,8 +1626,10 @@ class FloorMod final : public Modifier {
         }
         if (!output)
             output.reset(CreateNewTriObject());
+        auto convertStart = tectonkit::nitrous::Clock::now();
         if (!output || !convert(*data, output->GetMesh(), scale, z, axis))
             return conversion;
+        conversionUS = tectonkit::nitrous::micros(convertStart);
         for (auto channel : {GEOM_CHAN_NUM, TOPO_CHAN_NUM, TEXMAP_CHAN_NUM, MTL_CHAN_NUM,
                              SELECT_CHAN_NUM, SUBSEL_TYPE_CHAN_NUM, DISP_ATTRIB_CHAN_NUM})
             output->SetChannelValidity(channel, valid);
@@ -1637,7 +1675,17 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
     auto* mod = static_cast<FloorMod*>(owner);
     if (id == asyncState)
         value.i = mod ? mod->stage.load() : 0;
-    else if (id >= wireCount && id <= detailMaps) {
+    else if (id == stat_generationUS)
+        value.i = mod ? mod->generationUS.load() : 0;
+    else if (id == stat_ticks || id == stat_samples) {
+        auto display = mod ? mod->display.load() : nullptr;
+        auto query = display ? display->queries : nullptr;
+        value.i = (!query || !query->enabled) ? 0
+                  : id == stat_ticks          ? query->ticks.load()
+                                              : query->samples.load();
+    } else if (id == stat_conversionUS)
+        value.i = mod ? mod->conversionUS.load() : 0;
+    else if ((id >= wireCount && id <= detailMaps) || (id >= stat_planUS && id <= stat_materials)) {
         auto stats = mod ? mod->display.load() : nullptr;
         value.i = !stats                        ? 0
                   : id == lodState              ? stats->lod.load()
@@ -1651,6 +1699,16 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                   : id == detailGroups          ? stats->detailGroups.load()
                   : id == detailBufferInstances ? stats->detailBufferInstances.load()
                   : id == detailUploads         ? stats->detailUploads.load()
+                  : id == stat_planUS           ? stats->planUS.load()
+                  : id == stat_wireUS           ? stats->wireUS.load()
+                  : id == stat_detailUS         ? stats->detailUS.load()
+                  : id == stat_viewUS           ? stats->viewUS.load()
+                  : id == stat_streamHits       ? stats->streamHits.load()
+                  : id == stat_streamWrites     ? stats->streamWrites.load()
+                  : id == stat_streamKB         ? stats->streamKB.load()
+                  : id == stat_items            ? stats->items.load()
+                  : id == stat_packed           ? stats->packed.load()
+                  : id == stat_materials        ? stats->materials.load()
                   : id == detailMaps            ? stats->uvMask.load()
                   : id == spanCount             ? stats->span.load()
                   : id == instanceCount         ? stats->instances.load()
@@ -2449,6 +2507,9 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                 swprintf_s(line, L"%ls   /   %d workers\n%d built, %d reused\nPanel cache %d KB",
                            mode, mod->workers.load(), mod->built.load(), mod->reused.load(),
                            mod->memoryKB.load());
+            swprintf_s(old, L"Build %.2f ms\nConvert %.2f ms", mod->generationUS.load() / 1000.,
+                       mod->conversionUS.load() / 1000.);
+            SetDlgItemTextW(hwnd, PROFILE_TIMES, old);
             GetDlgItemTextW(hwnd, PERF_STATUS, old, 160);
             if (std::wcscmp(line, old) != 0)
                 SetDlgItemTextW(hwnd, PERF_STATUS, line);

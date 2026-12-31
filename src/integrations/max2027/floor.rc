@@ -155,7 +155,7 @@ BEGIN
     LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
 END
 
-ID_PERF DIALOGEX 0, 0, 116, 384
+ID_PERF DIALOGEX 0, 0, 116, 425
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -191,6 +191,8 @@ BEGIN
     CONTROL "", DETAIL_SPIN, "SpinnerControl", 0, 105, 260, 8, 11
     LTEXT "0 = native mesh and boxes", -1, 4, 276, 108, 11
     LTEXT "", PERF_STATUS, 4, 293, 108, 42
-    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 336, 110, 16
-    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 356, 108, 23
+    LTEXT "", PROFILE_TIMES, 4, 336, 108, 22
+    CONTROL "Profile wire GPU ticks", PROFILE_GPU, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 360, 108, 12
+    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 377, 110, 16
+    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 397, 108, 23
 END
