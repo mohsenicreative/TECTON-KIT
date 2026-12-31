@@ -19,10 +19,12 @@
 #include <iparamm2.h>
 #include <max.h>
 #include <memory>
+#include <modstack.h>
 #include <shape.h>
 #include <splshape.h>
 #include <stdmat.h>
 #include <tectonkit/generators/conform.hpp>
+#include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/inspection.hpp>
 #include <triobj.h>
@@ -149,7 +151,17 @@ enum Field {
     projectPreserve,
     projectGuides,
     projectReused,
-    projectRefined
+    projectRefined,
+    workerCount,
+    panelCacheMB,
+    viewportQuality,
+    proxyLimit,
+    pauseGeneration,
+    usedWorkers,
+    panelsBuilt,
+    panelsReused,
+    panelMemory,
+    displayDetail
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -179,7 +191,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,17,0,7,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,18,0,8,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
@@ -187,6 +199,17 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     4,ID_PATH,IDS_PATH,0,0,&dialog,
     5,ID_OPENINGS,IDS_OPENINGS,0,0,&dialog,
     6,ID_CONFORM,IDS_CONFORM,0,0,&dialog,
+    7,ID_PERF,IDS_PERF,0,0,&dialog,
+    workerCount,L"workerCount",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,8,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,WORK_EDIT,WORK_SPIN,1.f,p_end,
+    panelCacheMB,L"panelCacheMB",TYPE_INT,0,IDS_PERF,p_default,16,p_range,0,128,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,CACHE_EDIT,CACHE_SPIN,1.f,p_end,
+    viewportQuality,L"viewportQuality",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,2,p_ui,7,TYPE_RADIO,3,VIEW_FULL,VIEW_AUTO,VIEW_BOX,p_vals,0,1,2,p_end,
+    proxyLimit,L"proxyLimit",TYPE_INT,0,IDS_PERF,p_default,1000,p_range,1,20000,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,PROXY_EDIT,PROXY_SPIN,1.f,p_end,
+    pauseGeneration,L"pauseGeneration",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PERF_PAUSE,p_end,
+    usedWorkers,L"lastWorkerCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    panelsBuilt,L"panelsBuilt",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    panelsReused,L"panelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    panelMemory,L"panelCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    displayDetail,L"lastPreviewDetail",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
         p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
@@ -558,7 +581,8 @@ enum Status {
     path_error = -19,
     opening_error = -20,
     target_error = -21,
-    miss_error = -22
+    miss_error = -22,
+    cancel_error = -23
 };
 const wchar_t* message(int status) {
     if (status >= 0)
@@ -573,6 +597,8 @@ const wchar_t* message(int status) {
         return L"Check edge profile and angle settings.";
     case target_error:
         return L"Check mesh, selection and plane. Joint fitting needs an unfoldable patch.";
+    case cancel_error:
+        return L"Generation paused or cancelled. Resume or change a setting to retry.";
     case miss_error:
         return L"No panels hit. Check the target, face selection and reach.";
     case surface_error:
@@ -624,6 +650,8 @@ int diagnose(const tectonkit::FloorResult& result) {
         }
     }
     switch (std::get<FloorError>(result)) {
+    case FloorError::cancelled:
+        return cancel_error;
     case FloorError::invalid_target:
         return target_error;
     case FloorError::no_projection:
@@ -965,6 +993,16 @@ class FloorMod final : public Modifier {
     std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting};
     std::atomic<bool> directInput{false};
+    std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
+    std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
+    std::atomic<unsigned> baking{0};
+    std::atomic<std::shared_ptr<const tectonkit::Instances>> preparedInstances;
+    void releaseCaches() {
+        panels.store(nullptr);
+        projectionCache.store(nullptr);
+        distances.store(nullptr);
+        memoryKB = 0;
+    }
     std::atomic<std::shared_ptr<tectonkit::ProjectionCache>> projectionCache;
     std::atomic<std::shared_ptr<const tectonkit::ProjectionReport>> projection;
     struct Stroke {
@@ -1114,13 +1152,15 @@ class FloorMod final : public Modifier {
     }
     int RenderBegin(TimeValue t, ULONG) override {
         SetAFlag(A_PLUGIN1);
-        if (block && block->GetInt(viewportDraft, t))
+        if (block && (block->GetInt(viewportDraft, t) || block->GetInt(viewportQuality, t) ||
+                      block->GetInt(pauseGeneration, t)))
             NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
         return 0;
     }
     int RenderEnd(TimeValue t) override {
         ClearAFlag(A_PLUGIN1);
-        if (block && block->GetInt(viewportDraft, t))
+        if (block && (block->GetInt(viewportDraft, t) || block->GetInt(viewportQuality, t) ||
+                      block->GetInt(pauseGeneration, t)))
             NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
         return 0;
     }
@@ -1133,6 +1173,10 @@ class FloorMod final : public Modifier {
     }
     void ModifyObject(TimeValue t, ModContext& context, ObjectState* os, INode* node) override try {
         hits = 0;
+        workers = 0;
+        built = 0;
+        reused = 0;
+        detailMode = 0;
         projection.store(nullptr);
         overlay.store(nullptr);
         input.store(nullptr);
@@ -1145,6 +1189,13 @@ class FloorMod final : public Modifier {
     int evaluate(TimeValue t, ObjectState* os, ModContext& context, INode* node) {
         if (!block || !os || !os->obj)
             return source;
+        const bool bake = baking.load() != 0;
+        const bool interactive = !TestAFlag(A_PLUGIN1) && !bake;
+        if (interactive && block->GetInt(pauseGeneration, t))
+            return cancel_error;
+        int quality = interactive ? block->GetInt(viewportQuality, t) : 0;
+        int maxBoxes = std::clamp(block->GetInt(proxyLimit, t), 1, 20000);
+        bool draft = interactive && (block->GetInt(viewportDraft, t) || quality == 2);
         bool direct = os->obj->SuperClassID() != SHAPE_CLASS_ID;
         directInput = direct;
         if (direct && os->obj->SuperClassID() != GEOMOBJECT_CLASS_ID)
@@ -1178,7 +1229,7 @@ class FloorMod final : public Modifier {
         auto settings = read_path(*block, t);
         if (settings.enabled && project)
             return target_error;
-        if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t))
+        if (draft)
             settings.tolerance = std::max(settings.tolerance, 2.);
         tectonkit::TargetMesh target;
         if (direct) {
@@ -1246,19 +1297,61 @@ class FloorMod final : public Modifier {
                 if (row.world || row.kind >= tectonkit::SourceKind::image)
                     valid &= Interval(t, t);
         }
-        if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t)) {
+        bool proxy = quality == 2;
+        if (quality == 1) {
+            double left = 1e30, right = -1e30, bottom = 1e30, top = -1e30;
+            for (const auto& ring : rings)
+                for (auto pt : ring) {
+                    left = std::min(left, pt.x);
+                    right = std::max(right, pt.x);
+                    bottom = std::min(bottom, pt.y);
+                    top = std::max(top, pt.y);
+                }
+            double estimate = options.path.enabled
+                                  ? 2 * (right - left + top - bottom) * options.path.height
+                                  : (right - left) * (top - bottom);
+            if (dist.pattern == tectonkit::PatternId::motif)
+                estimate *= double(options.motif.elements.size()) /
+                            (options.motif.width * options.motif.depth);
+            else
+                estimate /= (double(w) + g) * (double(d) + g);
+            proxy = estimate > maxBoxes;
+            draft = draft || proxy || estimate > maxBoxes * .25;
+        }
+        detailMode = proxy ? 2 : draft ? 1 : 0;
+        if (draft) {
+            options.path.tolerance = std::max(options.path.tolerance, 2.);
             options.edges = {};
             options.surface = {};
         }
+        tectonkit::Execution run;
+        run.workers = unsigned(std::clamp(block->GetInt(workerCount, t), 0, 8));
+        run.cache_limit =
+            std::size_t(std::clamp(block->GetInt(panelCacheMB, t), 0, 128)) * 1024 * 1024;
+        if (!run.cache_limit)
+            releaseCaches();
+        run.cache = panels.load();
+        if (interactive)
+            run.poll = [next = ULONGLONG(0)]() mutable {
+                auto now = GetTickCount64();
+                if (now < next)
+                    return false;
+                next = now + 8;
+                DWORD process = 0;
+                GetWindowThreadProcessId(GetForegroundWindow(), &process);
+                return process == GetCurrentProcessId() &&
+                       (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+            };
         tectonkit::Inspection trace;
+        trace.execution = &run;
         trace.layer = block->GetInt(guideSlot, t);
         // Each evaluation gets exclusive cache ownership, including concurrent render requests.
         bool spatial = options.stack.cost() != 0;
         auto previous = distances.exchange(nullptr);
         if (spatial && previous)
             trace.cache = std::move(*previous);
-        trace.capture = trace.layer != 0;
-        auto* inspection = trace.capture || spatial ? &trace : nullptr;
+        trace.capture = trace.layer != 0 || proxy || bake;
+        auto* inspection = &trace;
         tectonkit::FloorResult result;
         if (project) {
             if (!direct)
@@ -1279,7 +1372,7 @@ class FloorMod final : public Modifier {
             cfg.distance = block->GetFloat(projectReach, t);
             cfg.offset = block->GetFloat(projectOffset, t);
             cfg.subdivisions = block->GetInt(projectSteps, t);
-            if (!TestAFlag(A_PLUGIN1) && block->GetInt(viewportDraft, t))
+            if (draft)
                 cfg.subdivisions = 0;
             auto report = std::make_shared<tectonkit::ProjectionReport>();
             auto cache = projectionCache.exchange(nullptr);
@@ -1287,13 +1380,15 @@ class FloorMod final : public Modifier {
                 rings.clear();
             result = tectonkit::conform(rings, options, target, cfg, *report, 64 * 1024 * 1024,
                                         inspection, &cache);
-            projectionCache.store(std::move(cache));
+            if (run.cache_limit)
+                projectionCache.store(std::move(cache));
             projection.store(report);
         } else
             result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024, inspection);
         if (spatial) {
             hits = int(trace.cache.hits);
-            distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
+            if (run.cache_limit)
+                distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
         }
         auto* data = std::get_if<tectonkit::Floor>(&result);
         if (showProjection ||
@@ -1306,6 +1401,20 @@ class FloorMod final : public Modifier {
         }
         if (!data)
             return diagnose(result);
+        if (run.cancelled())
+            return cancel_error;
+        int resultStatus = diagnose(result);
+        if (bake && node && node->GetHandle() == baking.load()) {
+            auto plan = tectonkit::instances(*data, trace, 4096);
+            if (auto* placed = std::get_if<tectonkit::Instances>(&plan))
+                preparedInstances.store(std::make_shared<tectonkit::Instances>(std::move(*placed)));
+        }
+        if (proxy) {
+            auto boxes = tectonkit::proxies(*data, trace, std::size_t(maxBoxes));
+            if (!std::holds_alternative<tectonkit::Floor>(boxes))
+                return conversion;
+            *data = std::move(std::get<tectonkit::Floor>(boxes));
+        }
         const auto destroy = [](TriObject* obj) { obj->DeleteThis(); };
         std::unique_ptr<TriObject, decltype(destroy)> output(CreateNewTriObject(), destroy);
         if (!output || !convert(*data, output->GetMesh(), scale, z, axis))
@@ -1323,14 +1432,26 @@ class FloorMod final : public Modifier {
         }
         output->UnlockObject();
         os->obj = output.release();
-        return diagnose(result);
+        workers = int(run.stats.workers);
+        built = int(run.stats.generated);
+        reused = int(run.stats.reused);
+        memoryKB = int((run.stats.retained + 1023) / 1024);
+        panels.store(run.stats.retained ? std::move(run.cache) : nullptr);
+        return resultStatus;
     }
 };
 void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue time,
                            Interval& valid) {
     valid = Interval(time, time);
     auto* mod = static_cast<FloorMod*>(owner);
-    if (id == projectReused || id == projectRefined) {
+    if (id >= usedWorkers && id <= displayDetail) {
+        value.i = !mod                 ? 0
+                  : id == usedWorkers  ? mod->workers.load()
+                  : id == panelsBuilt  ? mod->built.load()
+                  : id == panelsReused ? mod->reused.load()
+                  : id == panelMemory  ? mod->memoryKB.load()
+                                       : mod->detailMode.load();
+    } else if (id == projectReused || id == projectRefined) {
         auto r = mod ? mod->projection.load() : nullptr;
         value.i = r ? (id == projectReused ? int(r->reused) : int(r->refined)) : 0;
     } else if (id >= projectFaces && id <= projectMultiple) {
@@ -1613,7 +1734,101 @@ class MotifTools final : public FPStaticInterface {
     BEGIN_FUNCTION_MAP
     FN_1(0, TYPE_STRING, captureMotif, TYPE_INODE)
     FN_2(1, TYPE_BOOL, copyLayers, TYPE_REFTARG, TYPE_REFTARG)
+    FN_1(2, TYPE_INT, bakeInstances, TYPE_INODE)
+    FN_1(3, TYPE_BOOL, clearCaches, TYPE_REFTARG)
     END_FUNCTION_MAP
+    BOOL clearCaches(RefTargetHandle owner) noexcept try {
+        if (!owner || owner->ClassID() != floor_id)
+            return FALSE;
+        static_cast<FloorMod*>(owner)->releaseCaches();
+        return TRUE;
+    } catch (...) {
+        return FALSE;
+    }
+    int bakeInstances(INode* source) noexcept try {
+        if (!source || theHold.Holding())
+            return 0;
+        auto* obj = source->GetObjectRef();
+        if (!obj || obj->SuperClassID() != GEN_DERIVOB_CLASS_ID)
+            return 0;
+        auto* stack = static_cast<IDerivedObject*>(obj);
+        auto* first = stack->NumModifiers() ? stack->GetModifier(0) : nullptr;
+        if (!first || first->ClassID() != floor_id)
+            return 0;
+        auto* mod = static_cast<FloorMod*>(first);
+        auto* ip = GetCOREInterface();
+        auto t = ip->GetTime();
+        if (mod->baking.load() || mod->TestAFlag(A_PLUGIN1))
+            return 0;
+        std::shared_ptr<const tectonkit::Instances> plan;
+        std::shared_ptr<const FloorMod::Input> scene;
+        {
+            struct Reset {
+                FloorMod* mod;
+                ~Reset() {
+                    mod->baking = 0;
+                    mod->preparedInstances.store(nullptr);
+                    mod->NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+                }
+            } reset{mod};
+            mod->baking = source->GetHandle();
+            mod->NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+            source->EvalWorldState(t);
+            scene = mod->input.load();
+            plan = mod->preparedInstances.exchange(nullptr);
+            if (!scene || scene->handle != source->GetHandle() || !plan ||
+                plan->placements.empty() || mod->status.load() < 0)
+                return 0;
+        }
+        auto destroy = [](TriObject* p) { p->DeleteThis(); };
+        std::vector<std::unique_ptr<TriObject, decltype(destroy)>> owned;
+        std::vector<TriObject*> prototypes;
+        for (auto& piece : plan->prototypes) {
+            auto& tri = owned.emplace_back(CreateNewTriObject(), destroy);
+            if (!tri || !convert(piece, tri->GetMesh(), scene->scale, 0, scene->axis))
+                return 0;
+            if (!piece.normals.empty())
+                tri->AddXTCObject(new TriObjectNormalXTC());
+            prototypes.push_back(tri.get());
+        }
+        auto tm = source->GetObjTMBeforeWSM(t);
+        auto* material = source->GetMtl();
+        theHold.Begin();
+        try {
+            for (auto& placement : plan->placements) {
+                auto id = placement.prototype;
+                auto* node = ip->CreateObjectNode(prototypes[id]);
+                if (!node) {
+                    theHold.Cancel();
+                    return 0;
+                }
+                if (owned[id]) {
+                    owned[id]->UnlockObject();
+                    owned[id].release();
+                }
+                auto v = placement.translation;
+                Point3 q(float(v.x / scene->scale), float(v.y / scene->scale),
+                         float((v.z + scene->z) / scene->scale));
+                int axis = scene->axis;
+                auto tx = tm;
+                tx.SetTrans(Point3(q[(3 - axis) % 3], q[(4 - axis) % 3], q[(5 - axis) % 3]) * tm);
+                node->SetNodeTM(t, tx);
+                MSTR name(L"Tecton Panel");
+                ip->MakeNameUnique(name);
+                node->SetName(name.data());
+                node->SetMtl(material);
+            }
+            theHold.Accept(MSTR(L"Bake Tecton instances"));
+        } catch (...) {
+            if (theHold.Holding())
+                theHold.Cancel();
+            return 0;
+        }
+        ip->RedrawViews(t);
+        return int(plan->placements.size());
+    } catch (...) {
+        return 0;
+    }
     BOOL copyLayers(RefTargetHandle from, RefTargetHandle to) noexcept try {
         if (!from || !to || from->ClassID() != floor_id || to->ClassID() != floor_id)
             return FALSE;
@@ -1646,8 +1861,9 @@ class MotifTools final : public FPStaticInterface {
 };
 MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, nullptr, FP_CORE, 0,
                       L"capture", 0, TYPE_STRING, 0, 1, L"source", 0, TYPE_INODE, 1, L"copyLayers",
-                      0, TYPE_BOOL, 0, 2, L"source", 0, TYPE_REFTARG, L"target", 0, TYPE_REFTARG,
-                      p_end);
+                      0, TYPE_BOOL, 0, 2, L"source", 0, TYPE_REFTARG, L"target", 0, TYPE_REFTARG, 2,
+                      L"bakeInstances", 0, TYPE_INT, 0, 1, L"source", 0, TYPE_INODE, 3,
+                      L"clearCaches", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, p_end);
 
 void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
@@ -1900,9 +2116,11 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
 INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
                                LPARAM) try {
     constexpr UINT_PTR timer = 0x544b;
-    if (msg == WM_INITDIALOG && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS)))
+    if (msg == WM_INITDIALOG && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
+                                 GetDlgItem(hwnd, PERF_STATUS)))
         SetTimer(hwnd, timer, 250, nullptr);
-    if (msg == WM_DESTROY && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS)))
+    if (msg == WM_DESTROY && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
+                              GetDlgItem(hwnd, PERF_STATUS)))
         KillTimer(hwnd, timer);
     if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
         return FALSE;
@@ -1911,6 +2129,33 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         int button = LOWORD(wp);
+        if (button == PERF_CLEAR) {
+            auto* owner = pb->GetOwner();
+            if (!owner || owner->ClassID() != floor_id)
+                return FALSE;
+            static_cast<FloorMod*>(owner)->releaseCaches();
+            return TRUE;
+        }
+        if (button == PERF_BAKE) {
+            auto* owner = pb->GetOwner();
+            if (!owner || owner->ClassID() != floor_id)
+                return FALSE;
+            auto scene = static_cast<FloorMod*>(owner)->input.load();
+            if (!scene || !scene->handle)
+                return FALSE;
+            auto handle = scene->handle;
+            QTimer::singleShot(0, [handle] {
+                auto* ip = GetCOREInterface();
+                auto* node = ip->GetINodeByHandle(handle);
+                if (!node)
+                    return;
+                auto count = motifTools.bakeInstances(node);
+                if (!count)
+                    ip->DisplayTempPrompt(L"Could not bake. Use Tecton Floor at the top of the "
+                                          L"stack and at most 4096 panels.");
+            });
+            return TRUE;
+        }
         if (button == CONF_CLEAR) {
             edit_control(t, L"Clear projection target", [&] {
                 return pb->SetValue(projectNode, t, static_cast<INode*>(nullptr));
@@ -1945,6 +2190,22 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return FALSE;
         const int value = static_cast<FloorMod*>(owner)->status.load();
         wchar_t line[160]{}, old[160]{};
+        if (GetDlgItem(hwnd, PERF_STATUS)) {
+            auto* mod = static_cast<FloorMod*>(owner);
+            const wchar_t* mode = mod->detailMode == 2   ? L"Boxes"
+                                  : mod->detailMode == 1 ? L"Draft"
+                                                         : L"Full";
+            if (value < 0)
+                swprintf_s(line, L"%ls", message(value));
+            else
+                swprintf_s(line, L"%ls   /   %d workers\n%d built, %d reused\nPanel cache %d KB",
+                           mode, mod->workers.load(), mod->built.load(), mod->reused.load(),
+                           mod->memoryKB.load());
+            GetDlgItemTextW(hwnd, PERF_STATUS, old, 160);
+            if (std::wcscmp(line, old) != 0)
+                SetDlgItemTextW(hwnd, PERF_STATUS, line);
+            return FALSE;
+        }
         if (GetDlgItem(hwnd, CONF_STATUS)) {
             auto report = static_cast<FloorMod*>(owner)->projection.load();
             bool direct = static_cast<FloorMod*>(owner)->directInput.load();

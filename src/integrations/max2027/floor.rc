@@ -11,6 +11,7 @@ STRINGTABLE
 BEGIN
     IDS_TITLE "Panel Pattern"
     IDS_CONFORM "Mesh conformance"
+    IDS_PERF "Performance and instances"
     IDS_OPENINGS "Architectural openings"
     IDS_PATH "Spline path"
     IDS_WIDTH "Width (mm)"
@@ -152,4 +153,30 @@ BEGIN
     CONTROL "Preserve surface joints", CONF_JOINT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 181, 108, 11
     CONTROL "Show projection guides", CONF_GUIDES, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 194, 108, 11
     LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
+END
+
+ID_PERF DIALOGEX 0, 0, 116, 225
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    LTEXT "Viewport detail", -1, 4, 4, 108, 10
+    CONTROL "Full", VIEW_FULL, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 3, 17, 30, 11
+    CONTROL "Auto", VIEW_AUTO, "Button", BS_AUTORADIOBUTTON, 36, 17, 34, 11
+    CONTROL "Boxes", VIEW_BOX, "Button", BS_AUTORADIOBUTTON, 73, 17, 41, 11
+    RTEXT "Box limit", -1, 1, 34, 58, 9
+    CONTROL "", PROXY_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 32, 42, 11
+    CONTROL "", PROXY_SPIN, "SpinnerControl", 0, 105, 32, 8, 11
+    RTEXT "Workers", -1, 1, 49, 58, 9
+    CONTROL "", WORK_EDIT, "CustEdit", WS_TABSTOP, 62, 47, 42, 11
+    CONTROL "", WORK_SPIN, "SpinnerControl", 0, 105, 47, 8, 11
+    RTEXT "Panel cache MB", -1, 1, 64, 58, 9
+    CONTROL "", CACHE_EDIT, "CustEdit", WS_TABSTOP, 62, 62, 42, 11
+    CONTROL "", CACHE_SPIN, "SpinnerControl", 0, 105, 62, 8, 11
+    LTEXT "0 workers = automatic", -1, 4, 78, 109, 10
+    CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 91, 110, 11
+    LTEXT "Hold Esc to cancel an edit.", -1, 4, 105, 110, 10
+    PUSHBUTTON "Clear caches", PERF_CLEAR, 3, 118, 110, 15
+    LTEXT "", PERF_STATUS, 4, 138, 108, 42
+    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 181, 110, 16
+    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 201, 108, 23
 END
