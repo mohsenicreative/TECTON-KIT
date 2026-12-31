@@ -1,4 +1,4 @@
-# Distribution layers in v6
+# Distribution layers
 
 Open **Distribution → Edit layers** on Tecton Floor. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. Cancel discards edits. OK applies the draft in one Max hold.
 
@@ -24,7 +24,7 @@ Chance defaults to 100%. A skipped row leaves the current result alone. Zero cha
 
 ## Transforms and limits
 
-Scale uses additive percentages from −99 to +900 per axis. Zero preserves size. Translation uses mm and rotation uses degrees. Each row multiplies its deltas by the weight, scales, rotates in X/Y/Z order and translates relative to the nominal base center. Later rows can rotate and scale earlier offsets. Normal scaling anchors the underside. Normal translation moves it. Minimum cut and clipping precede all poses. Growth, movement and tilt can cause overlap and overhang. There is no collision resolution or final clipping.
+Scale uses additive percentages from −99 to +900 per axis. Zero preserves size. Translation uses mm and rotation uses degrees. Each row multiplies its deltas by the weight, scales, rotates in X/Y/Z order and translates relative to the nominal base center. Later rows can rotate and scale earlier offsets. Normal scaling anchors the underside. Normal translation moves it. By default minimum cut and clipping precede all poses. [Repeat and clipping](floor.md#repeat-and-clipping) can move both operations after the pose. This removes overhang while allowing overlap between neighboring pieces.
 
 At most 16 slots, 1,024 segments per guide, 8,388,608 guide checks shared with legacy fields and 32 MiB of new grayscale snapshots, up to 4096 × 4096 per bitmap. Host decoding and cache storage are separate. Active missing or invalid sources return −14 and preserve the input. Mute or repair the affected row. Keep bitmap files available when moving scenes. Avoid instanced stacks across differently transformed nodes pending broader validation.
 
@@ -50,4 +50,4 @@ pat.layerScale[1] = [0,0,-80]
 | layerScale, layerMoveMM, layerTurn | Point3 deltas per axis |
 | layerNode, layerMap | Node and standard Bitmap references |
 
-[ADR 010](decisions/010-layers.md) records persistence and migration. Possible extensions include independent sampling and transform frames, grid phase, along-spline coordinates, camera frustum masks and optional clipping after movement.
+[ADR 010](decisions/010-layers.md) records persistence and migration. Possible extensions include independent sampling and transform frames, grid phase, along-spline coordinates and camera frustum masks.

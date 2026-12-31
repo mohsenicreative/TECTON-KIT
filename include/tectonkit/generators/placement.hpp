@@ -16,14 +16,20 @@ struct Lattice {
     int seed;
     planar::Tick width, depth, gap, u, v;
 };
+constexpr planar::Tick strips(PatternId id) noexcept {
+    return id == PatternId::basket    ? 2
+           : id == PatternId::basket3 ? 3
+           : id == PatternId::basket4 ? 4
+                                      : 0;
+}
 // Inputs are validated ticks in local coordinates relative to the bounds minimum.
 // Visit empty checker cells too, so a sparse layout cannot evade work limits.
 template <class Visit>
 bool place_panels(const Lattice& grid, planar::Tick extent_u, planar::Tick extent_v, Visit visit) {
     using planar::Tick;
     const auto [pattern, seed, w, d, gap, u, v] = grid;
-    const bool weave = pattern == PatternId::basket;
-    const Tick du = weave ? 2 * (d + gap) : w + gap;
+    const auto weave = strips(pattern);
+    const Tick du = weave ? weave * (d + gap) : w + gap;
     const Tick dv = weave ? du : d + gap;
     if (du <= 0 || dv <= 0)
         return false;
@@ -37,11 +43,11 @@ bool place_panels(const Lattice& grid, planar::Tick extent_u, planar::Tick exten
         for (Tick x = start; x < extent_u; x += du, ++column) {
             const bool alternate = (row + column) % 2 != 0;
             if (weave) {
-                for (Tick piece = 0; piece < 2; ++piece) {
+                for (Tick piece = 0; piece < weave; ++piece) {
                     const Tick offset = piece * (d + gap);
-                    // Doubling a signed column and adding the strip index
+                    // Scaling a signed column and adding the strip index
                     // preserves independent keys on both sides of the origin.
-                    if (!visit(Placement{{row, 2 * column + piece},
+                    if (!visit(Placement{{row, weave * column + piece},
                                          x + (alternate ? offset : 0),
                                          y + (alternate ? 0 : offset),
                                          alternate ? d : du - gap,

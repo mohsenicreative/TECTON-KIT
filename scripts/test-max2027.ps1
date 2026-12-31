@@ -4,12 +4,13 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers')][string]$Test = 'grid',
+    [ValidateSet('sample','grid','physical','floor','influence','gallery','polygon','layers','repeat')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
     [string]$PreviousPattern,
     [string]$PreviousDistribution,
+    [string]$PreviousLayers,
     [string]$PreviousFields,
     [string]$PreviousGallery
 )
@@ -20,9 +21,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v6"
+    $PluginDir = "$root\out\max2027\plugins\v7"
     $file = 'TectonKit.dlo'
-    if ($Test -in @('floor','influence','gallery','polygon','layers')) { $file = 'TectonFloor.dlm' }
+    if ($Test -in @('floor','influence','gallery','polygon','layers','repeat')) { $file = 'TectonFloor.dlm' }
 }
 $plugin = Get-Item -LiteralPath "$PluginDir\$file"
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -49,6 +50,10 @@ try {
         } finally { $mask.Dispose() }
         $stages += "$Test-reopen"
         if ($Test -eq 'layers' -and $PreviousFields) { Copy-Item -LiteralPath $PreviousFields -Destination "$run\v5.max" }
+    }
+    if ($Test -eq 'repeat') {
+        $stages += 'repeat-reopen'
+        if ($PreviousLayers) { Copy-Item -LiteralPath $PreviousLayers -Destination "$run\v6.max" }
     }
     if ($Test -eq 'polygon') {
         $stages += 'polygon-reopen'

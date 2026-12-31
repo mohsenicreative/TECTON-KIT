@@ -13,7 +13,7 @@ struct Bounds {
 };
 using PanelVisitor = std::function<bool(const planar::Ring&, PanelKey)>;
 // Shared by the gallery and generation. Bounds and output are in millimetres.
-bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees,
-                    const PanelVisitor& visitor);
+bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const PanelVisitor& visitor,
+                    const Repeat& repeat = {}, double margin = 0);
 FloorResult polygon_floor(const planar::Boundary&, const PanelPattern&, std::size_t budget);
 } // namespace tectonkit

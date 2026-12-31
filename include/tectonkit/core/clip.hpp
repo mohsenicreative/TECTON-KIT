@@ -14,7 +14,14 @@ struct Cap {
     std::vector<std::uint8_t> perimeter;
     std::vector<unsigned> component;
     unsigned components = 0;
+    // Populated only by clip_prism. Entries coincide at silhouette vertices.
+    std::vector<std::array<double, 2>> heights;
+    // At most eight supporting planes. Bit sets identify real creases on each side.
+    std::vector<std::array<unsigned, 2>> supports;
 };
 // Requires a normalized boundary and a convex CCW panel with 3..6 corners.
 [[nodiscard]] std::variant<Cap, Error> clip_panel(const Boundary&, const Ring&, std::size_t& work);
+// Positive oriented extrusion of a convex 3..6 sided base, after an affine pose.
+[[nodiscard]] std::variant<Cap, Error> clip_prism(const Boundary&, const std::vector<Point>& base,
+                                                  Point rise, std::size_t& work);
 } // namespace tectonkit::planar

@@ -21,7 +21,10 @@ namespace tectonkit::gallery {
 namespace {
 constexpr std::array names{L"Aligned",      L"Half bond",   L"Third bond",   L"Random rows",
                            L"Quarter bond", L"Zigzag rows", L"Checkerboard", L"Basket weave",
-                           L"Diagonal",     L"Herringbone", L"Chevron",      L"Hexagon"};
+                           L"Diagonal",     L"Herringbone", L"Chevron",      L"Hexagon",
+                           L"Fifth bond",   L"Paired rows", L"Wave bond",    L"Triple weave",
+                           L"Quad weave",   L"Diamond",     L"Triangles",    L"Cross split"};
+static_assert(names.size() == static_cast<std::size_t>(PatternId::alternating) + 1);
 QIcon preview(PatternId id, int seed) {
     QPixmap image(288, 176);
     image.fill(QColor("#20262b"));
@@ -100,6 +103,17 @@ PatternId choose(PatternId current, int seed) {
         switch (static_cast<PatternId>(item->data(Qt::UserRole).toInt())) {
         case PatternId::basket:
             hint->setText("Depth sets strip width. Two strips form a square.");
+            break;
+        case PatternId::basket3:
+        case PatternId::basket4:
+            hint->setText("Depth sets strip width. Strips alternate direction by block.");
+            break;
+        case PatternId::diamond:
+            hint->setText("Width and Depth set the two diagonals.");
+            break;
+        case PatternId::triangles:
+        case PatternId::alternating:
+            hint->setText("Split each rectangular cell along a diagonal with a constant gap.");
             break;
         case PatternId::hexagon:
             hint->setText("Width sets the distance between parallel faces.");

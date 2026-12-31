@@ -6,14 +6,22 @@
 #include "gallery.hpp"
 #include "editor.hpp"
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <algorithm>
 #include <cstdlib>
@@ -28,7 +36,7 @@ int main(int argc, char** argv) {
         auto* list = dialog->findChild<QListWidget*>();
         auto* filter = dialog->findChild<QLineEdit*>();
         auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
-        if (!list || !filter || list->count() != 12 || list->currentRow() != 1)
+        if (!list || !filter || list->count() != 20 || list->currentRow() != 1)
             std::abort();
         QTimer::singleShot(0, [] {
             auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
@@ -67,6 +75,39 @@ int main(int argc, char** argv) {
                        [] { qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject(); });
     if (gallery::choose(PatternId::aligned, 0) != PatternId::legacy)
         return 2;
+    Repeat cycle;
+    bool clip = false;
+    const Lattice grid{PatternId::aligned, 0, 1800, 650, 85, 0, 0};
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* table = d->findChild<QTableWidget*>();
+        auto* preview = d->findChild<QLabel*>("preview");
+        auto before = preview->pixmap().toImage();
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        d->findChild<QSpinBox*>("count")->setValue(3);
+        d->findChild<QDoubleSpinBox*>("rise")->setValue(70000);
+        if (ok->isEnabled() || table->isRowHidden(2) || !table->isRowHidden(3))
+            std::abort();
+        d->findChild<QDoubleSpinBox*>("rise")->setValue(10);
+        if (before.isNull() || preview->pixmap().toImage() == before)
+            std::abort();
+        qobject_cast<QDoubleSpinBox*>(table->cellWidget(1, 0))->setValue(23);
+        qobject_cast<QCheckBox*>(table->cellWidget(2, 3))->click();
+        d->findChild<QCheckBox*>("clip")->click();
+        ok->click();
+    });
+    if (!gallery::edit_repeat(cycle, clip, grid, 0) || cycle.count != 3 || cycle.step.z != 10 ||
+        cycle.extra[1].x != 23 || !cycle.omit[2] || !clip)
+        return 5;
+    QTimer::singleShot(0, [] {
+        auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Reset)->click();
+        if (d->findChild<QSpinBox*>("count")->value())
+            std::abort();
+        d->reject();
+    });
+    if (gallery::edit_repeat(cycle, clip, grid, 0) || cycle.count != 3 || !clip)
+        return 6;
     std::vector<editor::Row> rows;
     QTimer::singleShot(0, [] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());

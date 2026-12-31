@@ -21,7 +21,15 @@ enum class PatternId : int {
     diagonal = 8,
     herringbone = 9,
     chevron = 10,
-    hexagon = 11
+    hexagon = 11,
+    fifth = 12,
+    paired = 13,
+    wave = 14,
+    basket3 = 15,
+    basket4 = 16,
+    diamond = 17,
+    triangles = 18,
+    alternating = 19,
 };
 struct Distribution {
     PatternId pattern = PatternId::legacy;

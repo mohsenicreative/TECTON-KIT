@@ -25,9 +25,9 @@ Each panel contributes eight vertices and twelve outward-facing triangles, count
 
 GridError distinguishes invalid_input, index_limit, extent_limit, budget, allocation and invalid_mesh. valid_triangles rejects empty triangle lists, nonfinite vertices, out-of-range indices and zero or nonfinite cross products. Exact zero suffices for these bounded boxes. Arbitrary polygon input needs separate robust predicates and a scale-aware tolerance policy. The validator does not test intersections, closedness or orientation. Tests separately check edge pairing and outward normals on a fixture.
 
-GridV1 remains an in-memory contract. The optional [Max 2027 adapter](max2027.md) persists its six inputs in parameter block v1, converts physical lengths to system units and fills the SimpleObject2 triangle mesh on host evaluation. See [ADR 004](decisions/004-grid-object.md) for IDs and limits. It uses smoothing group 0 and one default face material ID. No serialized commands, registry, UVs or material assets exist yet.
+GridV1 remains an in-memory contract. The optional [Max 2027 adapter](max2027.md) persists its six inputs in parameter block v1, converts physical lengths to system units and fills the SimpleObject2 triangle mesh on host evaluation. See [ADR 004](decisions/004-grid-object.md) for IDs and limits. It uses smoothing group 0 and one default face material ID. Grid has no UVs or material assets.
 
-The [distribution layers](distribution-design.md) separate candidate generation, weight sources, selection policies and per-axis transformations. [ADR 010](decisions/010-layers.md) defines the v6 stack. It snapshots 3D sources, selects panels by stable key and poses each retained solid after clipping and extrusion.
+The [distribution layers](distribution-design.md) separate candidate generation, weight sources, selection policies and per-axis transformations. [ADR 010](decisions/010-layers.md) defines the v6 stack. It snapshots 3D sources, selects panels by stable key and by default poses each retained solid after clipping and extrusion. [ADR 011](decisions/011-repeat.md) adds signed procedural repeats before field sampling and optional clipping of posed prisms against vertical boundary walls.
 
 ## Future boundaries
 

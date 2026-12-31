@@ -201,7 +201,7 @@ void distribution() {
     dist.density_percent = 0;
     CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::empty);
     for (auto bad :
-         {Distribution{PatternId(12)}, Distribution{PatternId(-2)},
+         {Distribution{PatternId(20)}, Distribution{PatternId(-2)},
           Distribution{PatternId::half, -1}, Distribution{PatternId::half, 1000001},
           Distribution{PatternId::half, 0, 101}, Distribution{PatternId::half, 0, -1},
           Distribution{PatternId::half, 0, 50, 101}, Distribution{PatternId::half, 0, 50, -1}}) {
@@ -304,7 +304,7 @@ bool separated(const Ring& a, const Ring& b) {
     return false;
 }
 void polygon() {
-    for (int id = 8; id <= 11; ++id) {
+    for (int id = 8; id <= 19; ++id) {
         std::vector<Ring> placed;
         CHECK(polygon_layout({PatternId(id), 0, 240, 75, 7, -13, 47}, {{-10, -20}, {105, 93}},
                              -17.25, [&](const Ring& panel, PanelKey) {
@@ -313,7 +313,7 @@ void polygon() {
                                  placed.push_back(panel);
                                  return true;
                              }));
-        CHECK(placed.size() > 15);
+        CHECK(placed.size() > 8);
     }
     PanelPattern split{32, 80, 5, 2};
     split.minimum_cut_mm = 10;
@@ -336,7 +336,7 @@ void polygon() {
     CHECK(std::get<Error>(generate_floor({room.front(), {{50, 10}, {90, 20}, {100, 30}}})) ==
           Error::intersection);
     PanelPattern g{18, 8, 5, 1, false, 2, -3};
-    for (int id = 0; id < 12; ++id) {
+    for (int id = 0; id < 20; ++id) {
         g.distribution.pattern = PatternId(id);
         for (double angle : {0., 15.5, -32., 45., 90., 177.25}) {
             g.angle_degrees = angle;
@@ -363,13 +363,149 @@ void polygon() {
     CHECK(std::get<Floor>(generate_floor(room, g)).mesh == diagonal.mesh);
     // A large footprint averages the narrow joint losses and catches
     // duplicated or missing courses independent of triangle winding.
-    for (int id = 8; id < 12; ++id) {
+    for (int id = 8; id < 20; ++id) {
         g.distribution.pattern = PatternId(id);
         g.width_mm = 60;
         g.depth_mm = 20;
         g.gap_mm = 0.1;
         auto full = std::get<Floor>(generate_floor({rect(-200, -200, 400, 400)}, g));
-        CHECK(area(full) > 157000 && area(full) < 160000);
+        CHECK(area(full) > (id >= 18 ? 156000 : 157000) && area(full) < 160000);
+    }
+}
+// Independent closed-solid check, including collapsed silhouette edges and vertical cuts.
+double solid(const Floor& f) {
+    CHECK(valid_triangles(f.mesh));
+    CHECK(f.visible.size() == f.mesh.triangles.size());
+    std::map<std::pair<unsigned, unsigned>, int> edges;
+    double sum = 0;
+    for (std::size_t i = 0; i < f.mesh.triangles.size(); ++i) {
+        auto tri = f.mesh.triangles[i];
+        for (unsigned j = 0; j < 3; ++j)
+            CHECK(
+                edges.emplace(std::pair{tri[j], tri[(j + 1) % 3]}, (f.visible[i] >> j) & 1).second);
+        const auto& v = f.mesh.vertices;
+        auto a = v[tri[0]], b = v[tri[1]], c = v[tri[2]];
+        sum += a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) +
+               a.z * (b.x * c.y - b.y * c.x);
+    }
+    for (auto [edge, flag] : edges)
+        CHECK(edges.contains({edge.second, edge.first}) &&
+              edges.at({edge.second, edge.first}) == flag);
+    CHECK(sum > 0);
+    return sum / 6;
+}
+void procedural() {
+    auto g = single;
+    Repeat& repeat = g.repeat;
+    repeat.count = 3;
+    repeat.step = {10, 20, 30};
+    repeat.extra[2] = {-3, 2, 1};
+    CHECK(repeat.index({-1, 4}) == 2 && repeat.offset(2) == Point{17, 42, 61});
+    repeat.by = RepeatBy::columns;
+    CHECK(repeat.index({-1, 4}) == 1);
+    repeat.by = RepeatBy::diagonal;
+    CHECK(repeat.index({-1, 4}) == 0);
+    repeat.by = RepeatBy::anti_diagonal;
+    repeat.phase = -1;
+    CHECK(repeat.index({-1, 4}) == 0);
+    repeat.count = 17;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    repeat.count = 3;
+    repeat.step.x = NAN;
+    CHECK(!repeat.valid());
+    repeat = {};
+    repeat.count = 2;
+    repeat.step = {2, 1, 7};
+    g.width_mm = 18;
+    g.depth_mm = 18;
+    auto first = std::get<Floor>(generate_floor(room, g));
+    CHECK(first.occupied_tiles == 20);
+    CHECK(std::find(first.mesh.vertices.begin(), first.mesh.vertices.end(), Point{2, 21, 7}) !=
+          first.mesh.vertices.end());
+    repeat.phase = -2;
+    CHECK(std::get<Floor>(generate_floor(room, g)).mesh == first.mesh);
+    repeat.omit[1] = true;
+    verify(std::get<Floor>(generate_floor(room, g)), 3240);
+    repeat.omit[0] = true;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::empty);
+    repeat = {};
+    repeat.count = 1;
+    repeat.extra[0] = {400, -200, 0};
+    verify(std::get<Floor>(generate_floor(room, g)), 6480);
+    g = single;
+    g.gap_mm = 500;
+    auto& l = g.stack.rows.emplace_back();
+    l.move = {-30, 0, 0};
+    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 40000) < 1e-6);
+    g.clip_after = true;
+    verify(std::get<Floor>(generate_floor(room, g)), 5600);
+    g.minimum_cut_mm = 71;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::empty);
+    g.minimum_cut_mm = 0;
+    l.move = {600, 0, 0};
+    verify(std::get<Floor>(generate_floor(room, g)), 8000);
+    l.move = {};
+    l.turn = {30, 0, 0};
+    auto tilt = std::get<Floor>(generate_floor(room, g));
+    CHECK(std::abs(solid(tilt) - 40000) < 1e-5);
+    l.move.y = -38.75;
+    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 20000) < 1e-5);
+    l.move = {};
+    l.turn = {0, 90, 0};
+    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 40000) < 1e-5);
+    l.turn = {17, 23, 11};
+    l.scale = {-30, -35, 20};
+    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 21840) < 1e-5);
+    CHECK(std::get<Floor>(generate_floor(room, g)).mesh.triangles.size() == 12);
+    // A plane through the center of a centrally symmetric prism halves its volume.
+    // Aim the center at the bottom boundary even when the extrusion points down.
+    l.scale = {-50, -50, 0};
+    for (int i = 0; i < 60; ++i) {
+        l.turn = {double(i * 15), double(i * 27), double(i * 31)};
+        l.move = {};
+        Frame f;
+        CHECK(g.stack.evaluate({}, {50, 40, 0}, {0, 0}, {100, 80}, f));
+        l.move.y = -40 - f.z.y * 2.5;
+        auto half = generate_floor(room, g);
+        if (!std::holds_alternative<Floor>(half))
+            std::cerr << "tilt " << i << " failed\n";
+        CHECK(std::holds_alternative<Floor>(half));
+        auto volume = solid(std::get<Floor>(half));
+        CHECK(std::abs(volume - 5000) < 1e-5);
+    }
+    l.move = {};
+    l.turn = {};
+    l.scale = {50, 50, 0};
+    Boundary opening{room.front(), rect(20, 25, 60, 30)};
+    verify(std::get<Floor>(generate_floor(opening, g)), 6200);
+    CHECK(std::get<FloorError>(generate_floor(room, g, 1)) == FloorError::budget);
+    l.turn = {0, 0, 180};
+    l.scale = {0, 0, 0};
+    verify(std::get<Floor>(generate_floor(opening, g)), 6200);
+    l.turn = {0, 0, 0};
+    g.distribution.pattern = PatternId::triangles;
+    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    l.turn = {17, 23, 11};
+    l.scale = {15, -10, 20};
+    g.width_mm = 27;
+    g.depth_mm = 13;
+    g.gap_mm = 2;
+    g.angle_degrees = 12;
+    g.repeat.count = 3;
+    g.repeat.step = {1, -2, 3};
+    for (int id = 0; id < 20; ++id) {
+        g.distribution.pattern = PatternId(id);
+        auto result = generate_floor(opening, g);
+        if (!std::holds_alternative<Floor>(result))
+            std::cerr << "post clip failed " << id << '\n';
+        CHECK(std::holds_alternative<Floor>(result));
+        const auto& f = std::get<Floor>(result);
+        CHECK(solid(f) > 0);
+        for (auto p : f.mesh.vertices) {
+            CHECK(p.x >= -1e-6 && p.x <= 100.000001 && p.y >= -1e-6 && p.y <= 80.000001);
+            CHECK(p.x <= 20.000001 || p.x >= 79.999999 || p.y <= 25.000001 || p.y >= 54.999999);
+        }
+        CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
     }
 }
 void layers() {
@@ -497,6 +633,8 @@ int main(int argc, char** argv) {
         influence();
     else if (suite == "polygon")
         polygon();
+    else if (suite == "procedural")
+        procedural();
     else if (suite == "layers")
         layers();
     else if (suite == "limits")

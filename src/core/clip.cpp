@@ -91,13 +91,9 @@ bool classify(Cap& cap) {
         id = labels[id];
     return true;
 }
-} // namespace
-std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
-                                    std::size_t& work) try {
-    if (panel.size() < 3 || panel.size() > 6 || boundary.empty())
-        return Error::invalid_ring;
-    Lines room, edges;
-    append(edges, panel);
+std::variant<Cap, Error> sweep(const Boundary& boundary, const Ring& panel, std::size_t& work,
+                               Lines edges, bool solid) {
+    Lines room;
     std::vector<double> xs;
     for (auto p : panel)
         xs.push_back(p.x);
@@ -114,17 +110,24 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
                 xs.push_back(p.x);
     }
     // Between consecutive events the order of all nonvertical edges is fixed.
+    auto crossing = [&](Line a, Line b) {
+        double lo = std::max(a.a.x, b.a.x), hi = std::min(a.b.x, b.b.x);
+        if (hi <= lo)
+            return;
+        double l = a.y(lo) - b.y(lo), h = a.y(hi) - b.y(hi);
+        if ((l < 0) != (h < 0))
+            xs.push_back(std::lerp(lo, hi, l / (l - h)));
+    };
     for (auto a : room)
-        for (auto b : edges) {
-            double lo = std::max(a.a.x, b.a.x), hi = std::min(a.b.x, b.b.x);
-            if (hi <= lo)
-                continue;
-            double l = a.y(lo) - b.y(lo), h = a.y(hi) - b.y(hi);
-            if ((l < 0) != (h < 0))
-                xs.push_back(std::lerp(lo, hi, l / (l - h)));
-        }
+        for (auto b : edges)
+            crossing(a, b);
+    // A tilted prism also has internal ridges where its upper or lower face changes.
+    if (solid)
+        for (std::size_t i = 0; i < edges.size(); ++i)
+            for (std::size_t j = 0; j < i; ++j)
+                crossing(edges[i], edges[j]);
     unique(xs);
-    const auto cost = xs.size() * (total + panel.size());
+    const auto cost = xs.size() * (total + (solid ? edges.size() : panel.size()));
     if (cost > work)
         return Error::limit;
     work -= cost;
@@ -141,10 +144,13 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
                 active.push_back(edge);
         if (active.empty())
             continue;
-        if (active.size() != 2)
+        if (active.size() < 2 || (!solid && active.size() != 2))
             return Error::invalid_ring;
-        const Line bottom = std::min(active[0], active[1], lower),
-                   top = std::max(active[0], active[1], lower);
+        std::sort(active.begin(), active.end(), lower);
+        const Line bottom = active.front(), top = active.back();
+        Lines ridges;
+        if (solid)
+            ridges.assign(active.begin() + 1, active.end() - 1);
         active.clear();
         for (auto edge : room)
             if (spans(edge))
@@ -153,19 +159,25 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
             return Error::invalid_ring;
         std::sort(active.begin(), active.end(), lower);
         for (std::size_t j = 0; j < active.size(); j += 2) {
-            const auto a = std::max(bottom, active[j], lower),
-                       b = std::min(top, active[j + 1], lower);
+            auto a = std::max(bottom, active[j], lower), b = std::min(top, active[j + 1], lower);
             if (b.y(mid) - a.y(mid) <= eps)
                 continue;
-            auto side = [&](std::size_t k) {
-                double l = a.y(xs[k]), h = b.y(xs[k]);
-                if (h < l)
-                    h = l;
-                cuts[k].push_back(l);
-                cuts[k].push_back(h);
-                return Span{l, h};
+            auto emit = [&](Line upper) {
+                auto side = [&](std::size_t k) {
+                    double l = a.y(xs[k]), h = upper.y(xs[k]);
+                    if (h < l)
+                        h = l;
+                    cuts[k].push_back(l);
+                    cuts[k].push_back(h);
+                    return Span{l, h};
+                };
+                strips.push_back({i - 1, side(i - 1), side(i)});
+                a = upper;
             };
-            strips.push_back({i - 1, side(i - 1), side(i)});
+            for (auto ridge : ridges)
+                if (ridge.y(mid) > a.y(mid) + eps && ridge.y(mid) < b.y(mid) - eps)
+                    emit(ridge);
+            emit(b);
         }
     }
     Cap cap;
@@ -204,6 +216,91 @@ std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
     if (!classify(cap))
         return Error::invalid_ring;
     return cap;
+}
+Point sub(Point a, Point b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Point cross(Point a, Point b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+} // namespace
+std::variant<Cap, Error> clip_panel(const Boundary& boundary, const Ring& panel,
+                                    std::size_t& work) try {
+    if (panel.size() < 3 || panel.size() > 6 || boundary.empty())
+        return Error::invalid_ring;
+    Lines edges;
+    append(edges, panel);
+    return sweep(boundary, panel, work, std::move(edges), false);
+} catch (const std::bad_alloc&) {
+    return Error::allocation;
+}
+
+std::variant<Cap, Error> clip_prism(const Boundary& boundary, const std::vector<Point>& base,
+                                    Point rise, std::size_t& work) try {
+    if (base.size() < 3 || base.size() > 6 || boundary.empty())
+        return Error::invalid_ring;
+    struct Plane {
+        Point p, n;
+    };
+    std::vector<Plane> planes;
+    auto normal = cross(sub(base[1], base[0]), sub(base[2], base[0]));
+    if (!(normal.x * rise.x + normal.y * rise.y + normal.z * rise.z > 0))
+        return Error::invalid_ring;
+    auto top = [&](Point p) { return Point{p.x + rise.x, p.y + rise.y, p.z + rise.z}; };
+    planes.push_back({base[0], sub({}, normal)});
+    planes.push_back({top(base[0]), normal});
+    Lines edges;
+    Ring vertices;
+    auto line = [&](Point a, Point b) {
+        if (a.x > b.x)
+            std::swap(a, b);
+        if (b.x - a.x > eps)
+            edges.push_back({{a.x, a.y}, {b.x, b.y}});
+    };
+    Point a = base.back();
+    for (auto b : base) {
+        for (auto p : {b, top(b)}) {
+            if (!(std::abs(p.x) <= 1e7 && std::abs(p.y) <= 1e7 && std::abs(p.z) <= 1e7))
+                return Error::limit;
+            vertices.push_back({p.x, p.y});
+        }
+        line(a, b);
+        line(top(a), top(b));
+        line(b, top(b));
+        planes.push_back({a, cross(sub(b, a), rise)});
+        a = b;
+    }
+    auto result = sweep(boundary, vertices, work, std::move(edges), true);
+    if (auto* cap = std::get_if<Cap>(&result)) {
+        // Intersect a vertical line with the outward half-spaces of the prism.
+        // On each sweep triangle both height envelopes are affine.
+        for (auto xy : cap->vertices) {
+            double low = -1e20, high = 1e20;
+            for (auto [p, n] : planes) {
+                if (std::abs(n.z) <= 1e-12 * std::hypot(n.x, n.y))
+                    continue;
+                double z = p.z - ((xy.x - p.x) * n.x + (xy.y - p.y) * n.y) / n.z;
+                if (n.z > 0)
+                    high = std::min(high, z);
+                else
+                    low = std::max(low, z);
+            }
+            if (!(low >= -1e7 - eps && high <= 1e7 + eps && low <= high + eps))
+                return Error::invalid_ring;
+            if (high - low < eps)
+                high = low = std::midpoint(low, high);
+            cap->heights.push_back({low, high});
+            std::array<unsigned, 2> support{};
+            for (unsigned i = 0; i < planes.size(); ++i) {
+                auto [p, n] = planes[i];
+                if (std::abs(n.z) <= 1e-12 * std::hypot(n.x, n.y))
+                    continue;
+                const double z = p.z - ((xy.x - p.x) * n.x + (xy.y - p.y) * n.y) / n.z;
+                if (std::abs(z - (n.z > 0 ? high : low)) <= eps)
+                    support[n.z > 0] |= 1u << i;
+            }
+            cap->supports.push_back(support);
+        }
+    }
+    return result;
 } catch (const std::bad_alloc&) {
     return Error::allocation;
 }

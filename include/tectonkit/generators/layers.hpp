@@ -46,6 +46,8 @@ struct LayerStack {
     bool active() const noexcept;
     bool valid() const noexcept;
     std::size_t cost() const noexcept;
+    // Conservative reach beyond the original footprint, in surface mm.
+    double reach(double panel_radius) const noexcept;
     // Call on a validated stack with a nominal center on the local plane.
     bool evaluate(PanelKey key, Point center, planar::Point2 extent_min, planar::Point2 extent_max,
                   Frame& pose) const noexcept;

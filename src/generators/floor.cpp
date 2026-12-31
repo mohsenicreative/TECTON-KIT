@@ -197,7 +197,7 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
         if (!(mm >= 0.1 && mm <= 10000))
             return FloorError::invalid_dimensions;
-    if (!g.stack.valid() || !g.fields.valid() || !g.distribution.valid() ||
+    if (!g.repeat.valid() || !g.stack.valid() || !g.fields.valid() || !g.distribution.valid() ||
         !(std::abs(g.origin_u_mm) <= 100000 && std::abs(g.origin_v_mm) <= 100000 &&
           g.minimum_cut_mm >= 0 && g.minimum_cut_mm <= 10000))
         return FloorError::invalid_dimensions;
@@ -206,7 +206,7 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     const Tick h = ticks(g.thickness_mm);
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
-    if (g.stack.active() || g.distribution.pattern >= PatternId::diagonal ||
+    if (g.repeat.count || g.stack.active() || g.distribution.pattern >= PatternId::diagonal ||
         std::remainder(g.angle_degrees, 360.) != 0)
         return polygon_floor(boundary, g, budget);
     for (const auto& ring : boundary)

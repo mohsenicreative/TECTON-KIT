@@ -27,7 +27,7 @@ static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
 namespace {
 HINSTANCE module;
 const Class_ID floor_id(1525034328, 472489234);
-constexpr auto name = L"Tecton Floor";
+constexpr auto floorName = L"Tecton Floor";
 enum Field {
     width = 0,
     depth = 1,
@@ -74,7 +74,14 @@ enum Field {
     layerMoveMM = 42,
     layerTurn = 43,
     layerNode = 44,
-    layerMap = 45
+    layerMap = 45,
+    repeatCount = 46,
+    repeatAxis = 47,
+    repeatPhase = 48,
+    repeatStepMM = 49,
+    repeatExtraMM = 50,
+    repeatOmit = 51,
+    clipAfter = 52,
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -93,8 +100,8 @@ class Descriptor final : public ClassDesc2 {
   public:
     int IsPublic() override { return TRUE; }
     void* Create(BOOL) override;
-    const MCHAR* ClassName() override { return name; }
-    const MCHAR* NonLocalizedClassName() override { return name; }
+    const MCHAR* ClassName() override { return floorName; }
+    const MCHAR* NonLocalizedClassName() override { return floorName; }
     const MCHAR* InternalName() override { return L"TectonFloor"; }
     SClass_ID SuperClassID() override { return OSM_CLASS_ID; }
     Class_ID ClassID() override { return floor_id; }
@@ -104,7 +111,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,6,0,3,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,8,0,3,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_FIELDS,IDS_FIELDS,0,APPENDROLL_CLOSED,&dialog,
@@ -137,7 +144,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     feedback,L"lastEvaluation",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,
         p_accessor,&accessor,p_end,
     pattern_id,L"patternID",TYPE_INT,0,IDS_PATTERN,
-        p_default,-1,p_range,-1,11,p_end,
+        p_default,-1,p_range,-1,19,p_end,
     seed_id,L"patternSeed",TYPE_INT,0,IDS_SEED,
         p_default,0,p_range,0,1000000,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,SEED_EDIT,SEED_SPIN,1.0f,p_end,
     density_id,L"densityPercent",TYPE_INT,P_ANIMATABLE,IDS_DENSITY,
@@ -188,6 +195,13 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     layerTurn,L"layerTurn",TYPE_POINT3_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
     layerNode,L"layerNode",TYPE_INODE_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
     layerMap,L"layerMap",TYPE_TEXMAP_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    repeatCount,L"repeatCount",TYPE_INT,0,IDS_REPEAT,p_default,0,p_range,0,tectonkit::Repeat::capacity,p_end,
+    repeatAxis,L"repeatAxis",TYPE_INT,0,IDS_REPEAT,p_default,0,p_range,0,3,p_end,
+    repeatPhase,L"repeatPhase",TYPE_INT,0,IDS_REPEAT,p_default,0,p_range,-1000000,1000000,p_end,
+    repeatStepMM,L"repeatStepMM",TYPE_POINT3,0,IDS_REPEAT,p_default,Point3(0,0,0),p_end,
+    repeatExtraMM,L"repeatExtraMM",TYPE_POINT3_TAB,tectonkit::Repeat::capacity,0,IDS_REPEAT,p_end,
+    repeatOmit,L"repeatOmit",TYPE_INT_TAB,tectonkit::Repeat::capacity,0,IDS_REPEAT,p_default,0,p_end,
+    clipAfter,L"clipAfter",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
     p_end);
 // clang-format on
 
@@ -280,13 +294,16 @@ enum Status {
     field_error = -11,
     bitmap_error = -12,
     board_error = -13,
-    layer_error = -14
+    layer_error = -14,
+    repeat_error = -15,
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case repeat_error:
+        return L"Check repeat offsets. Each combined axis must be within 100,000 mm.";
     case layer_error:
         return L"Check layer settings, node, camera and bitmap sources.";
     case board_error:
@@ -438,6 +455,18 @@ bool read_geometry_fields(INode& target, INode* pivot, INode* path, TimeValue t,
 tectonkit::Point vector_mm(Point3 p, double scale) {
     return {p.x * scale, p.y * scale, p.z * scale};
 }
+tectonkit::Repeat read_repeat(IParamBlock2& pb, TimeValue t) {
+    tectonkit::Repeat r;
+    r.count = pb.GetInt(repeatCount, t);
+    r.phase = pb.GetInt(repeatPhase, t);
+    r.by = static_cast<tectonkit::RepeatBy>(pb.GetInt(repeatAxis, t));
+    r.step = vector_mm(pb.GetPoint3(repeatStepMM, t), 1);
+    for (int i = 0; i < r.capacity; ++i) {
+        r.extra[i] = vector_mm(pb.GetPoint3(repeatExtraMM, t, i), 1);
+        r.omit[i] = pb.GetInt(repeatOmit, t, i) != 0;
+    }
+    return r;
+}
 using tectonkit::editor::Row;
 Row read_row(IParamBlock2& pb, TimeValue t, int i) {
     Row r;
@@ -544,8 +573,8 @@ class FloorMod final : public Modifier {
     std::atomic<int> status{waiting};
     FloorMod() { descriptor.MakeAutoParamBlocks(this); }
     void DeleteThis() override { delete this; }
-    void GetClassName(MSTR& s, bool) const override { s = name; }
-    const MCHAR* GetObjectName(bool) const override { return name; }
+    void GetClassName(MSTR& s, bool) const override { s = floorName; }
+    const MCHAR* GetObjectName(bool) const override { return floorName; }
     Class_ID ClassID() override { return floor_id; }
     Class_ID InputType() override { return genericShapeClassID; }
     CreateMouseCallBack* GetCreateMouseCallBack() override { return nullptr; }
@@ -626,6 +655,10 @@ class FloorMod final : public Modifier {
         tectonkit::PanelPattern options{w, d, h, g, offset != 0, u, v, cut, dist};
         if (dist.pattern == tectonkit::PatternId::herringbone && w < d)
             return board_error;
+        options.repeat = read_repeat(*block, t);
+        options.clip_after = block->GetInt(clipAfter, t) != 0;
+        if (!options.repeat.valid())
+            return repeat_error;
         options.angle_degrees = block->GetFloat(rotation_id, t, valid);
         auto& fields = options.fields;
         auto strength = [&](ParamID density, ParamID height) {
@@ -781,13 +814,7 @@ bool apply_rows(IParamBlock2& pb, TimeValue t, const std::vector<Row>& rows) {
     return true;
 }
 
-void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
-    auto rows = read_rows(pb, t);
-    for (auto& r : rows) {
-        if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
-            r.handle = sourceNode->GetHandle();
-        r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
-    }
+std::vector<tectonkit::editor::Node> scene_nodes() {
     std::vector<tectonkit::editor::Node> nodes;
     std::vector<INode*> pending{GetCOREInterface()->GetRootNode()};
     while (!pending.empty()) {
@@ -800,6 +827,17 @@ void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
         }
     }
     std::sort(nodes.begin(), nodes.end(), [](auto& a, auto& b) { return a.name < b.name; });
+    return nodes;
+}
+
+void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
+    auto rows = read_rows(pb, t);
+    for (auto& r : rows) {
+        if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
+            r.handle = sourceNode->GetHandle();
+        r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
+    }
+    auto nodes = scene_nodes();
     bool legacy = pb.GetINode(objectSource, t) || pb.GetINode(splineSource, t) ||
                   pb.GetTexmap(imageSource, t);
     if (tectonkit::editor::edit(rows, nodes, legacy) && IsWindow(hwnd) &&
@@ -812,7 +850,7 @@ void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
             MessageBoxW(
                 hwnd,
                 L"Layers unchanged. Check cyclic or missing references and finish any other edit.",
-                name, MB_OK | MB_ICONWARNING);
+                floorName, MB_OK | MB_ICONWARNING);
     }
 }
 
@@ -830,6 +868,34 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         const int button = LOWORD(wp);
+        if (button == EDIT_REPEAT) {
+            auto repeat = read_repeat(*pb, t);
+            bool clip = pb->GetInt(clipAfter, t) != 0;
+            auto ticks = [&](ParamID id) {
+                return std::llround(pb->GetFloat(id, t) * tectonkit::planar::ticks_per_mm);
+            };
+            tectonkit::Lattice grid{
+                current_pattern(*pb), pb->GetInt(seed_id, t), ticks(width),   ticks(depth),
+                ticks(gap),           ticks(origin_u),        ticks(origin_v)};
+            if (tectonkit::gallery::edit_repeat(repeat, clip, grid, pb->GetFloat(rotation_id, t)) &&
+
+                IsWindow(hwnd) && map->GetParamBlock() == pb && !theHold.Holding()) {
+                edit_control(t, L"Edit pattern repeat", [&] {
+                    if (!pb->SetValue(repeatCount, t, repeat.count) ||
+                        !pb->SetValue(repeatAxis, t, int(repeat.by)) ||
+                        !pb->SetValue(repeatPhase, t, repeat.phase) ||
+                        !pb->SetValue(repeatStepMM, t, max_vector(repeat.step)) ||
+                        !pb->SetValue(clipAfter, t, int(clip)))
+                        return false;
+                    for (int i = 0; i < repeat.capacity; ++i)
+                        if (!pb->SetValue(repeatExtraMM, t, max_vector(repeat.extra[i]), i) ||
+                            !pb->SetValue(repeatOmit, t, int(repeat.omit[i]), i))
+                            return false;
+                    return true;
+                });
+            }
+            return TRUE;
+        }
         if (button == EDIT_LAYERS) {
             edit_layers(*map, hwnd, t, *pb);
             return TRUE;
@@ -872,7 +938,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         GetDlgItemTextW(hwnd, CURRENT_PATTERN, old, 160);
         if (std::wcscmp(old, nameText) != 0)
             SetDlgItemTextW(hwnd, CURRENT_PATTERN, nameText);
-        const bool usesWidth = id != tectonkit::PatternId::basket;
+        const bool usesWidth = !tectonkit::strips(id);
         const bool usesDepth = id != tectonkit::PatternId::hexagon;
         for (int ctrl : {WIDTH_EDIT, WIDTH_SPIN})
             EnableWindow(GetDlgItem(hwnd, ctrl), usesWidth);

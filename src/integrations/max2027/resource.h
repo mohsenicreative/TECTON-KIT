@@ -96,3 +96,6 @@
 
 #define IDS_LAYERS 319
 #define EDIT_LAYERS 320
+
+#define IDS_REPEAT 321
+#define EDIT_REPEAT 322

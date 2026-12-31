@@ -11,6 +11,18 @@
 #include <tectonkit/generators/influence.hpp>
 #include <tectonkit/generators/layers.hpp>
 namespace tectonkit {
+enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
+struct Repeat {
+    static constexpr int capacity = 16;
+    int count = 0, phase = 0;
+    RepeatBy by{};
+    Point step{};
+    std::array<Point, capacity> extra{};
+    std::array<bool, capacity> omit{};
+    bool valid() const noexcept;
+    int index(PanelKey) const noexcept;
+    Point offset(int i) const noexcept;
+};
 struct PanelPattern {
     double width_mm = 600, depth_mm = 300, thickness_mm = 20, gap_mm = 3;
     bool stagger = false;
@@ -19,6 +31,8 @@ struct PanelPattern {
     Influences fields{};
     double angle_degrees = 0;
     LayerStack stack{};
+    Repeat repeat{};
+    bool clip_after = false;
 };
 using FloorV1 = PanelPattern;
 enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };

@@ -26,7 +26,7 @@ Tick draw(int seed, PanelKey key, std::uint32_t channel, Tick range) noexcept {
 }
 } // namespace
 bool Distribution::valid() const noexcept {
-    return pattern >= PatternId::legacy && pattern <= PatternId::hexagon && seed >= 0 &&
+    return pattern >= PatternId::legacy && pattern <= PatternId::alternating && seed >= 0 &&
            seed <= 1000000 && density_percent >= 0 && density_percent <= 100 &&
            height_variation_percent >= 0 && height_variation_percent <= 100;
 }
@@ -38,6 +38,14 @@ Tick row_shift(PatternId pattern, int seed, Tick row, Tick pitch) noexcept {
     switch (pattern) {
     case PatternId::half:
         return row % 2 != 0 ? pitch / 2 : 0;
+    case PatternId::fifth:
+        return ((row % 5 + 5) % 5) * pitch / 5;
+    case PatternId::paired:
+        return (row % 4 + 4) % 4 >= 2 ? pitch / 2 : 0;
+    case PatternId::wave: {
+        constexpr Tick shifts[] = {0, 1, 3, 4, 3, 1};
+        return shifts[(row % 6 + 6) % 6] * pitch / 5;
+    }
     case PatternId::third:
         return ((row % 3 + 3) % 3) * pitch / 3;
     case PatternId::quarter:

@@ -9,12 +9,12 @@
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
     local makePattern = globalVars.get #TectonFloor
     local mm = units.decodeValue "1mm"
-    local labels = #("Aligned","Half","Third","Random","Quarter","Zigzag","Checker","Basket","Diagonal","Herringbone","Chevron","Hexagon")
+    local labels = #("Aligned","Half","Third","Random","Quarter","Zigzag","Checker","Basket","Diagonal","Herringbone","Chevron","Hexagon","Fifth","Paired","Wave","Triple","Quad","Diamond","Triangles","Cross")
     local samples = #()
     local finish = standardMaterial diffuse:(color 96 193 184)
-    for id = 0 to 11 do (
-        local x = ((mod id 4)-1.5)*1500
-        local y = if id<4 then 910 else if id<8 then 0 else -910
+    for id = 0 to 19 do (
+        local x = ((mod id 5)-2)*1500
+        local y = (1.5-(floor (id/5.0)))*910
         local panel = rectangle name:("TK_"+labels[id+1]) width:(1390*mm) length:(790*mm) pos:([x,y,0]*mm)
         local pat = makePattern widthMM:190 depthMM:90 thicknessMM:32 gapMM:10 patternID:id patternSeed:73
         addModifier panel pat
@@ -35,15 +35,15 @@
         append samples verts
         format "Pattern % faces %\n" labels[id+1] m.numfaces
     )
-    local cam = targetCamera name:"TK_Camera" pos:([0,-1600,8800]*mm) target:(targetObject pos:[0,0,0])
+    local cam = targetCamera name:"TK_Camera" pos:([0,-1600,11000]*mm) target:(targetObject pos:[0,0,0])
     cam.fov = 40
     backgroundColor = color 24 31 39
     renderers.current = Default_Scanline_Renderer()
     if not (saveMaxFile (folder + "\\gallery.max") quiet:true) do throw "Gallery save"
-    local img = render camera:cam outputSize:[1800,900] outputFile:(folder+"\\gallery.png") vfb:false quiet:true
+    local img = render camera:cam outputSize:[2250,1200] outputFile:(folder+"\\gallery.png") vfb:false quiet:true
     if img == undefined do throw "Gallery render"
     local bg = (getPixels img [0,0] 1)[1]
-    for row = 0 to 2 do for col = 0 to 3 do (
+    for row = 0 to 3 do for col = 0 to 4 do (
         local hits = 0
         for y = (row*300) to (row*300+299) by 10 do (
             local scan = getPixels img [col*450,y] 450

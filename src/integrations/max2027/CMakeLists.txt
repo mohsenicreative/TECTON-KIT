@@ -19,15 +19,15 @@ function(tecton_max_plugin target source suffix)
         target_link_libraries(${target} PRIVATE "${MAX2027_SDK}/lib/x64/Release/${lib}.lib")
     endforeach()
     set_target_properties(${target} PROPERTIES SUFFIX "${suffix}"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v6"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v6")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v7"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v7")
 endfunction()
 tecton_max_plugin(TectonKit grid .dlo)
 tecton_max_plugin(TectonFloor floor .dlm)
 
 set(TECTON_QT_ROOT "C:/Qt/6.8.3/msvc2022_64" CACHE PATH "Max 2027 Qt kit")
 find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Widgets PATHS "${TECTON_QT_ROOT}" NO_DEFAULT_PATH)
-add_library(tecton_gallery STATIC gallery.cpp editor.cpp)
+add_library(tecton_gallery STATIC gallery.cpp editor.cpp repeat.cpp)
 tecton_defaults(tecton_gallery)
 target_link_libraries(tecton_gallery PUBLIC tecton_generators Qt6::Widgets)
 target_link_libraries(TectonFloor PRIVATE tecton_gallery)
@@ -40,7 +40,7 @@ if(BUILD_TESTING)
     target_compile_definitions(gallery_tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(gallery_tests PRIVATE tecton_gallery)
     add_test(NAME max2027.gallery COMMAND gallery_tests)
-    set_tests_properties(max2027.gallery PROPERTIES
+    set_tests_properties(max2027.gallery PROPERTIES TIMEOUT 60
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${TECTON_QT_ROOT}/plugins"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${TECTON_QT_ROOT}/bin")
 endif()

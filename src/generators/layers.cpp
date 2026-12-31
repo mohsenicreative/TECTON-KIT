@@ -147,6 +147,41 @@ std::size_t LayerStack::cost() const noexcept {
             total += l.guides.size();
     return total;
 }
+double LayerStack::reach(double panel_radius) const noexcept {
+    // Bound a matrix's Euclidean operator norm by sqrt(one-norm * infinity-norm).
+    auto norm = [](Point x, Point y, Point z) {
+        auto sum = [](Point p) { return std::abs(p.x) + std::abs(p.y) + std::abs(p.z); };
+        const auto cols = std::max({sum(x), sum(y), sum(z)});
+        const auto rows =
+            std::max({sum({x.x, y.x, z.x}), sum({x.y, y.y, z.y}), sum({x.z, y.z, z.z})});
+        return std::sqrt(cols * rows);
+    };
+    double reach = 0;
+    bool linear_change = false;
+    for (auto& row : rows)
+        if (row.enabled()) {
+            const bool changed = row.scale != Point{} || row.turn != Point{};
+            if (!changed && row.move == Point{})
+                continue;
+            if (!linear_change && changed) {
+                reach += panel_radius;
+                linear_change = true;
+            }
+            if (!changed) {
+                auto move = row.world ? inverse(surface, row.move) : row.move;
+                reach += std::sqrt(dot(move, move));
+                continue;
+            }
+            if (row.world)
+                reach *= norm(surface.x, surface.y, surface.z);
+            reach *= 1 + std::max({0., row.scale.x, row.scale.y, row.scale.z}) / 100;
+            reach += std::sqrt(dot(row.move, row.move));
+            if (row.world)
+                reach *= norm(inverse(surface, {1, 0, 0}), inverse(surface, {0, 1, 0}),
+                              inverse(surface, {0, 0, 1}));
+        }
+    return reach;
+}
 bool LayerStack::valid() const noexcept {
     if (rows.size() > capacity)
         return false;

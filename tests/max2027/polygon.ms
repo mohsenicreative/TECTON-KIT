@@ -36,7 +36,7 @@
     if abs (area-5670000.0)>2 do throw "Polygon clipping"
     pat.widthMM = 370
     pat.depthMM = 110
-    for id = 0 to 11 do (
+    for id = 0 to 19 do (
         pat.patternID = id
         for angle in #(0.0,17.25,-37.5,90.0) do (
             pat.patternAngle = angle

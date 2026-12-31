@@ -22,6 +22,38 @@ void expand(Bounds& b, Point2 p) {
 }
 double mm(Tick t) { return double(t) / ticks_per_mm; }
 
+// Only skip the sweep if no outline or hole edge can touch the projected box.
+// In that case the entire box has the same parity as its lower corner.
+enum class Relation { outside, inside, possible_cut };
+Relation classify_box(const Boundary& boundary, const Bounds& box) {
+    bool inside = false;
+    const auto lo = box.low, hi = box.high;
+    for (auto& ring : boundary) {
+        auto a = ring.back();
+        for (auto b : ring) {
+            if (std::min(a.x, b.x) <= hi.x && std::max(a.x, b.x) >= lo.x &&
+                std::min(a.y, b.y) <= hi.y && std::max(a.y, b.y) >= lo.y)
+                return Relation::possible_cut;
+            if ((a.y > lo.y) != (b.y > lo.y) && std::min(a.x, b.x) > hi.x)
+                inside = !inside;
+            a = b;
+        }
+    }
+    return inside ? Relation::inside : Relation::outside;
+}
+Cap fan(const Ring& panel) {
+    Cap cap;
+    cap.components = 1;
+    cap.vertices = panel;
+    for (unsigned i = 1; i + 1 < panel.size(); ++i) {
+        cap.component.push_back(0);
+        cap.triangles.push_back({0, i, i + 1});
+        cap.perimeter.push_back(
+            static_cast<std::uint8_t>(2 | (i == 1 ? 1 : 0) | (i + 2 == panel.size() ? 4 : 0)));
+    }
+    return cap;
+}
+
 bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
              std::size_t& budget) {
     if (cap.triangles.empty())
@@ -41,7 +73,8 @@ bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
     }
     auto& mesh = out.mesh;
     const auto before = mesh.vertices.size();
-    std::map<std::pair<unsigned, unsigned>, unsigned> cache;
+    using Pair = std::array<unsigned, 2>;
+    std::map<std::pair<unsigned, unsigned>, Pair> cache;
     auto add = [&](unsigned a, unsigned b, unsigned c, unsigned mask) {
         mesh.triangles.push_back({a, b, c});
         out.visible.push_back(static_cast<std::uint8_t>(mask));
@@ -57,27 +90,49 @@ bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
         if (cost > budget)
             return false;
         budget -= cost;
-        for (auto& v : tri) {
-            const auto [it, fresh] =
-                cache.emplace(std::pair{part, v}, static_cast<unsigned>(mesh.vertices.size()));
+        std::array<Pair, 3> indices{};
+        for (unsigned j = 0; j < 3; ++j) {
+            auto v = tri[j];
+            auto [it, fresh] = cache.try_emplace({part, v});
             if (fresh) {
+                const auto heights =
+                    cap.heights.empty() ? std::array<double, 2>{0, h} : cap.heights[v];
+                auto p = cap.vertices[v];
+                auto& pair = it->second;
                 if (budget < 2 * sizeof(Point))
                     return false;
                 budget -= 2 * sizeof(Point);
-                auto p = cap.vertices[v];
-                mesh.vertices.push_back({p.x, p.y, 0});
-                mesh.vertices.push_back({p.x, p.y, h});
+                pair[0] = static_cast<unsigned>(mesh.vertices.size());
+                mesh.vertices.push_back({p.x, p.y, heights[0]});
+                pair[1] = pair[0];
+                if (heights[1] > heights[0]) {
+                    ++pair[1];
+                    mesh.vertices.push_back({p.x, p.y, heights[1]});
+                }
             }
-            v = it->second;
+            indices[j] = it->second;
         }
-        auto [a, b, c] = tri;
-        add(a + 1, b + 1, c + 1, mask);
-        add(a, c, b, ((mask & 1) << 2) | (mask & 2) | (mask >> 2));
+        auto [a, b, c] = indices;
+        auto visible = [&](unsigned side) {
+            unsigned bits = mask;
+            if (!cap.supports.empty())
+                for (unsigned j = 0; j < 3; ++j) {
+                    auto shared = cap.supports[tri[j]][side] & cap.supports[tri[(j + 1) % 3]][side];
+                    if (shared & (shared - 1u))
+                        bits |= 1u << j;
+                }
+            return bits;
+        };
+        add(a[1], b[1], c[1], visible(1));
+        const auto bottom = visible(0);
+        add(a[0], c[0], b[0], ((bottom & 1) << 2) | (bottom & 2) | (bottom >> 2));
         for (unsigned j = 0; j < 3; ++j)
             if (mask & (1u << j)) {
-                const auto x = tri[j], y = tri[(j + 1) % 3];
-                add(x, y, y + 1, 3);
-                add(x, y + 1, x + 1, 6);
+                auto x = indices[j], y = indices[(j + 1) % 3];
+                if (y[0] != y[1])
+                    add(x[0], y[0], y[1], x[0] == x[1] ? 7 : 3);
+                if (x[0] != x[1])
+                    add(x[0], y[1], x[1], y[0] == y[1] ? 7 : 6);
             }
     }
     if (mesh.vertices.size() > before)
@@ -85,15 +140,65 @@ bool extrude(Floor& out, const Cap& cap, double h, double minimum, Point2 dir,
     return true;
 }
 } // namespace
-bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const PanelVisitor& visit) {
+bool Repeat::valid() const noexcept {
+    if (count < 0 || count > capacity || phase < -1000000 || phase > 1000000 ||
+        by < RepeatBy::rows || by > RepeatBy::anti_diagonal)
+        return false;
+    auto bounded = [](Point p) {
+        return std::abs(p.x) <= 100000 && std::abs(p.y) <= 100000 && std::abs(p.z) <= 100000;
+    };
+    if (!bounded(step))
+        return false;
+    for (int i = 0; i < count; ++i)
+        if (!bounded(extra[i]) || !bounded(offset(i)))
+            return false;
+    return true;
+}
+int Repeat::index(PanelKey key) const noexcept {
+    if (!count)
+        return 0;
+    const auto r = key.row % count, c = key.column % count;
+    auto value = by == RepeatBy::rows       ? r
+                 : by == RepeatBy::columns  ? c
+                 : by == RepeatBy::diagonal ? r + c
+                                            : r - c;
+    return int(((value + phase) % count + count) % count);
+}
+Point Repeat::offset(int i) const noexcept {
+    auto p = extra[i];
+    return {step.x * i + p.x, step.y * i + p.y, step.z * i + p.z};
+}
+bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const PanelVisitor& visit,
+                    const Repeat& repeat, double margin) {
+    if (!repeat.valid() || !(margin >= 0 && margin <= 1e7) || !(std::abs(degrees) <= 360000))
+        return false;
     const auto id = grid.pattern;
+    if (id < PatternId::aligned || id > PatternId::alternating ||
+        !(bounds.low.x >= -1e7 && bounds.low.y >= -1e7 && bounds.high.x <= 1e7 &&
+          bounds.high.y <= 1e7 && bounds.low.x < bounds.high.x && bounds.low.y < bounds.high.y) ||
+        grid.width > 100000 || grid.depth > 100000 || grid.gap > 100000 || grid.u < -1000000 ||
+        grid.u > 1000000 || grid.v < -1000000 || grid.v > 1000000)
+        return false;
     const auto angle = std::remainder(degrees + (id == PatternId::diagonal ? 45. : 0.), 360.) *
                        std::numbers::pi / 180;
     const double c = std::cos(angle), s = std::sin(angle);
     Bounds local = vacant();
-    for (double x : {0., bounds.high.x - bounds.low.x})
-        for (double y : {0., bounds.high.y - bounds.low.y})
+    for (double x : {-margin, bounds.high.x - bounds.low.x + margin})
+        for (double y : {-margin, bounds.high.y - bounds.low.y + margin})
             expand(local, {c * x + s * y, c * y - s * x});
+    if (repeat.count) {
+        auto target = local;
+        local = vacant();
+        for (int i = 0; i < repeat.count; ++i) {
+            if (repeat.omit[i])
+                continue;
+            auto p = repeat.offset(i);
+            expand(local, {target.low.x - p.x, target.low.y - p.y});
+            expand(local, {target.high.x - p.x, target.high.y - p.y});
+        }
+        if (local.low.x > local.high.x)
+            return true;
+    }
     const double w = mm(grid.width), d = mm(grid.depth), gap = mm(grid.gap);
     if (!(w > 0 && d > 0 && gap > 0))
         return false;
@@ -101,31 +206,74 @@ bool polygon_layout(const Lattice& grid, Bounds bounds, double degrees, const Pa
     auto send = [&](Ring points, PanelKey key) {
         if (++count > 65536)
             return false;
+        if (repeat.count) {
+            int i = repeat.index(key);
+            if (repeat.omit[i])
+                return true;
+            auto delta = repeat.offset(i);
+            for (auto& p : points) {
+                p.x += delta.x;
+                p.y += delta.y;
+            }
+        }
         Bounds box = vacant();
         for (auto& p : points) {
             p = {bounds.low.x + c * p.x - s * p.y, bounds.low.y + s * p.x + c * p.y};
             expand(box, p);
         }
-        return box.high.x <= bounds.low.x || box.high.y <= bounds.low.y ||
-               box.low.x >= bounds.high.x || box.low.y >= bounds.high.y || visit(points, key);
+        return box.high.x <= bounds.low.x - margin || box.high.y <= bounds.low.y - margin ||
+               box.low.x >= bounds.high.x + margin || box.low.y >= bounds.high.y + margin ||
+               visit(points, key);
     };
-    if (id <= PatternId::diagonal) {
+    if (id == PatternId::diamond) {
+        // Half-diagonal pitches expand both axes by the same factor for a perpendicular gap.
+        const double factor = 1 + gap * std::hypot(w, d) / (w * d);
+        const double du = w * factor, dv = d * factor / 2;
+        const double u = mm(grid.u), v = mm(grid.v);
+        for (Tick row = Tick(std::floor((local.low.y - v - d) / dv));
+             v + double(row) * dv < local.high.y; ++row) {
+            const double y = v + double(row) * dv, x0 = u + (row % 2 ? du / 2 : 0);
+            for (Tick col = Tick(std::floor((local.low.x - x0) / du));
+                 x0 + double(col) * du < local.high.x; ++col) {
+                const double x = x0 + double(col) * du;
+                if (!send({{x + w / 2, y}, {x + w, y + d / 2}, {x + w / 2, y + d}, {x, y + d / 2}},
+                          {row, col}))
+                    return false;
+            }
+        }
+        return true;
+    }
+    if (id <= PatternId::diagonal || id >= PatternId::fifth) {
         auto start = [](double x) { return static_cast<Tick>(std::floor(x * ticks_per_mm)); };
         const Tick x0 = start(local.low.x), y0 = start(local.low.y);
         auto shifted = grid;
         shifted.u -= x0;
         shifted.v -= y0;
         std::size_t tested = 0;
-        return place_panels(shifted, -start(-local.high.x) - x0, -start(-local.high.y) - y0,
-                            [&](Placement p) {
-                                if (++tested > 65536)
-                                    return false;
-                                if (!p.occupied)
-                                    return true;
-                                const double x = mm(p.x + x0), y = mm(p.y + y0),
-                                             r = x + mm(p.width), t = y + mm(p.depth);
-                                return send({{x, y}, {r, y}, {r, t}, {x, t}}, p.key);
-                            });
+        return place_panels(
+            shifted, -start(-local.high.x) - x0, -start(-local.high.y) - y0, [&](Placement p) {
+                if (++tested > 65536)
+                    return false;
+                if (!p.occupied)
+                    return true;
+                const double x = mm(p.x + x0), y = mm(p.y + y0), r = x + mm(p.width),
+                             t = y + mm(p.depth);
+                if (id == PatternId::triangles || id == PatternId::alternating) {
+                    const double inset = gap * std::hypot(w, d) / (2 * w * d);
+                    if (inset >= 1)
+                        return false;
+                    const double a = inset * w, b = inset * d;
+                    auto pair = [&](Ring first, Ring second) {
+                        return send(std::move(first), {p.key.row, 2 * p.key.column}) &&
+                               send(std::move(second), {p.key.row, 2 * p.key.column + 1});
+                    };
+                    if (id == PatternId::alternating && (p.key.row + p.key.column) % 2)
+                        return pair({{x, y}, {r - a, y}, {x, t - b}},
+                                    {{r, t}, {x + a, t}, {r, y + b}});
+                    return pair({{x + a, y}, {r, y}, {r, t - b}}, {{x, y + b}, {r - a, t}, {x, t}});
+                }
+                return send({{x, y}, {r, y}, {r, t}, {x, t}}, p.key);
+            });
     }
     const double u = mm(grid.u), v = mm(grid.v);
     // Each motif repeats in a rectangular block. Include a one-block
@@ -204,64 +352,112 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                        ticks(g.origin_v_mm)};
     if (grid.pattern == PatternId::herringbone && grid.width < grid.depth)
         return FloorError::invalid_dimensions;
+    if (grid.pattern >= PatternId::triangles && grid.pattern <= PatternId::alternating &&
+        double(grid.gap) * std::hypot(double(grid.width), double(grid.depth)) >=
+            2. * double(grid.width) * double(grid.depth))
+        return FloorError::invalid_dimensions;
     Floor out;
     FloorError failure = FloorError::work_limit;
     std::size_t work = 16000000, field_work = 8388608;
     const auto checks =
         g.stack.cost() + g.fields.spline.segments.size() + g.fields.object.segments.size();
-    const bool ok =
-        polygon_layout(grid, bounds, g.angle_degrees, [&](const Ring& panel, PanelKey key) {
-            if (checks > field_work)
-                return false;
-            field_work -= checks;
-            Point2 center{};
-            for (auto p : panel) {
-                center.x += p.x;
-                center.y += p.y;
-            }
-            center.x /= double(panel.size());
-            center.y /= double(panel.size());
-            auto factors =
-                g.fields.sample(center, (center.x - bounds.low.x) / (bounds.high.x - bounds.low.x),
-                                (center.y - bounds.low.y) / (bounds.high.y - bounds.low.y));
-            auto adjusted = dist;
-            adjusted.density_percent =
-                static_cast<int>(std::lround(dist.density_percent * factors.density));
-            auto sample = sample_panel(
-                adjusted, key,
-                std::max<Tick>(1, std::llround(double(ticks(g.thickness_mm)) * factors.height)));
-            Frame pose;
-            const Point anchor{center.x, center.y, 0};
-            if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
-                return true;
-            auto cut = clip_panel(boundary, panel, work);
-            if (auto* error = std::get_if<Error>(&cut)) {
-                if (*error != Error::limit)
-                    failure = *error == Error::allocation ? FloorError::allocation
-                                                          : FloorError::invalid_mesh;
-                return false;
-            }
-            const double dx = panel[1].x - panel[0].x, dy = panel[1].y - panel[0].y,
-                         length = std::hypot(dx, dy);
-            const auto start = out.mesh.vertices.size();
-            if (!extrude(out, std::get<Cap>(cut), mm(sample.height), mm(ticks(g.minimum_cut_mm)),
-                         {dx / length, dy / length}, budget)) {
-                failure = FloorError::budget;
-                return false;
-            }
-            if (!g.stack.rows.empty())
-                for (auto i = start; i < out.mesh.vertices.size(); ++i) {
-                    auto& p = out.mesh.vertices[i];
-                    p = pose.apply({p.x - anchor.x, p.y - anchor.y, p.z});
-                    p.x += anchor.x;
-                    p.y += anchor.y;
-                    if (!(std::abs(p.x) <= 1e7 && std::abs(p.y) <= 1e7 && std::abs(p.z) <= 1e7)) {
-                        failure = FloorError::invalid_dimensions;
-                        return false;
-                    }
-                }
+    const double span = strips(grid.pattern)
+                            ? double(strips(grid.pattern)) * mm(grid.depth + grid.gap)
+                            : mm(grid.width);
+    double radius = span + 2 * mm(grid.depth) + mm(ticks(g.thickness_mm));
+    const auto margin = g.clip_after ? g.stack.reach(radius) : 0.;
+    auto generate = [&](const Ring& panel, PanelKey key, double thickness, double elevation) {
+        if (checks > field_work)
+            return false;
+        field_work -= checks;
+        Point2 center{};
+        for (auto p : panel) {
+            center.x += p.x;
+            center.y += p.y;
+        }
+        center.x /= double(panel.size());
+        center.y /= double(panel.size());
+        auto factors =
+            g.fields.sample(center, (center.x - bounds.low.x) / (bounds.high.x - bounds.low.x),
+                            (center.y - bounds.low.y) / (bounds.high.y - bounds.low.y));
+        auto adjusted = dist;
+        adjusted.density_percent =
+            static_cast<int>(std::lround(dist.density_percent * factors.density));
+        auto sample = sample_panel(
+            adjusted, key,
+            std::max<Tick>(1, std::llround(double(ticks(thickness)) * factors.height)));
+        Frame pose;
+        const Point anchor{center.x, center.y, elevation};
+        if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose))
             return true;
-        });
+        const double height = mm(sample.height);
+        const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
+        std::vector<Point> base;
+        bool whole = false;
+        if (g.clip_after) {
+            auto box = vacant();
+            for (auto p : panel) {
+                auto q = pose.apply({p.x - anchor.x, p.y - anchor.y, 0});
+                base.push_back({q.x + anchor.x, q.y + anchor.y, q.z + elevation});
+                auto a = base.back();
+                expand(box, {a.x, a.y});
+                expand(box, {a.x + rise.x, a.y + rise.y});
+            }
+            auto relation = classify_box(boundary, box);
+            if (relation == Relation::outside)
+                return true;
+            whole = relation == Relation::inside && ticks(g.minimum_cut_mm) == 0;
+        }
+        auto cut = whole          ? std::variant<Cap, Error>(fan(panel))
+                   : g.clip_after ? clip_prism(boundary, base, rise, work)
+                                  : clip_panel(boundary, panel, work);
+        if (auto* error = std::get_if<Error>(&cut)) {
+            if (*error != Error::limit)
+                failure =
+                    *error == Error::allocation ? FloorError::allocation : FloorError::invalid_mesh;
+            return false;
+        }
+        double dx = panel[1].x - panel[0].x, dy = panel[1].y - panel[0].y;
+        if (g.clip_after) {
+            dx = base[1].x - base[0].x;
+            dy = base[1].y - base[0].y;
+            if (std::hypot(dx, dy) < 1e-7) {
+                dx = base[2].x - base[1].x;
+                dy = base[2].y - base[1].y;
+            }
+        }
+        const double length = std::hypot(dx, dy);
+        if (!(length > 0)) {
+            failure = FloorError::invalid_mesh;
+            return false;
+        }
+        const auto start = out.mesh.vertices.size();
+        if (!extrude(out, std::get<Cap>(cut), mm(sample.height), mm(ticks(g.minimum_cut_mm)),
+                     {dx / length, dy / length}, budget)) {
+            failure = FloorError::budget;
+            return false;
+        }
+        if (whole || (!g.clip_after && (!g.stack.rows.empty() || elevation != 0)))
+            for (auto i = start; i < out.mesh.vertices.size(); ++i) {
+                auto& p = out.mesh.vertices[i];
+                p = pose.apply({p.x - anchor.x, p.y - anchor.y, p.z});
+                p.x += anchor.x;
+                p.y += anchor.y;
+                p.z += elevation;
+                if (!(std::abs(p.x) <= 1e7 && std::abs(p.y) <= 1e7 && std::abs(p.z) <= 1e7)) {
+                    failure = FloorError::invalid_dimensions;
+                    return false;
+                }
+            }
+        return true;
+    };
+    const bool ok = polygon_layout(
+        grid, bounds, g.angle_degrees,
+        [&](auto& ring, PanelKey key) {
+            return generate(ring, key, g.thickness_mm,
+                            g.repeat.count ? g.repeat.offset(g.repeat.index(key)).z : 0);
+        },
+        g.repeat, margin);
     if (!ok)
         return failure;
     if (!out.occupied_tiles)
