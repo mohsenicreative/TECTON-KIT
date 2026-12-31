@@ -61,3 +61,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 021](decisions/021-direct.md) extends Tecton Floor to evaluated mesh input. Direct mode uses the incoming stack mesh and a projected boundary mask. Optional unfolding preserves surface distances on compatible sheets. The CPU preparation cache contains copied geometry, index and chart data. [Direct mesh layouts](direct.md) describes the two input workflows and diagnostics.
 
 [ADR 022](decisions/022-execution.md) defines optional CPU execution, cancellation, ordered assembly and per-evaluation cache snapshots. Max owns viewport quality selection and explicit scene creation. The generator returns portable panel groups for [proxies and instance baking](performance.md).
+
+[ADR 023](decisions/023-scheduling.md) introduces shared worker reservations and a persistent pool. A progressive viewport evaluation samples candidates before geometry construction and reuses matching panels when the latest revision refines. A timer on the host thread requests the complete pass. All-thread scheduling requires an explicit session opt-in.

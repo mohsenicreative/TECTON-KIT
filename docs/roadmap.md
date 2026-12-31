@@ -2,7 +2,7 @@
 
 TECTON KIT is a source-only development preview. The version numbers below identify scene parameter formats. They are not release tags. The initial public commits group the current implementation by development stage and dependency order. Earlier experimental builds are described here for compatibility testing.
 
-## Milestone status through v18
+## Milestone status through v19
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 | 1 · Engineering foundation | C++20 core, CMake, MSVC and GCC tests, opt-in benchmarks | Broader randomized geometry tests and sanitizer coverage |
 | 2 · Native integration | Grid and modifier, Max 2027 loading, rendering, units and reload | Validate future host versions independently |
 | 3 · Initial generators | Panels, patterns, influences, motifs, UVs, edges, openings, paths and mesh workflows | Check in-host UX, instance behavior, chart seams and difficult folds |
-| 4 · CPU robustness and performance | Parallel panel jobs, incremental updates, cancellation, adaptive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
+| 4 · CPU robustness and performance | Shared worker pool, adaptive CPU limits, cancellation, progressive previews, proxies, instance baking and cache controls | Profile host latency, memory peaks, cancellation response and scene ownership |
 | 5 · Hybrid computing | CPU reference path and decision criteria | Prototype acceleration, test parity and fallback, measure transfer costs |
 | 6 · Local intelligence | Offline command and process design | Implement validated commands, optional inference and evaluation |
 | 7 · Release | Public source, attribution, notices and documentation | CI, support matrix, installation, signing, release review and packaging |
@@ -98,6 +98,13 @@ TECTON KIT is a source-only development preview. The version numbers below ident
   - MSVC and GCC each passed 24/24 CPU tests. The execution suite passed 30 consecutive runs per compiler. Native CTest passed 25/25 including offscreen Qt. The SDK sample loaded and all 18 automated Max 2027 Batch workflows passed. The performance workflow passed again with instance undo and redo checks.
   - Batch changed one repeat row and rebuilt 60 of 240 panels. It checked serial vertex order, stopped cache retention, paused and resumed, reduced 4,800 triangles to 2,880 in draft and 240 in grouped boxes, and found zero changed pixels across two Scanline renders. Six baked panels still shared one base mesh after reload. Four captured instances shared geometry and preserved an edited UV and face material ID. One undo removed the four new nodes and redo restored sharing.
   - Desktop interaction, physical Esc response, large-scene undo and viewport frame times remain unverified. Draft and box output reach downstream modifiers. Baking makes static scene nodes. Merging and surface mapping remain on the caller. The panel budget excludes working memory and projection caches.
+
+- **4 • Adaptive CPU scheduling and progressive previews v19.** [Performance guide](performance.md) and [ADR 023](decisions/023-scheduling.md) cover shared thread capacity, conservative scheduling for captured meshes, preview sampling and idle refinement. Auto and custom limits leave one logical processor available on multicore systems. Only Maximum can request all threads. The rollout warns users to save first.
+  - MSVC and GCC each passed 24/24 CPU suites and 30 execution stress runs per compiler. Native CTest passed 25/25 including offscreen Qt. The official SDK sample loaded and all 18 Max Batch workflows passed serially. After eliminating redundant idle refinement for layouts within the sample limit, both standalone builds and native CTest passed again. Performance, direct and path Batch workflows passed again on the final module, including fresh-process reloads.
+  - The 960-panel benchmark measured 8.99 ms at eight workers, 5.90 ms in Auto and 6.23 ms in Maximum on MSVC. GCC measured 4.11, 4.25 and 4.33 ms. The 96-candidate first pass took 4.93 ms on MSVC and 1.60 ms on GCC. These timings exclude the host, idle delay and viewport display.
+  - Max Batch assigned 31 workers in Auto and 32 in Maximum on a 32-thread machine. Custom counts respected the reserve. The first implementation restored Maximum on reload. Using a modifier-owned accessor fixed it and a fresh Max process verified the opt-in was off. The performance fixture sampled 96 panels and reused all 96 to restore 19,200 triangles. Repeated edits, deleting a pending source and pixel parity across progressive, box and full renders passed.
+  - The direct fixture refined from 300 to 2,208 triangles. The path fixture refined from 1,310 to 23,604. Both checked vertex positions and map face counts on channels 1 and 4 against full detail.
+  - Check real desktop latency, high DPI, renderer contention, processor groups above 64 logical processors and long-running memory use. Both passes still evaluate synchronously. A thread-count ceiling cannot reserve CPU affinity or guarantee UI response.
 
 ## Public source
 

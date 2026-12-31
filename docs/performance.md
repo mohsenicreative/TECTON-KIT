@@ -1,6 +1,6 @@
 # Working with large panel layouts
 
-Open **Performance and instances** on Tecton Floor v18. Start with **Auto**, a **Box limit** of 1,000, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v19. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -9,6 +9,9 @@ Open **Performance and instances** on Tecton Floor v18. Start with **Auto**, a *
 | Full (default) | Full detail unless viewport draft is enabled |
 | Auto | Estimate panel count from the footprint and pitch or motif cell. Above one quarter of the box limit use draft. Above the limit use boxes |
 | Boxes | Use up to the box limit in grouped axis-aligned bounds, even for small layouts |
+| Progressive | Show an evenly spaced sample of candidates after an edit, then request the complete layout after 350 ms of idle time |
+
+Progressive mode limits the first pass before panel construction. Sampled panels can be reused during refinement. If the entire layout fits under the limit, no extra pass is requested. A later parameter or input change supersedes an earlier timer. The sample is temporary and can omit small features or even miss all visible panels. The limit controls panel candidates, not triangle count. Lower it for expensive meshes. Refine now from MAXScript with TectonMotifs.refinePreview pat. The completed pass can still occupy the Max thread. Turn off the separate viewport draft option to refine to full detail.
 
 Draft skips edge finishing and procedural surface settings and relaxes path tolerance. It also sets mesh projection subdivision to zero. Boxes group consecutive panel ranges after draft generation. They can span gaps, openings or bends. They reduce drawing and mesh transfer costs. The initial layout and projection can still be expensive. Auto is an estimate, especially with low density, selected faces or long winding paths. The box limit accepts 1–20,000.
 
@@ -16,11 +19,13 @@ Draft skips edge finishing and procedural surface settings and relaxes path tole
 
 Use **Pause viewport generation** to make several edits while seeing the input object. Resume to rebuild. Hold **Esc** during a foreground viewport evaluation to request cancellation. Checks occur at work boundaries. A long individual operation can delay the response. A paused or cancelled evaluation reports -23 and passes through the source. Release Esc and edit a setting to retry.
 
-In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a quick draft before the full refresh. Slow previews wait 300–800 ms after an edit. Manual preview remains available for expensive scenes.
+In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a quick draft before the full refresh. The draft samples up to 512 candidates, except when displaying layer weights. Slow previews wait 300–800 ms after an edit. Manual preview remains available for expensive scenes.
 
 ## Workers and memory
 
-- **Workers** includes the caller. Zero automatically chooses up to eight, one keeps work serial, and two through eight set an upper bound. Fewer than 128 pending panel jobs use one worker. Simple rectangular generation can take a separate serial path.
+- **Workers** includes the caller. Zero (Auto) uses up to the detected logical processor count minus one, with a minimum of one. A custom value from 1 to 4,096 applies a lower ceiling. A 32-thread system can use 31 participants. This is a concurrency limit. Windows still decides where threads run.
+- **Save your work before enabling Maximum Performance.** Only this checkbox can use the last logical processor on a multicore workstation. It overrides the worker setting and can make Max unresponsive. The opt-in resets when a saved scene is reopened. Leave it off when sharing the CPU with other demanding tasks.
+- Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
 - **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection and distance data. **Clear caches** releases these three snapshots. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
@@ -37,8 +42,9 @@ With a Tecton Floor object selected and the modifier on top, try the following i
 ~~~maxscript
 (
 local pat = $.modifiers[1]
-pat.viewportQuality = 1  -- 0 Full, 1 Auto, 2 Boxes
+pat.viewportQuality = 3  -- 0 Full, 1 Auto, 2 Boxes, 3 Progressive
 pat.proxyLimit = 1000
+pat.maximumPerformance = false
 pat.workerCount = 0
 pat.panelCacheMB = 16
 pat.pauseGeneration = false
@@ -49,19 +55,26 @@ format "Detail % workers % built % reused % cache KB %\n" pat.lastPreviewDetail 
 )
 ~~~
 
-The last detail code reports 0 for full, 1 for draft and 2 for boxes. The two commented commands explicitly clear caches or add nodes. Baking returns the number of created nodes, or zero on failure.
+The last detail code reports 0 for full, 1 for draft, 2 for boxes and 3 for a progressive sample. The two commented commands explicitly clear caches or add nodes. Baking returns the number of created nodes, or zero on failure.
 
 ## Reproduce the measurements
 
 Run the built floor_tests executable with execution_benchmark. This CPU fixture generates 960 rounded panels with explicit normals, two map channels and material IDs, totaling 34,560 triangles. Each mode checks geometry and attributes against the serial reference. The cache allowance for this benchmark is 64 MiB.
 
-Median milliseconds across five RelWithDebInfo runs on each toolchain.
+Median milliseconds across five RelWithDebInfo runs on a Ryzen 9 9950X with 32 logical processors. No Max Batch test ran during this measurement.
 
 | Mode | MSVC | GCC |
 | --- | ---: | ---: |
-| 0 · Serial reference | 43.08 | 12.49 |
-| 1 · One worker, cold cache | 46.64 | 14.91 |
-| 2 · Four workers, cold cache | 14.42 | 5.97 |
-| 3 · Warm cache | 2.49 | 1.87 |
+| 0 · Serial reference | 42.75 | 12.40 |
+| 1 · One worker, cold cache | 45.88 | 14.80 |
+| 2 · Four workers, cold cache | 14.10 | 5.48 |
+| 3 · Warm cache | 2.55 | 1.58 |
+| 4 · Eight workers, cold cache | 8.99 | 4.11 |
+| 5 · Auto, 31 workers | 5.90 | 4.25 |
+| 6 · Maximum, 32 workers | 6.23 | 4.33 |
+| First pass, 96-candidate sample | 4.93 | 1.60 |
+| Subsequent refinement | 5.37 | 4.05 |
 
-These local measurements exclude Max scene evaluation, conversion, display and rendering. The one-worker result includes scheduling and cache construction. Use the [Batch runner](max2027.md) with -Test performance to verify incremental updates, render parity, instance sharing and saved settings. See [ADR 022](decisions/022-execution.md) for the execution contract.
+Auto was fastest for cold MSVC builds on this fixture. GCC was slightly faster with eight workers. Maximum did not improve either result. Sampling reduced the time to the first result and increased total work if both passes ran. Each refinement matched the serial reference. The two CPU pass timings exclude the idle delay.
+
+These local measurements exclude Max scene evaluation, conversion, display and rendering. The one-worker result includes scheduling and cache construction. Use the [Batch runner](max2027.md) with -Test performance to verify incremental updates, render parity, instance sharing and saved settings. See [ADR 022](decisions/022-execution.md) and [ADR 023](decisions/023-scheduling.md) for execution and scheduling.
