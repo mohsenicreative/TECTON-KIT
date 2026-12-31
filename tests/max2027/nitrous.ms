@@ -52,6 +52,7 @@
             format "span % " modifier.previewPixelSpan to:logFile
             format "chunks % reused % culled % instances %\n" modifier.previewChunks modifier.previewReusedChunks modifier.previewCulledChunks modifier.previewInstances to:logFile
             format "prototypes % detailKB % uploaded % detailBufferInstances % UV mask %\n" modifier.detailPrototypes modifier.detailCacheKB modifier.detailUploads modifier.detailBufferInstances modifier.detailUVMask to:logFile
+            format "profile us generation % plan % convert % wire % detail % view % items % streams hit % write % KB % packed % materials %\n" modifier.generationUS modifier.previewPlanUS modifier.conversionUS modifier.previewWireUS modifier.previewDetailUS modifier.previewViewUS modifier.previewItems modifier.detailStreamHits modifier.detailStreamWrites modifier.detailStreamKB modifier.detailPackedPanels modifier.detailMaterials to:logFile
             close img
             flush logFile
             #(modifier.previewLOD,modifier.previewDraws,modifier.previewUploads,blue,modifier.previewInstances)
@@ -88,33 +89,59 @@
         pat.detailCacheMB=0
         local fallback=probe pat cam (band*0.45) mm folder output "reference"
         if fallback[1]!=1 or pat.detailCacheKB!=0 do throw "Zero detail budget"
-        local a=openBitmap (folder+"\\mapped.png")
-        local b=openBitmap (folder+"\\reference.png")
-        local errorSum=0.0
-        local red=0
-        local green=0
-        for y=-90 to 89 do (
-            local rowA=getPixels a [a.width/2-120,a.height/2+y] 240
-            local rowB=getPixels b [b.width/2-120,b.height/2+y] 240
-            for k=1 to 240 do (
-                local x=rowA[k]
-                local ref=rowB[k]
-                if x.r>x.g+40 do red+=1
-                if x.g>x.r+40 do green+=1
-                errorSum+=(abs(x.r-ref.r))+(abs(x.g-ref.g))+(abs(x.b-ref.b))
+        fn checkTexture dir imageA imageB report = (
+            local a=openBitmap (dir+"\\"+imageA+".png")
+            local b=openBitmap (dir+"\\"+imageB+".png")
+            local errorSum=0.0
+            local red=0
+            local green=0
+            for y=-90 to 89 do (
+                local rowA=getPixels a [a.width/2-120,a.height/2+y] 240
+                local rowB=getPixels b [b.width/2-120,b.height/2+y] 240
+                for k=1 to 240 do (
+                    local x=rowA[k]
+                    local ref=rowB[k]
+                    if x.r>x.g+40 do red+=1
+                    if x.g>x.r+40 do green+=1
+                    errorSum+=(abs(x.r-ref.r))+(abs(x.g-ref.g))+(abs(x.b-ref.b))
+                )
             )
+            close a
+            close b
+            local meanError=errorSum/(3*240*180)
+            format "Checker red % green % mean RGB error %\n" red green meanError to:report
+            if red<100 or green<100 or meanError>12 do throw "Material and UV appearance"
         )
-        close a
-        close b
-        local meanError=errorSum/(3*240*180)
-        format "Checker red % green % mean RGB error %\n" red green meanError to:output
-        if red<100 or green<100 or meanError>12 do throw "Material and UV appearance"
+        checkTexture folder "mapped" "reference" output
         pat.detailCacheMB=32
         local multi=multiMaterial numsubs:2
-        multi[1]=material1
+        multi[1]=standardMaterial diffuse:(color 235 20 20) selfIllumAmount:90
+        multi[2]=standardMaterial diffuse:(color 20 230 20) selfIllumAmount:90
+        pat.materialIDs[1]=1
+        pat.materialIDs[2]=2
+        pat.materialWeights[1]=1
+        pat.materialWeights[2]=1
+        pat.weightedIDs=true
         board.material=multi
         local safe=probe pat cam (band*0.45) mm folder output "multi"
-        if safe[1]!=1 do throw "Multi-material native fallback"
+        pat.uvJitter[1]=[1,1,0]
+        local varied=probe pat cam (band*0.45) mm folder output "varied"
+        pat.uvOffset[1]=[0.125,0.25,0]
+        local revised=probe pat cam (band*0.45) mm folder output "updated"
+        if safe[1]!=3 or varied[1]!=3 or pat.detailMaterials!=2 or pat.detailPackedPanels!=960 do throw "Material or UV batches"
+        if pat.detailStreamHits!=4*pat.detailPrototypes or pat.detailStreamWrites!=pat.detailPrototypes do throw "Partial stream replacement"
+        pat.detailCacheMB=0
+        local multiRef=probe pat cam (band*0.45) mm folder output "multiRef"
+        checkTexture folder "updated" "multiRef" output
+        board.material=material1
+        local jitterRef=probe pat cam (band*0.45) mm folder output "jitterRef"
+        pat.detailCacheMB=32
+        local jitter=probe pat cam (band*0.45) mm folder output "jitter"
+        if jitter[1]!=3 or pat.detailPackedPanels!=960 do throw "Packed UV fallback"
+        checkTexture folder "jitter" "jitterRef" output
+        pat.weightedIDs=false
+        pat.uvJitter[1]=[0,0,0]
+        pat.uvOffset[1]=[0,0,0]
         board.material=undefined
         pat.uvMode[1]=0
         pat.uvMode[4]=0
@@ -123,8 +150,9 @@
         if clipped[1]!=3 or pat.detailPrototypes<2 do throw "Distinct clipped prototype"
         board.width=3200*mm
         pat.proxyLimit=960
+        pat.profileGPU=true
         local dense=probe pat cam 20 mm folder output "dense"
-        if dense[5]!=960 or pat.previewChunks!=16 do throw "Dense instance count"
+        if dense[5]!=960 or pat.previewChunks!=16 or pat.previewItems!=1 do throw "Dense instance count"
         local marker=point pos:([-1300,-1200,0]*mm) size:(5*mm)
         pat.layerType[1]=6
         pat.layerNode[1]=marker
@@ -138,6 +166,8 @@
         if edge[5]<=0 or edge[5]>=960 or pat.previewCulledChunks==0 do throw "Frustum rejection"
         board.pos=[0,0,0]
         local restored=probe pat cam 20 mm folder output "restored"
+        format "GPU wire ticks % samples %\n" pat.wireGPUTicks pat.wireGPUSamples to:output
+        pat.profileGPU=false
         if restored[5]!=960 do throw "Frustum reentry"
         -- Alternate the same distant camera motion in both modes. Exclude first evaluation.
         pat.layerType[1]=0
@@ -179,6 +209,33 @@
         local rebuilt=probe pat cam (band*1.4) mm folder output "rebuilt"
         if rebuilt[1]!=3 or pat.detailUploads!=1 or pat.detailBufferInstances!=10000 do throw "Cache rebuild"
         if receding[1]!=3 or approaching[1]!=2 do throw "LOD hysteresis"
+        -- Ten independent layouts respect the per-modifier candidate limit.
+        local groupNodes=#(board)
+        local mark=timeStamp()
+        with redraw off (
+            for index=2 to 10 do append groupNodes (copy board)
+            for index=1 to 10 do (
+                local x=((mod (index-1) 5)-2)*10100
+                local y=if index<=5 then -5100 else 5100
+                groupNodes[index].pos=[x,y,0]*mm
+            )
+        )
+        local total=0
+        for obj in groupNodes do total+=(snapshotAsMesh obj).numfaces
+        format "Scale nodes % faces % host setup and snapshots ms %\n" groupNodes.count total ((timeStamp())-mark) to:output
+        if total!=2000000 do throw "Scale mesh"
+        clearSelection()
+        local sceneView=probe pat cam (band*2.5) mm folder output "scale"
+        local placements=0
+        local memory=0
+        for obj in groupNodes do (
+            local layer=obj.modifiers[1]
+            placements+=layer.detailBufferInstances
+            memory+=layer.detailCacheKB
+        )
+        format "Scale instances % estimated detail KiB %\n" placements memory to:output
+        if placements!=100000 do throw "Scale buffers"
+        timedCamera board pat cam 4 (mm*100) output
         format "TECTON_PASS nitrous\n" to:output
     ) catch (format "FAILED %\n" (getCurrentException()) to:output)
     close output
