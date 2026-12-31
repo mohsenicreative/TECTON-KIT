@@ -5,6 +5,7 @@
   <a href="#get-started">Get started</a> ·
   <a href="docs/README.md">Visual guide</a> ·
   <a href="presets">Presets</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
   <a href="https://mohsenicreative.com/">mohsenicreative.com</a> ·
   <a href="https://mohsenicreative.com/links">Contact</a>
@@ -18,7 +19,7 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Fl
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v26** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
 ## Design a layout
 
@@ -30,11 +31,11 @@ Choose from **20 built-in patterns** or draw a repeating cell in the [motif desi
 
 | Design task | Controls |
 | --- | --- |
-| **Set the rhythm** | [Repeat and clipping](docs/floor.md#repeat-and-clipping) shifts rows, columns or diagonals along three axes. Repeat up to 16 steps, skip selected steps or fit whole rows. |
+| **Set the rhythm** | [Repeat and clipping controls](docs/floor.md#repeat-and-clipping) shift rows, columns or diagonals along three axes. Repeat up to 16 steps, skip selected steps or fit whole rows. |
 | **Leave room for openings** | [Doors, windows and spline cutouts](docs/openings.md) keep openings clear on flat and curved surfaces. Adjust perimeter and reveal clearances separately. |
 | **Vary the relief** | [Distribution layers](docs/distribution-design.md) use helpers, splines, bitmaps or cameras to control panel size, rotation, position and presence. [Heatmaps](docs/inspection.md) show each layer’s reach. |
 | **Finish the panels** | [Bevel or round the edges](docs/edges.md), set physical texture scale on four UV channels and [mix material IDs by weight](docs/surfaces.md). |
-| **Edit a dense scene** | [Viewport modes](docs/performance.md) let you sample panels during edits, vary UVs and materials across GPU previews and simplify distant layouts to wire bounds. Reuse unchanged geometry during helper, spline and bitmap edits, or refine projected layouts in the background. See the [100,000-panel benchmark](docs/performance.md#one-modifier-with-100000-panels). |
+| **Edit a dense scene** | Use [Progressive](docs/README.md#edit-a-dense-layout) for a quick sample while editing. Switch to Nitrous for camera navigation or Full before exporting. |
 
 ## Get started
 
@@ -72,11 +73,22 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 
 </details>
 
+## Working at scale
+
+In v26, moving a helper, reshaping a spline or changing part of a grayscale map can reuse unaffected panels. Projected layouts can also reuse the mesh index during background refinement. Geometry runs on the CPU. Nitrous uses the GPU to display the result.
+
+| Tested in 3ds Max 2027.1 | Observed result |
+| --- | --- |
+| Move one helper across a 100,000-panel layout | 24 panels rebuilt. The edit took 77 ms and matched a fresh build. |
+| Change one pixel in a grayscale map | 25 of 1,000 panels rebuilt. The other 975 reused their field samples. |
+
+The larger test used one modifier, plain panels and a 128 MiB panel cache on a Ryzen 9 9950X workstation. Layout complexity and available memory affect results. [See the benchmarks](docs/performance.md#v26-cache-comparison) · [Review test coverage](docs/roadmap.md#verification)
+
 ## Project and community
 
 Created by **Mohammadreza Mohseni** · [mohsenicreative.com](https://mohsenicreative.com/) · [Contact and social links](https://mohsenicreative.com/links) · [GitHub](https://github.com/mohsenicreative)
 
-The [first release](docs/roadmap.md) will focus on procedural modeling and ship without local intelligence or model dependencies.
+The first release will focus on procedural modeling without local intelligence or model dependencies. [Next on the roadmap](docs/roadmap.md#next-work-in-order) are complex surfaces, longer editing sessions and installation testing.
 
 For bugs and feature requests, [open a GitHub issue](https://github.com/mohsenicreative/TECTON-KIT/issues). For a geometry issue, include the pattern, dimensions, system units and a minimal example without client data.
 
