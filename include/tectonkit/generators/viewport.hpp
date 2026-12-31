@@ -23,6 +23,16 @@ bool outside(const PreviewBox&, const std::array<ClipPlane, 4>&) noexcept;
 using Cluster = std::vector<PreviewBox>;
 std::vector<Cluster> partition_preview(Cluster boxes);
 
+// Faces address the authoritative mesh. Translated copies use the same corner streams.
+struct DetailGroup {
+    std::size_t triangles = 0;
+    std::vector<std::size_t> first_faces;
+};
+struct DetailPlan {
+    std::vector<DetailGroup> groups;
+    std::size_t bytes = 0, count = 0;
+};
+DetailPlan plan_detail(const Floor&, const Inspection&, std::size_t budget) noexcept;
 struct PreviewStamp {
     unsigned long long revision;
     unsigned owner;

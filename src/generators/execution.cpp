@@ -427,7 +427,7 @@ std::size_t signature(const Floor& f) {
 }
 } // namespace
 std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& trace,
-                                              std::size_t limit) try {
+                                              std::size_t limit, std::size_t prototype_limit) try {
     Instances out;
     auto count = f.mesh.triangles.size();
     if (!valid_triangles(f.mesh) || count != f.visible.size() ||
@@ -476,6 +476,8 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
                 break;
             }
         if (id == out.prototypes.size()) {
+            if (id >= prototype_limit)
+                return FloorError::work_limit;
             candidates.push_back(id);
             out.prototypes.push_back(std::move(part));
         }

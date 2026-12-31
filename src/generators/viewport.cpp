@@ -68,6 +68,39 @@ std::vector<Cluster> partition_preview(Cluster boxes) {
     split(split, boxes.begin(), boxes.end());
     return out;
 }
+DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t budget) noexcept
+    try {
+    constexpr std::size_t placement_bytes = 128,
+                          corner_bytes = 6 * 3 * sizeof(float) + sizeof(unsigned);
+    if (!budget || floor.mesh.triangles.size() > 1000000)
+        return {};
+    auto grouped = instances(floor, trace, 20000, 128);
+    auto* data = std::get_if<Instances>(&grouped);
+    if (!data || data->placements.size() <= data->prototypes.size())
+        return {};
+    DetailPlan out;
+    out.count = data->placements.size();
+    out.bytes = out.count * placement_bytes;
+    if (out.bytes > budget)
+        return {};
+    for (auto& part : data->prototypes) {
+        auto faces = part.mesh.triangles.size();
+        if (faces > (budget - out.bytes) / (3 * corner_bytes))
+            return {};
+        out.bytes += faces * 3 * corner_bytes;
+        out.groups.push_back({faces, {}});
+    }
+    std::size_t first = 0;
+    for (auto p : data->placements) {
+        auto& group = out.groups[p.prototype];
+        group.first_faces.push_back(first);
+        first += group.triangles;
+    }
+    return out;
+} catch (...) {
+    return {};
+}
+
 Refinement::Refinement(PreviewStamp id, const planar::Boundary& rings, const PanelPattern& options,
                        const Execution& source)
     : pattern(options), stamp(id), input(rings) {

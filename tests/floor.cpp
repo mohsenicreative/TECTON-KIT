@@ -1202,7 +1202,33 @@ void execution_tests(bool benchmark) {
     malformed.probes.front().first = 1;
     CHECK(std::get<FloorError>(instances(identical, malformed)) == FloorError::invalid_mesh);
     CHECK(std::get<FloorError>(proxies(identical, malformed, 32)) == FloorError::invalid_mesh);
+    auto plan = plan_detail(identical, trace, 1 << 20);
+    CHECK(plan.groups.size() == 1 && plan.count == 960 && plan.bytes > 0);
+    CHECK(plan.groups.front().first_faces.back() == 959 * 12);
+    CHECK(plan_detail(identical, trace, plan.bytes - 1).groups.empty());
+    CHECK(plan_detail(identical, malformed, 1 << 20).groups.empty());
+    {
+        auto mapped = identical;
+        mapped.surfaces.resize(960);
+        for (size_t k = 0; k < mapped.surfaces.size(); ++k) {
+            auto& range = mapped.surfaces[k];
+            range.first_face = k * 12;
+            range.materials.assign(12, 0);
+            range.map(3).vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+            range.map(3).triangles.assign(12, {0, 1, 2});
+        }
+        CHECK(plan_detail(mapped, trace, 1 << 20).groups.size() == 1);
+        mapped.surfaces[0].materials[1] = 4;
+        CHECK(plan_detail(mapped, trace, 1 << 20).groups.size() == 2);
+        mapped.surfaces[1].map(3).vertices[1].x = 2;
+        CHECK(plan_detail(mapped, trace, 1 << 20).groups.size() == 3);
+        for (size_t i = 0; i < 129; ++i)
+            mapped.surfaces[i].materials[0] = std::uint16_t(i);
+        CHECK(plan_detail(mapped, trace, 1 << 20).groups.empty());
+    }
     identical.visible[0] ^= 1;
+    CHECK(plan_detail(identical, trace, 1 << 20).groups.size() == 2);
+    CHECK(std::get<FloorError>(instances(identical, trace, 960, 1)) == FloorError::work_limit);
     CHECK(std::get<Instances>(instances(identical, trace)).prototypes.size() == 2);
     g.repeat = {};
     execution.preview_limit = 24;
