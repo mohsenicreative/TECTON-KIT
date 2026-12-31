@@ -29,12 +29,18 @@ GridV1 remains an in-memory contract. The optional [Max 2027 adapter](max2027.md
 
 The [distribution layers](distribution-design.md) separate candidate generation, weight sources, selection policies and per-axis transformations. [ADR 010](decisions/010-layers.md) defines the v6 stack. It snapshots 3D sources, selects panels by stable key and by default poses each retained solid after clipping and extrusion. [ADR 011](decisions/011-repeat.md) adds signed procedural repeats before layer sampling and optional clipping of posed prisms against vertical boundary walls.
 
+## Host, worker and GPU responsibilities
+
+| Component | Responsibilities |
+| --- | --- |
+| Max adapter | Tecton Grid is an independent object. Tecton Floor is a modifier for shape and mesh inputs. The adapter reads scene references, transforms, units and parameter blocks on host threads. It checks host precision and publishes a complete Max mesh. |
+| CPU generators | Own clipping, topology, placement and final attributes. Workers process copied inputs. The host checks revision, input and target data before accepting a background result. See [spatial refinement](decisions/029-spatial-refinement.md). |
+| Nitrous display | Chooses a display representation per view and reuses geometry and buffers. Camera movement leaves the evaluated mesh intact. [Viewport modes](performance.md#viewport-detail) explain which other modes can change downstream geometry. |
+
 ## Future boundaries
 
-1. The Max adapter snapshots inputs and units on supported host threads. It owns references, transforms, handedness corrections, parameter blocks, undo, cloning and serialization. Compare an object for independent grids with a whole-object modifier for spline inputs. Convert to Mesh/TriObject first if supported by the workflow. Evaluate MNMesh for editing. Check host count limits and float collapse before publication.
-2. Commands validate versioned parameters and scene permissions. Add a registry when a second generator or UI needs discovery. Shared geometry stays independent of command types. Future workers receive immutable snapshots and return owned buffers. Discard stale or cancelled results before touching the host.
-3. Keep clipping and topology decisions on CPU initially. Split regular batches into deterministic output ranges only after profiling. An optional scheduler may dispatch D3D12 or CUDA kernels behind host-free contracts. Budget transfer and VRAM, bound dispatch duration, discard failed batches and replay safely on CPU. Never persist device preferences as geometry.
-4. The first release excludes local intelligence, inference runtimes, models and associated IPC. If introduced after that release, optional local intelligence will run out of process with versioned IPC and constrained requests. Require confirmation for consequential changes. Saved scenes must regenerate without inference.
+- **Optional compute.** Evaluate Direct3D 12 and CUDA only on measured workloads. Include upload, execution and readback costs. Require CPU parity, bounded memory, cancellation and recovery on device failure. Keep device preferences out of geometry data.
+- **Local intelligence.** Deferred beyond the first release. If introduced, isolate inference in a separate process. Validate versioned requests and scene permissions, and require confirmation for consequential changes. Saved scenes must regenerate without inference.
 
 See [core decision](decisions/001-core.md), [host decision](decisions/002-host.md) and [compute decision](decisions/003-compute.md).
 

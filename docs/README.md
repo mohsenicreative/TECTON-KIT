@@ -55,6 +55,16 @@ Use **Weights** to see the falloff. If a shifted panel crosses an opening, enabl
 | [![Rounded panel rims with two checker materials](images/edges.png)](edges.md) | [![Teal and orange checker textures with varied rotation and scale](images/surface.png)](surfaces.md) |
 | Try a 2 mm round, four segments and 35° smoothing. | Set physical repeats, then vary rotation, scale and offset. |
 
+## Edit a dense layout
+
+| What you want to do | Choose in **Performance and instances** |
+| --- | --- |
+| Move a helper or adjust a spline | **Progressive** shows a sample while you edit. Start with a sample limit of 256 and let the full layout settle. |
+| Navigate a large scene | **Nitrous** keeps the full mesh in the stack and switches distant layouts to wire bounds. |
+| Export, collapse or add a modifier above the layout | Resume generation, switch to **Full** and turn off viewport draft so the next operation receives the complete mesh. |
+
+For projected layouts, turn off projection guides and set the guide slot to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
+
 ## Troubleshooting
 
 | Symptom | First check |
