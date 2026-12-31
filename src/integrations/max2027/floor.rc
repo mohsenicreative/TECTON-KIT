@@ -155,7 +155,7 @@ BEGIN
     LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
 END
 
-ID_PERF DIALOGEX 0, 0, 116, 352
+ID_PERF DIALOGEX 0, 0, 116, 384
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -171,7 +171,7 @@ BEGIN
     RTEXT "LOD below (px)", -1, 1, 62, 58, 9
     CONTROL "", LOD_EDIT, "CustEdit", WS_TABSTOP, 62, 60, 42, 11
     CONTROL "", LOD_SPIN, "SpinnerControl", 0, 105, 60, 8, 11
-    LTEXT "Nitrous draws distant bounds. Stack keeps the full mesh.", -1, 4,75,108,21
+    LTEXT "Nitrous uses mesh instances at mid range and distant boxes.", -1, 4,75,108,21
     CONTROL "Background refinement", BG_CHECK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP,4,97,110,11
     LTEXT "Progressive spline layouts", -1, 4,110,108,10
     RTEXT "Workers", -1, 1, 122, 58, 9
@@ -186,7 +186,11 @@ BEGIN
     CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 213, 110, 11
     LTEXT "Hold Esc to cancel an edit.", -1, 4, 228, 110, 10
     PUSHBUTTON "Clear caches", PERF_CLEAR, 3, 241, 110, 15
-    LTEXT "", PERF_STATUS, 4, 261, 108, 42
-    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 304, 110, 16
-    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 324, 108, 23
+    RTEXT "GPU detail MB", -1, 1, 262, 58, 9
+    CONTROL "", DETAIL_EDIT, "CustEdit", WS_TABSTOP, 62, 260, 42, 11
+    CONTROL "", DETAIL_SPIN, "SpinnerControl", 0, 105, 260, 8, 11
+    LTEXT "0 = native mesh and boxes", -1, 4, 276, 108, 11
+    LTEXT "", PERF_STATUS, 4, 293, 108, 42
+    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 336, 110, 16
+    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 356, 108, 23
 END

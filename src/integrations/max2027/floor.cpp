@@ -179,7 +179,13 @@ enum Field {
     reusedCount,
     culledCount,
     instanceCount,
-    spanCount
+    spanCount,
+    detailMemory,
+    detailGroups,
+    detailBufferInstances,
+    detailUploads,
+    detailMaps,
+    detailBudget
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -231,6 +237,12 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     reusedCount,L"previewReusedChunks",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     culledCount,L"previewCulledChunks",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     spanCount,L"previewPixelSpan",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailMemory,L"detailCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailGroups,L"detailPrototypes",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailBufferInstances,L"detailBufferInstances",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailUploads,L"detailUploads",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailMaps,L"detailUVMask",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    detailBudget,L"detailCacheMB",TYPE_INT,0,IDS_PERF,p_default,32,p_range,0,256,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,DETAIL_EDIT,DETAIL_SPIN,1.f,p_end,
     instanceCount,L"previewInstances",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     drawCount,L"previewDraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     maximumPerformance,L"maximumPerformance",TYPE_BOOL,P_TRANSIENT|P_RESET_DEFAULT,IDS_PERF,p_accessor,&accessor,p_ui,7,TYPE_SINGLECHECKBOX,PERF_MAX,p_end,
@@ -1089,9 +1101,13 @@ class FloorMod final : public Modifier {
     std::atomic<std::shared_ptr<const tectonkit::Instances>> preparedInstances;
     std::atomic<std::shared_ptr<tectonkit::nitrous::Cache>> gpu;
     void releaseCaches() {
-        gpu.store(nullptr);
+        auto old = gpu.exchange(nullptr);
         stopTask();
         clearCacheData();
+        if (old) {
+            display.store(nullptr);
+            NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
+        }
     }
     void clearCacheData() {
         panels.store(nullptr);
@@ -1564,7 +1580,8 @@ class FloorMod final : public Modifier {
                     gpu.store(buffers);
                 }
                 output.reset(tectonkit::nitrous::make_preview(
-                    *simple, scale, z, axis, block->GetInt(lodPixels, t), counters, buffers));
+                    *data, trace, block->GetInt(detailBudget, t), *simple, scale, z, axis,
+                    block->GetInt(lodPixels, t), counters, buffers));
                 if (output) {
                     display.store(counters);
                     detailMode = 4;
@@ -1620,20 +1637,25 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
     auto* mod = static_cast<FloorMod*>(owner);
     if (id == asyncState)
         value.i = mod ? mod->stage.load() : 0;
-    else if (id >= wireCount && id <= spanCount) {
+    else if (id >= wireCount && id <= detailMaps) {
         auto stats = mod ? mod->display.load() : nullptr;
-        value.i = !stats                ? 0
-                  : id == lodState      ? stats->lod.load()
-                  : id == uploadCount   ? stats->uploads.load()
-                  : id == wireCount     ? stats->segments.load()
-                  : id == residentCount ? stats->uploaded.load()
-                  : id == chunkCount    ? stats->chunks.load()
-                  : id == reusedCount   ? stats->reused.load()
-                  : id == culledCount   ? stats->culled.load()
-                  : id == spanCount     ? stats->span.load()
-                  : id == instanceCount ? stats->instances.load()
-                  : stats->calls        ? stats->calls->load()
-                                        : 0;
+        value.i = !stats                        ? 0
+                  : id == lodState              ? stats->lod.load()
+                  : id == uploadCount           ? stats->uploads.load()
+                  : id == wireCount             ? stats->segments.load()
+                  : id == residentCount         ? stats->uploaded.load()
+                  : id == chunkCount            ? stats->chunks.load()
+                  : id == reusedCount           ? stats->reused.load()
+                  : id == culledCount           ? stats->culled.load()
+                  : id == detailMemory          ? stats->detailKB.load()
+                  : id == detailGroups          ? stats->detailGroups.load()
+                  : id == detailBufferInstances ? stats->detailBufferInstances.load()
+                  : id == detailUploads         ? stats->detailUploads.load()
+                  : id == detailMaps            ? stats->uvMask.load()
+                  : id == spanCount             ? stats->span.load()
+                  : id == instanceCount         ? stats->instances.load()
+                  : stats->calls                ? stats->calls->load()
+                                                : 0;
     } else if (id == maximumPerformance) {
         value.i = mod && mod->allowAll.load();
     } else if (id >= usedWorkers && id <= displayDetail) {
@@ -2398,6 +2420,9 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                          map->GetParamBlock()->GetInt(viewportQuality, t) == 4);
             EnableWindow(GetDlgItem(hwnd, LOD_SPIN),
                          map->GetParamBlock()->GetInt(viewportQuality, t) == 4);
+            for (int control : {DETAIL_EDIT, DETAIL_SPIN})
+                EnableWindow(GetDlgItem(hwnd, control),
+                             map->GetParamBlock()->GetInt(viewportQuality, t) == 4);
             EnableWindow(GetDlgItem(hwnd, BG_CHECK),
                          map->GetParamBlock()->GetInt(viewportQuality, t) == 3);
             EnableWindow(GetDlgItem(hwnd, WORK_EDIT), !mod->allowAll.load());
@@ -2410,6 +2435,11 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                                                          : L"Full";
             if (value < 0)
                 swprintf_s(line, L"%ls", message(value));
+            else if (auto current = mod->display.load();
+                     current && mod->detailMode == 4 && current->lod == 3)
+                swprintf_s(line, L"Detail / %d instances\n%d meshes, %d KB\n%d uploads",
+                           current->instances.load(), current->detailGroups.load(),
+                           current->detailKB.load(), current->detailUploads.load());
             else if (auto gpu = mod->display.load(); gpu && mod->detailMode == 4)
                 swprintf_s(line,
                            L"Nitrous / %d instances\n%d chunks, %d culled\n%d reused, %d uploads",

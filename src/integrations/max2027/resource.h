@@ -130,3 +130,5 @@
 #define LOD_EDIT 398
 #define LOD_SPIN 399
 #define BG_CHECK 400
+#define DETAIL_EDIT 401
+#define DETAIL_SPIN 402
