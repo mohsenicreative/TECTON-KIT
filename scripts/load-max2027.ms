@@ -8,7 +8,7 @@
     if (maxVersion())[1] != 29000 do throw "TECTON KIT requires 3ds Max 2027"
     local dir = (getFilenamePath (getSourceFileName())) + "..\\out\\max2027\\plugins\\v6"
     dir = (pathConfig.convertPathToAbsolute dir) + "\\"
-    for entry in #(#(#TectonGrid,"TectonKit.dlo")) do (
+    for entry in #(#(#TectonGrid,"TectonKit.dlo"),#(#TectonFloor,"TectonFloor.dlm")) do (
         if not (globalVars.isGlobal entry[1]) then (
             if not (doesFileExist (dir + entry[2])) do throw ("Build missing module " + entry[2])
             loadDllsFromDir dir entry[2]

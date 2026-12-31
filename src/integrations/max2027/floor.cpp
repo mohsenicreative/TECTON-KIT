@@ -1,0 +1,905 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+// TECTON KIT | Original author: Mohammadreza Mohseni
+// https://github.com/mohsenicreative/TECTON-KIT
+
+#include "editor.hpp"
+#include "gallery.hpp"
+#include "resource.h"
+#include <algorithm>
+#include <atomic>
+#include <bitmap.h>
+#include <cmath>
+#include <cwchar>
+#include <hold.h>
+#include <iparamb2.h>
+#include <iparamm2.h>
+#include <max.h>
+#include <memory>
+#include <shape.h>
+#include <splshape.h>
+#include <stdmat.h>
+#include <tectonkit/generators/floor.hpp>
+#include <triobj.h>
+#include <units.h>
+
+static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
+namespace {
+HINSTANCE module;
+const Class_ID floor_id(1525034328, 472489234);
+constexpr auto name = L"Tecton Floor";
+enum Field {
+    width = 0,
+    depth = 1,
+    thickness = 2,
+    gap = 3,
+    stagger = 4,
+    origin_u = 5,
+    origin_v = 6,
+    min_cut = 7,
+    plane = 8,
+    feedback = 9,
+    pattern_id = 10,
+    seed_id = 11,
+    density_id = 12,
+    variation_id = 13,
+    objectSource = 14,
+    objectRadiusMM = 15,
+    objectDensity = 16,
+    objectHeight = 17,
+    splineSource = 18,
+    splineRadiusMM = 19,
+    splineDensity = 20,
+    splineHeight = 21,
+    imageSource = 22,
+    imageDensity = 23,
+    imageHeight = 24,
+    rotation_id = 25,
+    layerType = 26,
+    layerOrder = 27,
+    layerMuted = 28,
+    layerSolo = 29,
+    layerChance = 30,
+    layerSeed = 31,
+    layerWorld = 32,
+    layerProjection = 33,
+    layerLow = 34,
+    layerHigh = 35,
+    layerCurve = 36,
+    layerInvert = 37,
+    layerLevel = 38,
+    layerSelection = 39,
+    layerRadiusMM = 40,
+    layerScale = 41,
+    layerMoveMM = 42,
+    layerTurn = 43,
+    layerNode = 44,
+    layerMap = 45
+};
+
+class PatternDialog final : public ParamMap2UserDlgProc {
+  public:
+    INT_PTR DlgProc(TimeValue, IParamMap2*, HWND, UINT, WPARAM, LPARAM) override;
+    void DeleteThis() override {}
+};
+PatternDialog dialog;
+class FeedbackAccessor final : public PBAccessor {
+  public:
+    void Get(PB2Value&, ReferenceMaker*, ParamID, int, TimeValue, Interval&) override;
+};
+FeedbackAccessor accessor;
+
+class Descriptor final : public ClassDesc2 {
+  public:
+    int IsPublic() override { return TRUE; }
+    void* Create(BOOL) override;
+    const MCHAR* ClassName() override { return name; }
+    const MCHAR* NonLocalizedClassName() override { return name; }
+    const MCHAR* InternalName() override { return L"TectonFloor"; }
+    SClass_ID SuperClassID() override { return OSM_CLASS_ID; }
+    Class_ID ClassID() override { return floor_id; }
+    const MCHAR* Category() override { return L"TECTON KIT"; }
+    HINSTANCE HInstance() override { return module; }
+};
+Descriptor descriptor;
+// clang-format off
+ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,6,0,3,
+    0,ID_PANEL,IDS_TITLE,0,0,&dialog,
+    1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
+    2,ID_FIELDS,IDS_FIELDS,0,APPENDROLL_CLOSED,&dialog,
+    width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
+        p_default,600.0f,p_range,1.0f,10000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
+    depth,L"depthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_DEPTH,
+        p_default,300.0f,p_range,1.0f,10000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,DEPTH_EDIT,DEPTH_SPIN,SPIN_AUTOSCALE,p_end,
+    thickness,L"thicknessMM",TYPE_FLOAT,P_ANIMATABLE,IDS_THICK,
+        p_default,20.0f,p_range,1.0f,10000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,THICK_EDIT,THICK_SPIN,SPIN_AUTOSCALE,p_end,
+    gap,L"gapMM",TYPE_FLOAT,P_ANIMATABLE,IDS_GAP,
+        p_default,3.0f,p_range,0.1f,1000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,GAP_EDIT,GAP_SPIN,SPIN_AUTOSCALE,p_end,
+    stagger,L"stagger",TYPE_BOOL,0,IDS_STAGGER,
+        p_default,FALSE,p_end,
+    origin_u,L"originUMM",TYPE_FLOAT,P_ANIMATABLE,IDS_U,
+        p_default,0.0f,p_range,-100000.0f,100000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,U_EDIT,U_SPIN,1.0f,p_end,
+    origin_v,L"originVMM",TYPE_FLOAT,P_ANIMATABLE,IDS_V,
+        p_default,0.0f,p_range,-100000.0f,100000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,V_EDIT,V_SPIN,1.0f,p_end,
+    min_cut,L"minimumCutMM",TYPE_FLOAT,P_ANIMATABLE,IDS_CUT,
+        p_default,0.0f,p_range,0.0f,10000.0f,
+        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,CUT_EDIT,CUT_SPIN,1.0f,p_end,
+    plane,L"patternPlane",TYPE_INT,0,IDS_PLANE,
+        p_default,0,p_range,0,2,p_ui,0,TYPE_RADIO,3,XY_RADIO,YZ_RADIO,ZX_RADIO,
+        p_vals,0,1,2,p_end,
+    feedback,L"lastEvaluation",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,
+        p_accessor,&accessor,p_end,
+    pattern_id,L"patternID",TYPE_INT,0,IDS_PATTERN,
+        p_default,-1,p_range,-1,11,p_end,
+    seed_id,L"patternSeed",TYPE_INT,0,IDS_SEED,
+        p_default,0,p_range,0,1000000,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,SEED_EDIT,SEED_SPIN,1.0f,p_end,
+    density_id,L"densityPercent",TYPE_INT,P_ANIMATABLE,IDS_DENSITY,
+        p_default,100,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,DENSITY_EDIT,DENSITY_SPIN,1.0f,p_end,
+    variation_id,L"heightVariationPercent",TYPE_INT,P_ANIMATABLE,IDS_VARIATION,
+        p_default,0,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,VAR_EDIT,VAR_SPIN,1.0f,p_end,
+    objectSource,L"objectSource",TYPE_INODE,0,IDS_OBJECTSOURCE,
+        p_ui,2,TYPE_PICKNODEBUTTON,UI_OBJECTSOURCE,p_end,
+    objectRadiusMM,L"objectRadiusMM",TYPE_FLOAT,P_ANIMATABLE,IDS_OBJECTRADIUSMM,
+        p_default,500.0f,p_range,0.1f,1000000.0f,p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,UI_OBJECTRADIUSMM,SP_OBJECTRADIUSMM,1.0f,p_end,
+    objectDensity,L"objectDensity",TYPE_INT,P_ANIMATABLE,IDS_OBJECTDENSITY,
+        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_OBJECTDENSITY,SP_OBJECTDENSITY,1.0f,p_end,
+    objectHeight,L"objectHeight",TYPE_INT,P_ANIMATABLE,IDS_OBJECTHEIGHT,
+        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_OBJECTHEIGHT,SP_OBJECTHEIGHT,1.0f,p_end,
+    splineSource,L"splineSource",TYPE_INODE,0,IDS_SPLINESOURCE,
+        p_ui,2,TYPE_PICKNODEBUTTON,UI_SPLINESOURCE,p_end,
+    splineRadiusMM,L"splineRadiusMM",TYPE_FLOAT,P_ANIMATABLE,IDS_SPLINERADIUSMM,
+        p_default,500.0f,p_range,0.1f,1000000.0f,p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,UI_SPLINERADIUSMM,SP_SPLINERADIUSMM,1.0f,p_end,
+    splineDensity,L"splineDensity",TYPE_INT,P_ANIMATABLE,IDS_SPLINEDENSITY,
+        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_SPLINEDENSITY,SP_SPLINEDENSITY,1.0f,p_end,
+    splineHeight,L"splineHeight",TYPE_INT,P_ANIMATABLE,IDS_SPLINEHEIGHT,
+        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_SPLINEHEIGHT,SP_SPLINEHEIGHT,1.0f,p_end,
+    imageSource,L"imageSource",TYPE_TEXMAP,0,IDS_IMAGESOURCE,
+        p_ui,2,TYPE_TEXMAPBUTTON,UI_IMAGESOURCE,p_end,
+    imageDensity,L"imageDensity",TYPE_INT,P_ANIMATABLE,IDS_IMAGEDENSITY,
+        p_default,100,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_IMAGEDENSITY,SP_IMAGEDENSITY,1.0f,p_end,
+    imageHeight,L"imageHeight",TYPE_INT,P_ANIMATABLE,IDS_IMAGEHEIGHT,
+        p_default,0,p_range,-100,100,p_ui,2,TYPE_SPINNER,EDITTYPE_INT,UI_IMAGEHEIGHT,SP_IMAGEHEIGHT,1.0f,p_end,
+    rotation_id,L"patternAngle",TYPE_FLOAT,P_ANIMATABLE,IDS_ANGLE,
+        p_default,0.0f,p_range,-360000.0f,360000.0f,p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,ANGLE_EDIT,ANGLE_SPIN,0.5f,p_end,
+    layerType,L"layerType",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerOrder,L"layerOrder",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerMuted,L"layerMuted",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerSolo,L"layerSolo",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerChance,L"layerChance",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,100,p_end,
+    layerSeed,L"layerSeed",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerWorld,L"layerWorld",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerProjection,L"layerProjection",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerLow,L"layerLow",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerHigh,L"layerHigh",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,100,p_end,
+    layerCurve,L"layerCurve",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerInvert,L"layerInvert",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerLevel,L"layerLevel",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,100,p_end,
+    layerSelection,L"layerSelection",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
+    layerRadiusMM,L"layerRadiusMM",TYPE_FLOAT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,500.0f,p_end,
+    layerScale,L"layerScale",TYPE_POINT3_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    layerMoveMM,L"layerMoveMM",TYPE_POINT3_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    layerTurn,L"layerTurn",TYPE_POINT3_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    layerNode,L"layerNode",TYPE_INODE_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    layerMap,L"layerMap",TYPE_TEXMAP_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_end,
+    p_end);
+// clang-format on
+
+bool extract(ShapeObject& shape, TimeValue t, double scale, tectonkit::planar::Boundary& rings,
+             double& z, int axis) {
+    constexpr int limit = static_cast<int>(tectonkit::planar::max_points);
+    const int curves = shape.NumberOfCurves(t);
+    if (curves < 1 || curves > limit / 3 || !shape.CanMakeBezier())
+        return false;
+    int remaining = limit;
+    for (int i = 0; i < curves; ++i) {
+        int pieces = shape.NumberOfPieces(t, i);
+        if (pieces < 3 || pieces > remaining || !shape.CurveClosed(t, i))
+            return false;
+        remaining -= pieces;
+    }
+    BezierShape bez;
+    shape.MakeBezier(t, bez);
+    if (bez.SplineCount() != curves)
+        return false;
+    remaining = limit;
+    for (int i = 0; i < curves; ++i) {
+        auto* spline = bez.GetSpline(i);
+        if (!spline || !spline->Closed() || spline->KnotCount() < 3 ||
+            spline->KnotCount() > remaining)
+            return false;
+        remaining -= spline->KnotCount();
+        auto& ring = rings.emplace_back();
+        for (int k = 0; k < spline->KnotCount(); ++k) {
+            if (!IsSplineSegmentEffectivelyLinear(spline, k, 0.000001f))
+                return false;
+            auto p = spline->GetKnotPoint(k);
+            // Cyclic permutations preserve winding and positive extrusion.
+            p = Point3(p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]);
+            if (i == 0 && k == 0)
+                z = p.z * scale;
+            if (!std::isfinite(z) || std::abs(z) > 100000 || !(std::abs(p.z * scale - z) <= 0.01))
+                return false;
+            ring.push_back({p.x * scale, p.y * scale});
+        }
+    }
+    return true;
+}
+
+bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z, int axis) {
+    const int nv = static_cast<int>(floor.mesh.vertices.size());
+    const int nf = static_cast<int>(floor.mesh.triangles.size());
+    if (!target.setNumVerts(nv) || !target.setNumFaces(nf))
+        return false;
+    for (int i = 0; i < nv; ++i) {
+        const auto& p = floor.mesh.vertices[i];
+        Point3 v(static_cast<float>(p.x / scale), static_cast<float>(p.y / scale),
+                 static_cast<float>((p.z + z) / scale));
+        // Reject conversion if distinct 0.1 mm lattice coordinates could coalesce.
+        if (!(std::abs(v.x * scale - p.x) < 0.05 && std::abs(v.y * scale - p.y) < 0.05 &&
+              std::abs(v.z * scale - (p.z + z)) < 0.05))
+            return false;
+        target.setVert(i, Point3(v[(3 - axis) % 3], v[(4 - axis) % 3], v[(5 - axis) % 3]));
+    }
+    for (int i = 0; i < nf; ++i) {
+        auto [a, b, c] = floor.mesh.triangles[i];
+        // Rotated intersections can be closer than one input tick.
+        const auto n =
+            CrossProd(target.verts[b] - target.verts[a], target.verts[c] - target.verts[a]);
+        if (!(DotProd(n, n) > 0))
+            return false;
+        auto& face = target.faces[i];
+        face.setVerts(a, b, c);
+        face.setMatID(0);
+        face.setSmGroup(0);
+        const auto mask = floor.visible[i];
+        face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
+    }
+    target.InvalidateTopologyCache();
+    target.InvalidateGeomCache();
+    return true;
+}
+
+enum Status {
+    waiting = -1,
+    source = -2,
+    dimensions = -3,
+    loops = -4,
+    edges = -5,
+    size_limit = -6,
+    empty = -7,
+    conversion = -8,
+    failure = -9,
+    bounds = -10,
+    field_error = -11,
+    bitmap_error = -12,
+    board_error = -13,
+    layer_error = -14
+};
+const wchar_t* message(int status) {
+    if (status >= 0)
+        return status == 0 ? L"Ready. No undersized cuts."
+                           : L"Ready. Pieces below minimum removed.";
+    switch (status) {
+    case layer_error:
+        return L"Check layer settings, node, camera and bitmap sources.";
+    case board_error:
+        return L"Herringbone needs Width at least as large as Depth.";
+    case field_error:
+        return L"Check the object transform and spline. Up to 1024 line samples.";
+    case bitmap_error:
+        return L"Use a readable Bitmap at most 4096 x 4096. Check its file.";
+    case waiting:
+        return L"Waiting for the shape.";
+    case source:
+        return L"Use closed straight splines on the selected plane (128 knots max).";
+    case dimensions:
+        return L"Check panel size, gap, origin and minimum cut.";
+    case loops:
+        return L"Check for collapsed or crossing edges and touching or nested holes.";
+    case edges:
+        return L"Align straight edges with the selected local axes.";
+    case size_limit:
+        return L"Layout too dense. Increase panel size or reduce extent.";
+    case empty:
+        return L"No panels. Check field strengths, density and Min cut.";
+    case conversion:
+        return L"Mesh conversion failed. Check local scale and precision.";
+    case bounds:
+        return L"Keep coordinates within 100,000 mm and use at most 128 knots.";
+    default:
+        return L"Evaluation failed. Input preserved.";
+    }
+}
+int diagnose(const tectonkit::FloorResult& result) {
+    using namespace tectonkit;
+    if (auto* data = std::get_if<Floor>(&result))
+        return static_cast<int>(data->discarded_pieces);
+    if (auto* err = std::get_if<planar::Error>(&result)) {
+        switch (*err) {
+        case planar::Error::non_orthogonal:
+            return edges;
+        case planar::Error::limit:
+            return bounds;
+        case planar::Error::allocation:
+            return failure;
+        default:
+            return loops;
+        }
+    }
+    switch (std::get<FloorError>(result)) {
+    case FloorError::empty:
+        return empty;
+    case FloorError::budget:
+    case FloorError::work_limit:
+        return size_limit;
+    case FloorError::invalid_dimensions:
+        return dimensions;
+    default:
+        return failure;
+    }
+}
+
+bool read_image(Texmap& map, TimeValue t, tectonkit::GrayField& image,
+                std::size_t budget = tectonkit::LayerStack::pixel_limit) {
+    if (map.ClassID() != Class_ID(BMTEX_CLASS_ID, 0))
+        return false;
+    auto* bitmap = static_cast<BitmapTex&>(map).GetBitmap(t);
+    if (!bitmap)
+        return false;
+    const int width = bitmap->Width(), height = bitmap->Height();
+    constexpr int limit = static_cast<int>(tectonkit::Influences::max_side);
+    if (width <= 0 || height <= 0 || width > limit || height > limit)
+        return false;
+    image.width = static_cast<std::size_t>(width);
+    image.height = static_cast<std::size_t>(height);
+    if (image.width * image.height > budget)
+        return false;
+    image.pixels.reserve(image.width * image.height);
+    std::vector<BMM_Color_64> row(image.width);
+    for (int y = 0; y < height; ++y) {
+        if (!bitmap->GetLinearPixels(0, y, width, row.data()))
+            return false;
+        for (auto px : row) {
+            const auto gray = (2126U * px.r + 7152U * px.g + 722U * px.b + 1285000U) / 2570000U;
+            image.pixels.push_back(static_cast<std::uint8_t>(gray));
+        }
+    }
+    return true;
+}
+
+template <class Project, class Lines>
+bool read_guide(INode* path, TimeValue t, Project project, Lines& lines) {
+    auto* obj = path->EvalWorldState(t).obj;
+    if (!obj || obj->SuperClassID() != SHAPE_CLASS_ID)
+        return false;
+    auto& shape = *static_cast<ShapeObject*>(obj);
+    constexpr int limit = static_cast<int>(tectonkit::Influences::max_segments);
+    const int curves = shape.NumberOfCurves(t);
+    if (curves < 1 || curves > limit || !shape.CanMakeBezier())
+        return false;
+    int remaining = limit;
+    for (int i = 0; i < curves; ++i) {
+        const int count = shape.NumberOfPieces(t, i);
+        if (count < 1 || count > remaining)
+            return false;
+        remaining -= count;
+    }
+    BezierShape bez;
+    shape.MakeBezier(t, bez);
+    if (bez.SplineCount() != curves)
+        return false;
+    const auto world = path->GetObjectTM(t);
+    for (int i = 0; i < curves; ++i) {
+        auto* spline = bez.GetSpline(i);
+        if (!spline || spline->Segments() < 1 || spline->Segments() > limit)
+            return false;
+        for (int k = 0; k < spline->Segments(); ++k) {
+            const int steps = IsSplineSegmentEffectivelyLinear(spline, k, 0.000001f) ? 1 : 16;
+            if (lines.size() + static_cast<std::size_t>(steps) > limit)
+                return false;
+            auto last = project(spline->GetKnotPoint(k) * world);
+            for (int j = 1; j <= steps; ++j) {
+                auto next = project(spline->InterpBezier3D(k, float(j) / float(steps)) * world);
+                lines.push_back({last, next});
+                last = next;
+            }
+        }
+    }
+    return !lines.empty();
+}
+bool read_geometry_fields(INode& target, INode* pivot, INode* path, TimeValue t, int axis,
+                          double scale, tectonkit::Influences& fields) {
+    if (pivot == &target || path == &target)
+        return false;
+    const Matrix3 tm = target.GetObjTMBeforeWSM(t);
+    if (!(std::abs(DotProd(CrossProd(tm.GetRow(0), tm.GetRow(1)), tm.GetRow(2))) > 1e-12f))
+        return false;
+    const auto local = Inverse(tm);
+    auto project = [&](Point3 world) {
+        auto p = world * local;
+        return tectonkit::planar::Point2{p[axis] * scale, p[(axis + 1) % 3] * scale};
+    };
+    if (pivot) {
+        auto p = project(pivot->GetNodeTM(t).GetTrans());
+        fields.object.segments.push_back({p, p});
+    }
+    if (!path)
+        return true;
+    return read_guide(path, t, project, fields.spline.segments);
+}
+
+tectonkit::Point vector_mm(Point3 p, double scale) {
+    return {p.x * scale, p.y * scale, p.z * scale};
+}
+using tectonkit::editor::Row;
+Row read_row(IParamBlock2& pb, TimeValue t, int i) {
+    Row r;
+    r.slot = i;
+    r.kind = static_cast<tectonkit::SourceKind>(pb.GetInt(layerType, t, i));
+    r.muted = pb.GetInt(layerMuted, t, i) != 0;
+    r.solo = pb.GetInt(layerSolo, t, i) != 0;
+    r.chance = pb.GetInt(layerChance, t, i);
+    r.seed = pb.GetInt(layerSeed, t, i);
+    r.world = pb.GetInt(layerWorld, t, i) != 0;
+    r.projection = static_cast<tectonkit::Projection>(pb.GetInt(layerProjection, t, i));
+    r.low = pb.GetInt(layerLow, t, i);
+    r.high = pb.GetInt(layerHigh, t, i);
+    r.curve = static_cast<tectonkit::Curve>(pb.GetInt(layerCurve, t, i));
+    r.invert = pb.GetInt(layerInvert, t, i) != 0;
+    r.level = pb.GetInt(layerLevel, t, i);
+    r.selection = static_cast<tectonkit::Selection>(pb.GetInt(layerSelection, t, i));
+    r.radius = pb.GetFloat(layerRadiusMM, t, i);
+    r.scale = vector_mm(pb.GetPoint3(layerScale, t, i), 1);
+    r.move = vector_mm(pb.GetPoint3(layerMoveMM, t, i), 1);
+    r.turn = vector_mm(pb.GetPoint3(layerTurn, t, i), 1);
+    return r;
+}
+std::vector<Row> read_rows(IParamBlock2& pb, TimeValue t) {
+    std::vector<Row> rows;
+    for (int i = 0; i < tectonkit::LayerStack::capacity; ++i)
+        if (pb.GetInt(layerType, t, i) != 0)
+            rows.push_back(read_row(pb, t, i));
+    std::stable_sort(rows.begin(), rows.end(), [&](auto& a, auto& b) {
+        return pb.GetInt(layerOrder, t, a.slot) < pb.GetInt(layerOrder, t, b.slot);
+    });
+    return rows;
+}
+
+bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, double z, double scale,
+                     const std::vector<Row>& rows, tectonkit::LayerStack& stack) {
+    using tectonkit::SourceKind;
+    const bool solo =
+        std::any_of(rows.begin(), rows.end(), [](auto& r) { return r.enabled() && r.solo; });
+    auto mm = [&](Point3 p) { return vector_mm(p, scale); };
+    auto pixels = stack.pixel_limit;
+    for (auto& r : rows) {
+        if ((solo && !r.solo) || !r.enabled())
+            continue;
+        if (!r.valid())
+            return false;
+        auto& l = stack.rows.emplace_back();
+        static_cast<tectonkit::LayerSettings&>(l) = r;
+        l.id = r.slot + 1;
+        if (r.world || r.kind >= SourceKind::spline) {
+            if (!node)
+                return false;
+            auto tm = node->GetObjTMBeforeWSM(t);
+            auto& f = stack.surface;
+            f.x = vector_mm(tm.GetRow(axis), 1);
+            f.y = vector_mm(tm.GetRow((axis + 1) % 3), 1);
+            f.z = vector_mm(tm.GetRow((axis + 2) % 3), 1);
+            f.origin = mm(tm.GetTrans());
+            f.origin = f.apply({0, 0, z});
+        }
+        if (r.kind == SourceKind::image) {
+            auto* map = pb.GetTexmap(layerMap, t, r.slot);
+            if (!map || !read_image(*map, t, l.image, pixels))
+                return false;
+            pixels -= l.image.pixels.size();
+        } else if (r.kind >= SourceKind::spline) {
+            auto* ref = pb.GetINode(layerNode, t, r.slot);
+            if (!ref || ref == node)
+                return false;
+            if (r.kind == SourceKind::pivot) {
+                auto p = mm(ref->GetNodeTM(t).GetTrans());
+                l.guides.push_back({p, p});
+            } else if (r.kind == SourceKind::spline) {
+                if (!read_guide(ref, t, mm, l.guides))
+                    return false;
+            } else {
+                auto* obj = ref->EvalWorldState(t).obj;
+                if (!obj || obj->SuperClassID() != CAMERA_CLASS_ID)
+                    return false;
+                auto tm = ref->GetNodeTM(t);
+                l.eye = mm(tm.GetTrans());
+                l.forward = vector_mm(tm.GetRow(2), -1);
+            }
+        }
+    }
+    return stack.valid();
+}
+
+class FloorMod final : public Modifier {
+    IParamBlock2* block = nullptr;
+    void SetReference(int i, RefTargetHandle ref) override {
+        if (i == 0)
+            block = static_cast<IParamBlock2*>(ref);
+    }
+    RefResult NotifyRefChanged(const Interval&, RefTargetHandle target, PartID&, RefMessage msg,
+                               BOOL) override {
+        if (block && target == block && msg == REFMSG_CHANGE)
+            params.InvalidateUI(block->LastNotifyParamID());
+        return REF_SUCCEED;
+    }
+
+  public:
+    // Only the UI thread touches controls. Nonnegative values count removed pieces.
+    std::atomic<int> status{waiting};
+    FloorMod() { descriptor.MakeAutoParamBlocks(this); }
+    void DeleteThis() override { delete this; }
+    void GetClassName(MSTR& s, bool) const override { s = name; }
+    const MCHAR* GetObjectName(bool) const override { return name; }
+    Class_ID ClassID() override { return floor_id; }
+    Class_ID InputType() override { return genericShapeClassID; }
+    CreateMouseCallBack* GetCreateMouseCallBack() override { return nullptr; }
+    ChannelMask ChannelsUsed() override { return GEOM_CHANNEL | TOPO_CHANNEL; }
+    ChannelMask ChannelsChanged() override { return ALL_CHANNELS; }
+    BOOL ChangeTopology() override { return TRUE; }
+    int NumRefs() override { return 1; }
+    RefTargetHandle GetReference(int i) override { return i == 0 ? block : nullptr; }
+    int NumSubs() override { return 1; }
+    Animatable* SubAnim(int i) override { return GetReference(i); }
+    MSTR SubAnimName(int, bool) override { return MSTR(L"Panel Pattern"); }
+    int NumParamBlocks() override { return 1; }
+    IParamBlock2* GetParamBlock(int i) override { return i == 0 ? block : nullptr; }
+    IParamBlock2* GetParamBlockByID(BlockID id) override { return id == 0 ? block : nullptr; }
+    void BeginEditParams(IObjParam* ip, ULONG flags, Animatable* prev) override {
+        descriptor.BeginEditParams(ip, this, flags, prev);
+    }
+    void EndEditParams(IObjParam* ip, ULONG flags, Animatable* next) override {
+        descriptor.EndEditParams(ip, this, flags, next);
+    }
+    RefTargetHandle Clone(RemapDir& remap) override {
+        FloorMod* copy = nullptr;
+        try {
+            copy = new FloorMod();
+            copy->ReplaceReference(0, remap.CloneRef(block));
+            BaseClone(this, copy, remap);
+            return copy;
+        } catch (...) {
+            if (copy)
+                copy->DeleteMe();
+            return nullptr;
+        }
+    }
+    Interval LocalValidity(TimeValue t) override {
+        if (!block || TestAFlag(A_MOD_BEING_EDITED))
+            return NEVER;
+        Interval valid = FOREVER;
+        block->GetValidity(t, valid);
+        return valid;
+    }
+    void ModifyObject(TimeValue t, ModContext& context, ObjectState* os, INode* node) override try {
+        status = evaluate(t, os, context, node);
+    } catch (...) {
+        status = failure;
+    }
+
+  private:
+    int evaluate(TimeValue t, ObjectState* os, ModContext& context, INode* node) {
+        if (!block || !os || !os->obj || os->obj->SuperClassID() != SHAPE_CLASS_ID)
+            return source;
+        Interval valid = os->obj->ChannelValidity(t, GEOM_CHAN_NUM);
+        valid &= os->obj->ChannelValidity(t, TOPO_CHAN_NUM);
+        float w{}, d{}, h{}, g{}, u{}, v{}, cut{};
+        int axis{};
+        int offset{}, id{};
+        tectonkit::Distribution dist;
+        if (!block->GetValue(width, t, w, valid) || !block->GetValue(depth, t, d, valid) ||
+            !block->GetValue(thickness, t, h, valid) || !block->GetValue(gap, t, g, valid) ||
+            !block->GetValue(stagger, t, offset, valid) ||
+            !block->GetValue(origin_u, t, u, valid) || !block->GetValue(origin_v, t, v, valid) ||
+            !block->GetValue(min_cut, t, cut, valid) || !block->GetValue(plane, t, axis, valid) ||
+            !block->GetValue(pattern_id, t, id, valid) ||
+            !block->GetValue(seed_id, t, dist.seed, valid) ||
+            !block->GetValue(density_id, t, dist.density_percent, valid) ||
+            !block->GetValue(variation_id, t, dist.height_variation_percent, valid) || axis < 0 ||
+            axis > 2)
+            return dimensions;
+        if (w < 1 || d < 1 || h < 1 || g > 1000)
+            return dimensions;
+        const double scale = GetSystemUnitScale(UNITS_MILLIMETERS);
+        if (!(std::isfinite(scale) && scale > 0))
+            return dimensions;
+        double z{};
+        tectonkit::planar::Boundary rings;
+        if (!extract(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis))
+            return source;
+        dist.pattern = static_cast<tectonkit::PatternId>(id);
+        tectonkit::PanelPattern options{w, d, h, g, offset != 0, u, v, cut, dist};
+        if (dist.pattern == tectonkit::PatternId::herringbone && w < d)
+            return board_error;
+        options.angle_degrees = block->GetFloat(rotation_id, t, valid);
+        auto& fields = options.fields;
+        auto strength = [&](ParamID density, ParamID height) {
+            return tectonkit::Strength{block->GetInt(density, t, valid),
+                                       block->GetInt(height, t, valid)};
+        };
+        fields.object.strength = strength(objectDensity, objectHeight);
+        fields.spline.strength = strength(splineDensity, splineHeight);
+        fields.image.strength = strength(imageDensity, imageHeight);
+        fields.object.radius_mm = block->GetFloat(objectRadiusMM, t, valid);
+        fields.spline.radius_mm = block->GetFloat(splineRadiusMM, t, valid);
+        auto* pivot = fields.object.strength.enabled() ? block->GetINode(objectSource, t) : nullptr;
+        auto* path = fields.spline.strength.enabled() ? block->GetINode(splineSource, t) : nullptr;
+        if (pivot || path) {
+            int index = 0;
+            if (!node)
+                node = GetNodeFromModContext(&context, index);
+            if (!node || !read_geometry_fields(*node, pivot, path, t, axis, scale, fields))
+                return field_error;
+            valid &= Interval(t, t);
+        }
+        if (auto* map =
+                fields.image.strength.enabled() ? block->GetTexmap(imageSource, t) : nullptr) {
+            if (!read_image(*map, t, fields.image))
+                return bitmap_error;
+            valid &= Interval(t, t);
+        }
+        if (!fields.valid())
+            return field_error;
+        auto rows = read_rows(*block, t);
+        if (!rows.empty()) {
+            int index = 0;
+            if (!node)
+                node = GetNodeFromModContext(&context, index);
+            if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack))
+                return layer_error;
+            valid &= Interval(t, t);
+        }
+        const auto result = tectonkit::generate_floor(rings, options);
+        auto* data = std::get_if<tectonkit::Floor>(&result);
+        if (!data)
+            return diagnose(result);
+        const auto destroy = [](TriObject* obj) { obj->DeleteThis(); };
+        std::unique_ptr<TriObject, decltype(destroy)> output(CreateNewTriObject(), destroy);
+        if (!output || !convert(*data, output->GetMesh(), scale, z, axis))
+            return conversion;
+        for (auto channel : {GEOM_CHAN_NUM, TOPO_CHAN_NUM, TEXMAP_CHAN_NUM, MTL_CHAN_NUM,
+                             SELECT_CHAN_NUM, SUBSEL_TYPE_CHAN_NUM, DISP_ATTRIB_CHAN_NUM})
+            output->SetChannelValidity(channel, valid);
+        output->UnlockObject();
+        os->obj = output.release();
+        return diagnose(result);
+    }
+};
+void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID, int, TimeValue time,
+                           Interval& valid) {
+    valid = Interval(time, time);
+    value.i = owner ? static_cast<FloorMod*>(owner)->status.load() : waiting;
+}
+
+tectonkit::PatternId current_pattern(IParamBlock2& pb) {
+    tectonkit::Distribution dist;
+    dist.pattern = static_cast<tectonkit::PatternId>(pb.GetInt(pattern_id));
+    return dist.resolve(pb.GetInt(stagger) != 0);
+}
+template <class Edit> void edit_control(TimeValue t, const wchar_t* label, Edit edit) {
+    const bool own = !theHold.Holding();
+    if (own)
+        theHold.Begin();
+    try {
+        const bool changed = edit() != FALSE;
+        if (own) {
+            if (changed)
+                theHold.Accept(MSTR(label));
+            else
+                theHold.Cancel();
+        }
+    } catch (...) {
+        if (own && theHold.Holding())
+            theHold.Cancel();
+        throw;
+    }
+    GetCOREInterface()->RedrawViews(t);
+}
+
+Point3 max_vector(tectonkit::Point p) { return {float(p.x), float(p.y), float(p.z)}; }
+std::wstring bitmap_path(Texmap* map) {
+    if (map && map->ClassID() == Class_ID(BMTEX_CLASS_ID, 0)) {
+        if (auto* path = static_cast<BitmapTex*>(map)->GetMapName())
+            return path;
+    }
+    return {};
+}
+
+bool apply_rows(IParamBlock2& pb, TimeValue t, const std::vector<Row>& rows) {
+    using tectonkit::SourceKind;
+    int order = 0;
+    bool occupied[tectonkit::LayerStack::capacity]{};
+    for (auto& r : rows) {
+        int i = r.slot;
+        occupied[i] = true;
+        INode* ref = nullptr;
+        if (r.kind >= SourceKind::spline && r.handle) {
+            ref = GetCOREInterface()->GetINodeByHandle(r.handle);
+            if (!ref || ref->TestForLoop(FOREVER, &pb) == REF_SUCCEED)
+                return false;
+        }
+        if (pb.GetINode(layerNode, t, i) != ref && !pb.SetValue(layerNode, t, ref, i))
+            return false;
+        auto* map = pb.GetTexmap(layerMap, t, i);
+        if (r.kind != SourceKind::image || r.file.empty()) {
+            if (map && !pb.SetValue(layerMap, t, static_cast<Texmap*>(nullptr), i))
+                return false;
+        } else if (bitmap_path(map) != r.file) {
+            auto* bitmap = NewDefaultBitmapTex();
+            if (!bitmap)
+                return false;
+            bitmap->SetMapName(r.file.c_str());
+            if (!pb.SetValue(layerMap, t, static_cast<Texmap*>(bitmap), i)) {
+                bitmap->DeleteThis();
+                return false;
+            }
+        }
+        if (!(pb.SetValue(layerOrder, t, order++, i) &&
+              pb.SetValue(layerType, t, static_cast<int>(r.kind), i) &&
+              pb.SetValue(layerMuted, t, static_cast<int>(r.muted), i) &&
+              pb.SetValue(layerSolo, t, static_cast<int>(r.solo), i) &&
+              pb.SetValue(layerChance, t, static_cast<int>(r.chance), i) &&
+              pb.SetValue(layerSeed, t, static_cast<int>(r.seed), i) &&
+              pb.SetValue(layerWorld, t, static_cast<int>(r.world), i) &&
+              pb.SetValue(layerProjection, t, static_cast<int>(r.projection), i) &&
+              pb.SetValue(layerLow, t, static_cast<int>(r.low), i) &&
+              pb.SetValue(layerHigh, t, static_cast<int>(r.high), i) &&
+              pb.SetValue(layerCurve, t, static_cast<int>(r.curve), i) &&
+              pb.SetValue(layerInvert, t, static_cast<int>(r.invert), i) &&
+              pb.SetValue(layerLevel, t, static_cast<int>(r.level), i) &&
+              pb.SetValue(layerSelection, t, static_cast<int>(r.selection), i) &&
+              pb.SetValue(layerRadiusMM, t, static_cast<float>(r.radius), i) &&
+              pb.SetValue(layerScale, t, max_vector(r.scale), i) &&
+              pb.SetValue(layerMoveMM, t, max_vector(r.move), i) &&
+              pb.SetValue(layerTurn, t, max_vector(r.turn), i)))
+            return false;
+    }
+    for (int i = 0; i < tectonkit::LayerStack::capacity; ++i)
+        if (!occupied[i] && pb.GetInt(layerType, t, i) != 0) {
+            if (!pb.SetValue(layerType, t, 0, i) ||
+                (pb.GetINode(layerNode, t, i) &&
+                 !pb.SetValue(layerNode, t, static_cast<INode*>(nullptr), i)) ||
+                (pb.GetTexmap(layerMap, t, i) &&
+                 !pb.SetValue(layerMap, t, static_cast<Texmap*>(nullptr), i)))
+                return false;
+        }
+    return true;
+}
+
+void edit_layers(IParamMap2& map, HWND hwnd, TimeValue t, IParamBlock2& pb) {
+    auto rows = read_rows(pb, t);
+    for (auto& r : rows) {
+        if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
+            r.handle = sourceNode->GetHandle();
+        r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
+    }
+    std::vector<tectonkit::editor::Node> nodes;
+    std::vector<INode*> pending{GetCOREInterface()->GetRootNode()};
+    while (!pending.empty()) {
+        auto* parent = pending.back();
+        pending.pop_back();
+        for (int i = 0; i < parent->NumberOfChildren(); ++i) {
+            auto* child = parent->GetChildNode(i);
+            pending.push_back(child);
+            nodes.push_back({child->GetHandle(), child->GetName()});
+        }
+    }
+    std::sort(nodes.begin(), nodes.end(), [](auto& a, auto& b) { return a.name < b.name; });
+    bool legacy = pb.GetINode(objectSource, t) || pb.GetINode(splineSource, t) ||
+                  pb.GetTexmap(imageSource, t);
+    if (tectonkit::editor::edit(rows, nodes, legacy) && IsWindow(hwnd) &&
+        map.GetParamBlock() == &pb) {
+        bool ok = false;
+        if (!theHold.Holding())
+            edit_control(t, L"Edit distribution layers",
+                         [&] { return ok = apply_rows(pb, t, rows); });
+        if (!ok && IsWindow(hwnd))
+            MessageBoxW(
+                hwnd,
+                L"Layers unchanged. Check cyclic or missing references and finish any other edit.",
+                name, MB_OK | MB_ICONWARNING);
+    }
+}
+
+INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
+                               LPARAM) try {
+    constexpr UINT_PTR timer = 0x544b;
+    if (msg == WM_INITDIALOG && GetDlgItem(hwnd, STATUS_TEXT))
+        SetTimer(hwnd, timer, 250, nullptr);
+    if (msg == WM_DESTROY && GetDlgItem(hwnd, STATUS_TEXT))
+        KillTimer(hwnd, timer);
+    if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
+        return FALSE;
+    auto* pb = map ? map->GetParamBlock() : nullptr;
+    if (!pb)
+        return FALSE;
+    if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
+        const int button = LOWORD(wp);
+        if (button == EDIT_LAYERS) {
+            edit_layers(*map, hwnd, t, *pb);
+            return TRUE;
+        }
+        if (button == SP_OBJECTSOURCE || button == SP_SPLINESOURCE || button == SP_IMAGESOURCE) {
+            edit_control(t, L"Clear influence", [&] {
+                if (button == SP_IMAGESOURCE)
+                    return pb->SetValue(imageSource, t, static_cast<Texmap*>(nullptr));
+                return pb->SetValue(
+                    static_cast<ParamID>(button == SP_OBJECTSOURCE ? objectSource : splineSource),
+                    t, static_cast<INode*>(nullptr));
+            });
+            return TRUE;
+        }
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == CHOOSE_PATTERN && HIWORD(wp) == BN_CLICKED) {
+        const auto chosen = tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id));
+        if (chosen != tectonkit::PatternId::legacy && IsWindow(hwnd) &&
+            map->GetParamBlock() == pb && pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
+            edit_control(t, L"Select panel pattern",
+                         [&] { return pb->SetValue(pattern_id, t, static_cast<int>(chosen)); });
+        }
+        return TRUE;
+    }
+    if (msg == WM_TIMER && wp == timer && map && map->GetParamBlock()) {
+        auto* owner = map->GetParamBlock()->GetOwner();
+        if (!owner || owner->ClassID() != floor_id)
+            return FALSE;
+        const int value = static_cast<FloorMod*>(owner)->status.load();
+        wchar_t line[160]{}, old[160]{};
+        if (value <= 0)
+            swprintf_s(line, L"%ls", message(value));
+        else
+            swprintf_s(line, L"%ls (%d)", message(value), value);
+        GetDlgItemTextW(hwnd, STATUS_TEXT, old, 160);
+        if (std::wcscmp(line, old) != 0)
+            SetDlgItemTextW(hwnd, STATUS_TEXT, line);
+        const auto id = current_pattern(*pb);
+        const auto* nameText = tectonkit::gallery::label(id);
+        GetDlgItemTextW(hwnd, CURRENT_PATTERN, old, 160);
+        if (std::wcscmp(old, nameText) != 0)
+            SetDlgItemTextW(hwnd, CURRENT_PATTERN, nameText);
+        const bool usesWidth = id != tectonkit::PatternId::basket;
+        const bool usesDepth = id != tectonkit::PatternId::hexagon;
+        for (int ctrl : {WIDTH_EDIT, WIDTH_SPIN})
+            EnableWindow(GetDlgItem(hwnd, ctrl), usesWidth);
+        for (int ctrl : {DEPTH_EDIT, DEPTH_SPIN})
+            EnableWindow(GetDlgItem(hwnd, ctrl), usesDepth);
+    }
+    return FALSE;
+} catch (...) {
+    return FALSE;
+}
+
+void* Descriptor::Create(BOOL) {
+    try {
+        return new FloorMod();
+    } catch (...) {
+        return nullptr;
+    }
+}
+} // namespace
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH)
+        module = instance;
+    return TRUE;
+}
+extern "C" {
+__declspec(dllexport) const MCHAR* LibDescription() { return L"TECTON KIT Floor"; }
+__declspec(dllexport) int LibNumberClasses() { return 1; }
+__declspec(dllexport) ClassDesc* LibClassDesc(int i) { return i == 0 ? &descriptor : nullptr; }
+__declspec(dllexport) ULONG LibVersion() { return VERSION_3DSMAX; }
+}
