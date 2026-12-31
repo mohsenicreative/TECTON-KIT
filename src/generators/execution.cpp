@@ -141,6 +141,12 @@ std::size_t bytes(const Floor& f) {
 template <class T> void append(std::vector<T>& dst, const std::vector<T>& src) {
     dst.insert(dst.end(), src.begin(), src.end());
 }
+void accumulate_counts(Floor& dst, const Floor& src) {
+    dst.occupied_tiles += src.occupied_tiles;
+    dst.discarded_pieces += src.discarded_pieces;
+    dst.hard_edges += src.hard_edges;
+    dst.reduced_edges += src.reduced_edges;
+}
 void append(Floor& dst, const Floor& src) {
     auto vertex = static_cast<unsigned>(dst.mesh.vertices.size());
     auto first = dst.mesh.triangles.size();
@@ -158,10 +164,7 @@ void append(Floor& dst, const Floor& src) {
     append(dst.visible, src.visible);
     append(dst.smoothing, src.smoothing);
     append(dst.rim_chart, src.rim_chart);
-    dst.occupied_tiles += src.occupied_tiles;
-    dst.discarded_pieces += src.discarded_pieces;
-    dst.hard_edges += src.hard_edges;
-    dst.reduced_edges += src.reduced_edges;
+    accumulate_counts(dst, src);
 }
 } // namespace
 unsigned worker_limit(unsigned logical, unsigned requested, bool maximum, std::size_t pending,
@@ -191,8 +194,17 @@ struct LayoutKey {
           distribution(g.distribution), repeat(g.repeat) {}
     bool operator==(const LayoutKey&) const = default;
 };
+// Pages hold already rebased geometry. Only reuse at the same vertex offset.
+constexpr size_t page_size = 256;
+struct AssemblyPage {
+    size_t vertex;
+    Mesh mesh;
+    std::vector<std::uint8_t> visible;
+    size_t footprint() const { return sizeof(*this) + 32 + bytes(mesh) + storage(visible); }
+};
 class PanelCache {
   public:
+    std::vector<std::shared_ptr<const AssemblyPage>> pages;
     LayoutKey layout;
     LayerStack fields;
     planar::Boundary boundary, mask;
@@ -204,16 +216,25 @@ class PanelCache {
     double minimum;
     std::vector<std::array<double, 2>> bands;
     std::vector<std::shared_ptr<const Piece>> pieces;
-    PanelCache(const PanelPattern& g, const planar::Boundary& b)
+    PanelCache(const PanelPattern& g, const planar::Boundary& b, size_t allowance)
         : layout(g), boundary(b), mask(g.projection_mask), surface(g.surface), edges(g.edges),
           motif(g.motif), seed(g.distribution.seed), clip(g.clip_after),
           transform(!g.stack.rows.empty()), minimum(g.minimum_cut_mm) {
         if (g.stack.route)
             bands = g.stack.route->joints;
-        else if (g.stack.cost() &&
-                 std::all_of(g.stack.rows.begin(), g.stack.rows.end(),
-                             [](const Layer& l) { return l.enabled() && l.image.pixels.empty(); }))
-            fields = g.stack;
+        else if (!g.stack.rows.empty()) {
+            size_t bytes = 0;
+            bool spatial = false;
+            for (const auto& l : g.stack.rows) {
+                if (!l.enabled())
+                    return;
+                spatial |= l.kind == SourceKind::pivot || l.kind == SourceKind::spline ||
+                           l.kind == SourceKind::image;
+                bytes += storage(l.guides) + storage(l.image.pixels);
+            }
+            if (spatial && bytes <= allowance / 4)
+                fields = g.stack;
+        }
     }
     bool matches(const PanelPattern& g, const planar::Boundary& b) const {
         return clip == g.clip_after && transform == !g.stack.rows.empty() &&
@@ -226,7 +247,7 @@ class PanelCache {
                  storage(bands) + storage(motif.elements);
         n += storage(fields.rows);
         for (auto& l : fields.rows)
-            n += storage(l.guides);
+            n += storage(l.guides) + storage(l.image.pixels);
         for (auto& ring : boundary)
             n += storage(ring);
         for (auto& ring : mask)
@@ -241,22 +262,39 @@ class PanelCache {
         return n;
     }
 };
+// When only part of the cache fits, enumerate the lattice normally and
+// check the exact position and ring before borrowing an archived panel.
+bool detail::borrow_job(const Inspection& trace, const std::vector<FieldRegion>& dirty,
+                        const Frame& surface, size_t slot, PanelKey key, Point anchor,
+                        const planar::Ring& ring) {
+    const auto& pieces = trace.execution->cache->pieces;
+    if (slot >= pieces.size() || !pieces[slot])
+        return false;
+    const auto& job = pieces[slot]->job;
+    return job.key == key && job.anchor == anchor && job.ring == ring &&
+           std::none_of(dirty.begin(), dirty.end(),
+                        [&](auto& box) { return box.contains(anchor, surface); });
+}
 // A complete cache is an ordered spatial layout. Empty rings in replay mode
 // borrow the corresponding immutable piece without allocating another ring.
 std::optional<FloorResult> detail::replay_layout(const PanelPattern& g, const planar::Boundary& b,
                                                  planar::Point2 lo, planar::Point2 hi,
                                                  std::size_t budget, Inspection& trace,
-                                                 const Build& build) {
+                                                 const Build& build,
+                                                 std::vector<FieldRegion>& partial) {
     auto& run = *trace.execution;
     const auto* old = run.cache.get();
     if (!old || !run.cache_limit || run.preview_limit || trace.layer || old->fields.rows.empty() ||
         old->layout != LayoutKey(g) || !old->matches(g, b) ||
-        g.stack.cost() > 8388608 / std::max<size_t>(1, old->pieces.size()) ||
-        std::any_of(old->pieces.begin(), old->pieces.end(), [](auto& piece) { return !piece; }))
+        g.stack.cost() > 8388608 / std::max<size_t>(1, old->pieces.size()))
         return {};
-    auto dirty = changed_regions(old->fields, g.stack);
+    auto dirty = changed_regions(old->fields, g.stack, lo, hi);
     if (!dirty || dirty->empty())
         return {};
+    if (std::any_of(old->pieces.begin(), old->pieces.end(), [](auto& p) { return !p; })) {
+        partial = std::move(*dirty);
+        return {};
+    }
     std::vector<Job> jobs(old->pieces.size());
     if (trace.capture)
         trace.probes.reserve(jobs.size());
@@ -419,7 +457,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     out.rim_chart.reserve(rim);
     std::shared_ptr<PanelCache> next;
     if (run.cache_limit) {
-        next = std::make_shared<PanelCache>(g, b);
+        next = std::make_shared<PanelCache>(g, b, run.cache_limit);
         next->pieces.resize(results.size());
         auto n = next->footprint();
         if (n > run.cache_limit)
@@ -427,12 +465,35 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         else
             run.stats.retained = n;
     }
+    const bool plain = stride == 1 && !normals && !surfaces && !smoothing && !rim;
+    size_t copiedUntil = 0, faceCursor = 0;
+    std::vector<std::shared_ptr<const AssemblyPage>> reused;
+    if (plain && old)
+        reused.resize(std::min(old->pages.size(), results.size() / page_size));
     for (std::size_t i = 0; i < results.size(); ++i) {
         if (i % 64 == 0 && run.cancelled())
             return FloorError::cancelled;
-        auto first = out.mesh.triangles.size();
+        auto page = i / page_size;
+        if (i % page_size == 0 && page < reused.size()) {
+            auto& block = old->pages[page];
+            if (block && block->vertex == out.mesh.vertices.size() &&
+                std::equal(results.begin() + i, results.begin() + i + page_size,
+                           old->pieces.begin() + i)) {
+                reused[page] = block;
+                append(out.mesh.vertices, block->mesh.vertices);
+                append(out.mesh.triangles, block->mesh.triangles);
+                append(out.visible, block->visible);
+                copiedUntil = i + page_size;
+                ++run.stats.merged_pages;
+            }
+        }
+        auto first = faceCursor;
         if (auto& item = results[i]) {
-            append(out, item->floor);
+            faceCursor += item->floor.mesh.triangles.size();
+            if (i < copiedUntil)
+                accumulate_counts(out, item->floor);
+            else
+                append(out, item->floor);
             if (next) {
                 auto n = sizeof(Piece) + storage(item->job.ring) + bytes(item->floor) + 32;
                 if (n <= run.cache_limit - run.stats.retained) {
@@ -454,7 +515,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         }
         if (trace.capture) {
             trace.probes[i].first = first;
-            trace.probes[i].end = out.mesh.triangles.size();
+            trace.probes[i].end = faceCursor;
         }
     }
     if (!out.occupied_tiles)
@@ -463,6 +524,63 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         return FloorError::invalid_mesh;
     if (run.cancelled())
         return FloorError::cancelled;
+    // Retain pieces first. Spare budget can accelerate assembly of dense layouts.
+    if (next && plain && results.size() >= page_size && !next->fields.rows.empty() &&
+        run.cache_limit - run.stats.retained >=
+            (results.size() / page_size) * sizeof(std::shared_ptr<const AssemblyPage>)) {
+        const auto pieceBytes = run.stats.retained;
+        try {
+            next->pages.resize(results.size() / page_size);
+            if (storage(next->pages) > run.cache_limit - pieceBytes) {
+                decltype(next->pages){}.swap(next->pages);
+            }
+            run.stats.retained += storage(next->pages);
+            size_t v = 0, t = 0;
+            for (size_t j = 0; j < next->pages.size(); ++j) {
+                if (run.cancelled())
+                    return FloorError::cancelled;
+                const auto base = v, first = t;
+                bool complete = true;
+                for (size_t k = j * page_size; k < (j + 1) * page_size; ++k) {
+                    if (!next->pieces[k]) {
+                        complete = false;
+                        break;
+                    }
+                    v += results[k]->floor.mesh.vertices.size();
+                    t += results[k]->floor.mesh.triangles.size();
+                }
+                if (!complete)
+                    break;
+                auto available = run.cache_limit - run.stats.retained;
+                if ((v - base) * sizeof(Point) + (t - first) * (sizeof(Triangle) + 1) +
+                        sizeof(AssemblyPage) + 32 >
+                    available)
+                    break;
+                if (j < reused.size() && reused[j])
+                    next->pages[j] = reused[j];
+                else {
+                    auto page = std::make_shared<AssemblyPage>();
+                    page->vertex = base;
+                    page->mesh.vertices.assign(out.mesh.vertices.begin() + base,
+                                               out.mesh.vertices.begin() + v);
+                    page->mesh.triangles.assign(out.mesh.triangles.begin() + first,
+                                                out.mesh.triangles.begin() + t);
+                    page->visible.assign(out.visible.begin() + first, out.visible.begin() + t);
+                    next->pages[j] = std::move(page);
+                }
+                auto bytesUsed = next->pages[j]->footprint();
+                if (bytesUsed > available) {
+                    next->pages[j].reset();
+                    break;
+                }
+                run.stats.retained += bytesUsed;
+            }
+        } catch (const std::bad_alloc&) {
+            // The validated output and ordinary panel cache are still usable.
+            decltype(next->pages){}.swap(next->pages);
+            run.stats.retained = pieceBytes;
+        }
+    }
     run.cache = std::move(next);
     return out;
 } catch (const std::bad_alloc&) {

@@ -674,9 +674,10 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             }
         return finish(nullptr);
     };
+    std::vector<detail::FieldRegion> partial;
     if (scheduled) {
         if (auto fast = detail::replay_layout(g, boundary, bounds.low, bounds.high, budget,
-                                              *inspect, build))
+                                              *inspect, build, partial))
             return std::move(*fast);
     }
     auto generate = [&](const Ring& panel, PanelKey key, const Element* element, double thickness,
@@ -706,6 +707,12 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             probe = &inspect->probes.emplace_back(Probe{anchor, {inspect->layer}, first, first});
             if (!sample.present)
                 probe->reading.state = SampleState::blocked;
+        }
+        if (sample.present && !partial.empty() &&
+            detail::borrow_job(*inspect, partial, g.stack.surface, jobs.size(), key, anchor,
+                               panel)) {
+            jobs.push_back({{}, key, {}, anchor, 0, -1, true});
+            return true;
         }
         if (!sample.present || !g.stack.evaluate(key, anchor, bounds.low, bounds.high, pose,
                                                  probe ? &probe->reading : nullptr,
@@ -746,7 +753,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     if (!ok)
         return failure;
     if (scheduled)
-        return detail::run_jobs(g, boundary, jobs, budget, *inspect, build);
+        return detail::run_jobs(g, boundary, jobs, budget, *inspect, build, !partial.empty());
     if (!out.occupied_tiles)
         return FloorError::empty;
     if (!valid_triangles(out.mesh))

@@ -70,6 +70,24 @@ double noise(const Layer& l, PanelKey key, unsigned stream) {
     auto v = mix(std::uint64_t(l.seed) * 128 + std::uint64_t(l.id) * 4 + stream);
     return double(mix(mix(v ^ std::uint64_t(key.row)) ^ std::uint64_t(key.column)) >> 11) * 0x1p-53;
 }
+double uv(double v, double low, double high) {
+    return high - low > 1e-9 ? (v - low) / (high - low) : 0.5;
+}
+// Keep the sampling footprint and invalidation coordinates identical.
+detail::FieldRegion image_bounds(const Layer& l, const Frame& surface, planar::Point2 lo,
+                                 planar::Point2 hi) {
+    Point a{1e30, 1e30, 0}, b = mul(a, -1);
+    for (double x : {lo.x, hi.x})
+        for (double y : {lo.y, hi.y}) {
+            Point p{x, y, 0};
+            auto q = project(l.projection, l.world ? surface.apply(p) : p);
+            a.x = std::min(q.x, a.x);
+            a.y = std::min(q.y, a.y);
+            b.x = std::max(q.x, b.x);
+            b.y = std::max(q.y, b.y);
+        }
+    return {a, b, l.projection, l.world};
+}
 double weight(const Layer& l, const Frame& surface, Point center, PanelKey key, planar::Point2 lo,
               planar::Point2 hi, DistanceCache* cache) {
     auto projected = [&](Point p) { return project(l.projection, l.world ? surface.apply(p) : p); };
@@ -91,22 +109,8 @@ double weight(const Layer& l, const Frame& surface, Point center, PanelKey key, 
         return depth < 0 ? 0 : std::max(0., 1 - depth / l.radius);
     }
     case SourceKind::image: {
-        Point a = p, b = p;
-        // Fit the image to the projected boundary box. Clamp edge candidates.
-        a = {1e30, 1e30, 0};
-        b = mul(a, -1);
-        for (double x : {lo.x, hi.x})
-            for (double y : {lo.y, hi.y}) {
-                auto q = projected({x, y, 0});
-                a.x = std::min(q.x, a.x);
-                a.y = std::min(q.y, a.y);
-                b.x = std::max(q.x, b.x);
-                b.y = std::max(q.y, b.y);
-            }
-        auto uv = [](double v, double low, double high) {
-            return high - low > 1e-9 ? (v - low) / (high - low) : 0.5;
-        };
-        return l.image.sample(uv(p.x, a.x, b.x), uv(p.y, a.y, b.y));
+        auto box = image_bounds(l, surface, lo, hi);
+        return l.image.sample(uv(p.x, box.low.x, box.high.x), uv(p.y, box.low.y, box.high.y));
     }
     default: {
         auto guide = [&](Point q) {
@@ -317,13 +321,24 @@ void Inspection::prepare(const LayerStack& stack) {
 }
 bool detail::FieldRegion::contains(Point center, const Frame& surface) const {
     auto p = project(axes, world ? surface.apply(center) : center);
+    if (width) {
+        auto x = std::size_t(std::clamp(uv(p.x, low.x, high.x), 0., 1.) * double(width - 1));
+        auto y =
+            std::size_t((1. - std::clamp(uv(p.y, low.y, high.y), 0., 1.)) * double(height - 1));
+        auto row = [&](size_t j) {
+            return pixels[j * width + x] || pixels[j * width + std::min(x + 1, width - 1)];
+        };
+        return row(y) || row(std::min(y + 1, height - 1));
+    }
     return p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y && p.z >= low.z &&
            p.z <= high.z;
 }
 // Outside both the previous and new support the raw weight is exactly zero.
 // Compare all other settings, including inversion and ordered layer identity.
 std::optional<std::vector<detail::FieldRegion>> detail::changed_regions(const LayerStack& before,
-                                                                        const LayerStack& after) {
+                                                                        const LayerStack& after,
+                                                                        planar::Point2 lo,
+                                                                        planar::Point2 hi) {
     if (before.route || after.route || before.surface != after.surface ||
         before.rows.size() != after.rows.size())
         return {};
@@ -333,6 +348,19 @@ std::optional<std::vector<detail::FieldRegion>> detail::changed_regions(const La
         const auto& b = after.rows[i];
         if (a == b)
             continue;
+        if (b.kind == SourceKind::image) {
+            if (a.id != b.id ||
+                static_cast<const LayerSettings&>(a) != static_cast<const LayerSettings&>(b) ||
+                a.image.width != b.image.width || a.image.height != b.image.height || !b.enabled())
+                return {};
+            auto& box = regions.emplace_back(image_bounds(b, after.surface, lo, hi));
+            box.width = b.image.width;
+            box.height = b.image.height;
+            box.pixels.resize(b.image.pixels.size());
+            for (size_t j = 0; j < box.pixels.size(); ++j)
+                box.pixels[j] = a.image.pixels[j] != b.image.pixels[j];
+            continue;
+        }
         auto settings = static_cast<const LayerSettings&>(a);
         settings.radius = b.radius;
         if (!b.enabled() || a.id != b.id || settings != static_cast<const LayerSettings&>(b) ||

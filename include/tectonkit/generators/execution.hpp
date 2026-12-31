@@ -18,7 +18,7 @@ void shutdown_workers();
 struct RunStats {
     std::size_t generated = 0, reused = 0, retained = 0, workers = 0;
     bool sampled = false;
-    std::size_t field_reused = 0;
+    std::size_t field_reused = 0, merged_pages = 0;
 };
 class Execution {
   public:
