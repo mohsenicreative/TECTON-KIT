@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v26 | Incremental bitmap sampling, partial-cache spatial edits, reusable mesh assembly pages and shared background projection indices |
 | v25 | Spatial reuse for helper and spline edits, background mesh projection, adaptive panel retention and a shared conversion cache allowance |
 | v24 | Higher layout limits, preallocated CPU assembly, incremental Max vertex and face conversion and a verified 100,000-panel single-modifier fixture |
 | v23 | Viewport profiling, shared mesh streams, consolidated wire draws, per-panel material and UV batches and 100,000-panel scene tests |

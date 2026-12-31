@@ -4,7 +4,7 @@ TECTON KIT is a source-only development preview. The version numbers below ident
 
 The first release excludes local intelligence. Milestone numbers preserve the original proposal. Release work proceeds before milestone 6. No inference runtime, weights, model download or AI integration is required to build, use or test the first release. See the [development history](../CHANGELOG.md).
 
-## Milestone status through v25
+## Milestone status through v26
 
 | Milestone | Delivered | Remaining |
 | --- | --- | --- |
@@ -142,7 +142,13 @@ The first release excludes local intelligence. Milestone numbers preserve the or
   - On the 100,000-panel Max fixture, moving a helper skipped 99,968 field evaluations and rebuilt 24 panels. The snapshot took 85 ms. All vertices and triangle indices matched a cold rebuild. See [measurements](performance.md#local-helper-and-spline-edits).
   - MSVC and GCC each passed 25/25 suites, 30 repeated viewport tests and 30 alternating helper edits against serial reference meshes. Native CTest passed 26/26 including Qt. All 19 Max Batch workflows passed across 36 stages including 17 fresh-process reloads. The direct workflow verified background mesh refinement with projection guides disabled, vertex parity, map face counts and scene reload.
   - Six additional 100,000-panel modifiers exercised conversion cache admission, bypass and successful reuse of released space under the 256 MiB shared limit.
-  - Next, measure large textured and projected layouts, profile ordered assembly and index reuse, and explore spatial updates on partial caches. Paths, bitmap stacks and incomplete layouts still take the regular sampling path.
+  - The v26 work below extends field sampling, assembly and projection index reuse.
+
+- **4–5 • Incremental assembly and partial caches v26.** [ADR 030](decisions/030-partial-reuse.md) describes bitmap invalidation, partial retention, ordered assembly pages and read-only projection index sharing.
+  - MSVC and GCC each passed 25/25 suites, 30 repeated viewport tests and all five benchmark modes. Native CTest passed 26/26 including Qt. A regression test caught and verified the fix for a stale cache reference after the memory allowance dropped to zero.
+  - Max Batch changed one texel and regenerated 25 of 1,000 panels. The direct mesh workflow verified background index reuse. Full Max 2027.1 verified 100,000 detailed instances, 382 reused pages, exact geometry after a helper move and recovery under cache pressure. See the [cache comparison](performance.md#v26-cache-comparison).
+  - All 19 Max Batch workflows passed across 36 stages including 17 reloads. Two earlier motif processes exited with an exception after the render, save and success marker. The isolated motif fixture now explicitly resets its disposable scene before reporting completion. Three consecutive runs and reloads passed after this change. The original shutdown cause remains unconfirmed.
+  - Next, investigate page storage for mapped and beveled meshes, partial retention beyond the initial prefix, memory under extended interactive use, and spatial sampling on curved paths. Repeat cold and edited host measurements across multiple sessions.
 
 ## Public source
 

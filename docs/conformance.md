@@ -77,4 +77,4 @@ This is directional projection. The original joints, openings and distribution l
 
 Run ./scripts/test-max2027.ps1 -Test conform for the roof render and fresh-process reload. See [ADR 020](decisions/020-conformance.md) for the geometry and host contracts.
 
-In Progressive mode, disable projection guides and set the guide slot to zero to allow background refinement. The first sample and scene capture run on the host. A worker can project the full layout onto copied triangles. Editing the target or selected faces invalidates the result. See [performance controls](performance.md).
+In Progressive mode, disable projection guides and set the guide slot to zero to allow background refinement. The first sample and scene capture run on the host. A worker can project the full layout onto copied triangles and share the prepared index if the input still matches. Check `projectionCacheHit` after refinement. Editing the target or selected faces invalidates the result. See [performance controls](performance.md).
