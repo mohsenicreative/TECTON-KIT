@@ -103,6 +103,16 @@ enum Field {
     guideLines,
     overlapPairs,
     guideCacheHits,
+    followSpline,
+    pathHeight,
+    pathDirection,
+    pathAlign,
+    pathShift,
+    pathSeam,
+    pathCorner,
+    pathSize,
+    pathTolerance,
+    pathUnwrap
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -132,11 +142,12 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,12,0,4,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,13,0,5,
     0,ID_PANEL,IDS_TITLE,0,0,&dialog,
     1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
     2,ID_EDGES,IDS_EDGES,0,0,&dialog,
     3,ID_SURFACE,IDS_SURFACE,0,0,&dialog,
+    4,ID_PATH,IDS_PATH,0,0,&dialog,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
         p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
@@ -230,10 +241,77 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     overlapPairs,L"overlapPairs",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    followSpline,L"followSpline",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,PATH_ON,p_end,
+    pathHeight,L"pathHeightMM",TYPE_FLOAT,0,IDS_PATH,p_default,2400.f,p_end,
+    pathDirection,L"reversePath",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
+    pathAlign,L"pathAlignment",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
+    pathShift,L"pathOffsetMM",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
+    pathSeam,L"pathSeamPercent",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
+    pathCorner,L"pathCorner",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
+    pathSize,L"pathRadiusMM",TYPE_FLOAT,0,IDS_PATH,p_default,100.f,p_end,
+    pathTolerance,L"pathToleranceMM",TYPE_FLOAT,0,IDS_PATH,p_default,.5f,p_range,.01f,100.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,RES_EDIT,RES_SPIN,.01f,p_end,
+    pathUnwrap,L"pathUnwrapped",TYPE_BOOL,0,IDS_PATH,p_default,TRUE,p_end,
     normalBias,L"normalBias",TYPE_FLOAT,0,IDS_EDGES,p_default,0.f,p_end,
     p_end);
 // clang-format on
 
+tectonkit::PathSettings read_path(IParamBlock2& pb, TimeValue t) {
+    tectonkit::PathSettings p;
+    p.enabled = pb.GetInt(followSpline, t) != 0;
+    p.height = pb.GetFloat(pathHeight, t);
+    p.reverse = pb.GetInt(pathDirection, t) != 0;
+    p.alignment = tectonkit::Alignment(pb.GetInt(pathAlign, t));
+    p.offset = pb.GetFloat(pathShift, t);
+    p.seam = pb.GetFloat(pathSeam, t);
+    p.join = tectonkit::Join(pb.GetInt(pathCorner, t));
+    p.radius = pb.GetFloat(pathSize, t);
+    p.tolerance = pb.GetFloat(pathTolerance, t);
+    p.unwrapped = pb.GetInt(pathUnwrap, t) != 0;
+    return p;
+}
+bool extract_route(ShapeObject& shape, TimeValue t, double scale,
+                   tectonkit::planar::Boundary& input, double& z, int axis,
+                   tectonkit::PathSettings& p) {
+    if (!p.valid() || shape.NumberOfCurves(t) != 1 || !shape.CanMakeBezier() ||
+        shape.NumberOfPieces(t, 0) < 1 || shape.NumberOfPieces(t, 0) > 2047)
+        return false;
+    BezierShape bez;
+    shape.MakeBezier(t, bez);
+    if (bez.SplineCount() != 1)
+        return false;
+    auto* curve = bez.GetSpline(0);
+    if (!curve || curve->Segments() < 1 || curve->Segments() > 2047)
+        return false;
+    p.closed = curve->Closed() != 0;
+    if (curve->KnotCount() != curve->Segments() + (p.closed ? 0 : 1))
+        return false;
+    auto& points = input.emplace_back();
+    z = curve->GetKnotPoint(0)[(axis + 2) % 3] * scale;
+    if (!(std::abs(z) <= 100000))
+        return false;
+    bool planar = true;
+    auto project = [&](Point3 v) {
+        planar &= std::abs(v[(axis + 2) % 3] * scale - z) <= .01;
+        return tectonkit::planar::Point2{v[axis] * scale, v[(axis + 1) % 3] * scale};
+    };
+    points.push_back(project(curve->GetKnotPoint(0)));
+    for (int i = 0; i < curve->Segments(); ++i) {
+        int next = (i + 1) % curve->KnotCount();
+        auto end = project(curve->GetKnotPoint(next));
+        if (IsSplineSegmentEffectivelyLinear(curve, i, .000001f)) {
+            if (points.size() >= 2048)
+                return false;
+            points.push_back(end);
+        } else {
+            auto a = project(curve->GetOutVec(i)), b = project(curve->GetInVec(next));
+            if (!tectonkit::append_cubic(points, a, b, end, p.tolerance))
+                return false;
+        }
+    }
+    if (p.closed)
+        points.pop_back();
+    return planar;
+}
 bool extract(ShapeObject& shape, TimeValue t, double scale, tectonkit::planar::Boundary& rings,
              double& z, int axis) {
     constexpr int limit = static_cast<int>(tectonkit::planar::max_points);
@@ -380,12 +458,15 @@ enum Status {
     motif_error = -16,
     surface_error = -17,
     edge_error = -18,
+    path_error = -19
 };
 const wchar_t* message(int status) {
     if (status >= 0)
         return status == 0 ? L"Ready. No undersized cuts."
                            : L"Ready. Pieces below minimum removed.";
     switch (status) {
+    case path_error:
+        return L"Use one planar spline. Check turns, length, offset and thickness.";
     case edge_error:
         return L"Check edge profile and angle settings.";
     case surface_error:
@@ -437,6 +518,8 @@ int diagnose(const tectonkit::FloorResult& result) {
         }
     }
     switch (std::get<FloorError>(result)) {
+    case FloorError::invalid_path:
+        return path_error;
     case FloorError::empty:
         return empty;
     case FloorError::budget:
@@ -749,7 +832,7 @@ class FloorMod final : public Modifier {
         Point3 gold(1.f, .72f, .24f);
         for (auto& ring : scene.rings)
             for (std::size_t i = 0;
-                 i <
+                 i + (scene.options.path.enabled && !scene.options.path.closed ? 1 : 0) <
                  ring.size();
                  ++i) {
                 auto a = ring[i], b = ring[(i + 1) % ring.size()];
@@ -859,10 +942,16 @@ class FloorMod final : public Modifier {
             return dimensions;
         double z{};
         tectonkit::planar::Boundary rings;
-        if (!extract(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis))
+        auto settings = read_path(*block, t);
+        if (settings.enabled) {
+            if (!extract_route(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis,
+                               settings))
+                return path_error;
+        } else if (!extract(*static_cast<ShapeObject*>(os->obj), t, scale, rings, z, axis))
             return source;
         dist.pattern = static_cast<tectonkit::PatternId>(id);
         tectonkit::PanelPattern options{w, d, h, g, offset != 0, u, v, cut, dist};
+        options.path = settings;
         if (dist.pattern == tectonkit::PatternId::herringbone && w < d)
             return board_error;
         if (dist.pattern == tectonkit::PatternId::motif) {
@@ -1235,6 +1324,31 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         const int button = LOWORD(wp);
+        if (button == PATH_EDIT) {
+            auto path = read_path(*pb, t);
+            auto scene = preview_scene(*map, *pb, t);
+            if (!path.enabled) {
+                if (scene.rings.size() != 1)
+                    scene.rings.clear();
+                path.closed = !scene.rings.empty();
+            } else
+                path.closed = scene.options.path.closed;
+            if (tectonkit::editor::edit_path(path, scene) && IsWindow(hwnd) &&
+                map->GetParamBlock() == pb && !theHold.Holding()) {
+                edit_control(t, L"Edit spline path", [&] {
+                    return pb->SetValue(pathHeight, t, float(path.height)) &&
+                           pb->SetValue(pathDirection, t, int(path.reverse)) &&
+                           pb->SetValue(pathAlign, t, int(path.alignment)) &&
+                           pb->SetValue(pathShift, t, float(path.offset)) &&
+                           pb->SetValue(pathSeam, t, float(path.seam)) &&
+                           pb->SetValue(pathCorner, t, int(path.join)) &&
+                           pb->SetValue(pathSize, t, float(path.radius)) &&
+                           pb->SetValue(pathUnwrap, t, int(path.unwrapped)) &&
+                           pb->SetValue(followSpline, t, TRUE);
+                });
+            }
+            return TRUE;
+        }
         if (button == EDIT_EDGES) {
             auto e = read_edges(*pb, t);
             if (tectonkit::editor::edit_edges(e, preview_scene(*map, *pb, t)) && IsWindow(hwnd) &&

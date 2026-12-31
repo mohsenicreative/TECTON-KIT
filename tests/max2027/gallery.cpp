@@ -30,7 +30,7 @@
 using namespace tectonkit;
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    if (qEnvironmentVariableIsSet("TK_UI_CAPTURE"))
+    if (qEnvironmentVariableIsSet("TK_UI_CAPTURE") || qEnvironmentVariableIsSet("TK_PATH_CAPTURE"))
         app.setFont(QFont("Segoe UI", 9));
     SurfaceSettings settings;
     QTimer::singleShot(0, [] {
@@ -320,6 +320,45 @@ int main(int argc, char** argv) {
     });
     if (editor::edit_edges(edges) || edges.profile != EdgeProfile::round)
         return 25;
+    PathSettings sweepSettings;
+    sweepSettings.closed = true;
+    editor::Scene pathScene;
+    pathScene.options.gap_mm = 16;
+    pathScene.options.thickness_mm = 90;
+    pathScene.options.distribution.pattern = PatternId::half;
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* picture = dialog->findChild<QLabel*>("preview");
+        auto before = picture->pixmap().toImage();
+        auto* radius = dialog->findChild<QDoubleSpinBox*>("Radius (mm)");
+        if (!radius->isHidden() || before.isNull())
+            std::abort();
+        dialog->findChild<QComboBox*>("corner")->setCurrentIndex(2);
+        dialog->findChild<QComboBox*>("alignment")->setCurrentIndex(2);
+        radius->setValue(340);
+        dialog->findChild<QDoubleSpinBox*>("Loop seam (%)")->setValue(15);
+        if (radius->isHidden() || picture->pixmap().isNull() ||
+            picture->pixmap().toImage() == before)
+            std::abort();
+        if (qEnvironmentVariableIsSet("TK_PATH_CAPTURE")) {
+            dialog->adjustSize();
+            QApplication::processEvents();
+            if (!dialog->grab().save(qEnvironmentVariable("TK_PATH_CAPTURE")))
+                std::abort();
+        }
+        dialog->accept();
+    });
+    if (!editor::edit_path(sweepSettings, pathScene) || !sweepSettings.enabled ||
+        sweepSettings.seam != 15 || sweepSettings.join != Join::round ||
+        sweepSettings.alignment != Alignment::right)
+        return 28;
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        dialog->findChild<QComboBox*>("corner")->setCurrentIndex(0);
+        dialog->reject();
+    });
+    if (editor::edit_path(sweepSettings) || sweepSettings.join != Join::round)
+        return 29;
     Repeat cycle;
     editor::Scene live;
     live.rings = {{{0, 0}, {1200, 0}, {1200, 800}, {0, 800}}};

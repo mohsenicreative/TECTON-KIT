@@ -1,8 +1,10 @@
-# Panel patterns in Tecton Floor v12
+# Panel patterns in Tecton Floor v13
 
 ## Use it in 3ds Max 2027
 
 Build both modules and run [the session loader](../scripts/load-max2027.ms) as described in [Max development](max2027.md). The loader can add the floor module to a process where the previous grid is already registered. Restart Max to replace an already loaded module. Load both modules before opening a saved test scene.
+
+To follow an open or curved spline, use [Spline path](paths.md). For a flat panel layout use the default outline mode below.
 
 1. Draw a closed, flat spline with straight segments in one local plane. An opening must be another closed spline in that same shape. Keep all knots at the same local Z for XY. For a vertical spline select YZ (constant X) or ZX (constant Y).
 2. Select the shape and apply **Tecton Floor** from the modifier list. To use the Listener on the selected shape, run the line below after loading.
@@ -106,7 +108,7 @@ Open **Edge finishing → Edit edges and normals** for the [profile and shading 
 
 ## If the shape passes through unchanged
 
-- Check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
+- For path mode, use a single planar spline and check its [turns and thickness](paths.md). In outline mode check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - In outline mode use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
 - Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.
 - Increase the tile size if the layout exceeds the work or memory limits below. A failed evaluation preserves the source shape. Check the status below **Motif designer** for corrective guidance or the removed piece count. After evaluation, read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces. Negative values indicate waiting (-1), source or plane (-2), dimensions (-3), invalid loops (-4), legacy axis diagnostic (-5), resource limit (-6), empty result (-7), conversion (-8), internal failure (-9), out-of-bounds input (-10), herringbone dimensions (-13), invalid layer settings and sources (-14), invalid repeat settings (-15), invalid motif (-16), invalid surface settings (-17), invalid edge controls (-18) or an invalid path (-19). Instances share the most recent evaluation. The count excludes candidates omitted by density. If every piece is removed, including at zero density, Max shows the source shape.
@@ -131,6 +133,8 @@ Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session
 4. Check layout at different display scales, including scrolling to the status text. Verify the four rollouts, edge diagram, profile options and source-specific controls.
 
 ### Automated checks
+
+Run ./scripts/test-max2027.ps1 -Test path to test the [spline workflow](paths.md), render a curved wall and reopen it in a second process.
 
 Run ./scripts/test-max2027.ps1 -Test inspection to exercise fitted panels, shift undo, guide snapshots and cache invalidation with a moving helper. A fresh process verifies saved controls and recomputed overlap counts.
 

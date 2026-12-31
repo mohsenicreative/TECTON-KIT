@@ -36,3 +36,7 @@ Open **Repeat and clipping**. These options work independently of cycle length.
 For 240 × 190 mm panels on a 1,000 × 800 mm rectangle with U and V joints of 20 and 40 mm, Fit produces four columns and four rows of 235 × 170 mm panels. A 50% shift then moves alternate rows by half the fitted 255 mm pitch. Offsets, openings and nonrectangular boundaries can still produce cuts.
 
 Separate joints and percentage shifts apply to rectangular row layouts including diagonal, checker and fractional bonds. They add to the built-in row shift. Interlocking patterns and motifs keep their native spacing. Settings remain stored when a different layout hides them. Reset clears them. The placement step precedes layer transforms and clipping.
+
+## Path layouts
+
+In [Follow spline](paths.md), the gold guide follows the input route. The editor marks the start in coral. The layer preview uses curved geometry and the viewport marks each candidate at its mapped position. Overlap checks compare swept panels. Wide panels spanning many bends may give extra envelope warnings. The path editor can also use Manual and Refresh.

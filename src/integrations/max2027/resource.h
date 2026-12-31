@@ -75,3 +75,9 @@
 #define EDIT_EDGES 330
 #define GUIDE_EDIT 331
 #define GUIDE_SPIN 332
+#define ID_PATH 333
+#define IDS_PATH 334
+#define PATH_ON 335
+#define PATH_EDIT 336
+#define RES_EDIT 337
+#define RES_SPIN 338

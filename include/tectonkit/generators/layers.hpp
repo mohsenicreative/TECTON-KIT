@@ -72,6 +72,7 @@ struct LayerStack {
     static constexpr std::size_t max_segments = 1024, max_side = 4096;
     static constexpr std::size_t pixel_limit = 32 * 1024 * 1024;
     Frame surface;
+    std::shared_ptr<const struct Route> route;
     std::vector<Layer> rows;
     bool active() const noexcept;
     bool valid() const noexcept;

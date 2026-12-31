@@ -11,6 +11,7 @@
 #include <tectonkit/generators/edges.hpp>
 #include <tectonkit/generators/layers.hpp>
 #include <tectonkit/generators/motif.hpp>
+#include <tectonkit/generators/path.hpp>
 namespace tectonkit {
 enum class RepeatBy : int { rows, columns, diagonal, anti_diagonal };
 struct Repeat {
@@ -40,14 +41,24 @@ struct PanelPattern {
     Motif motif{};
     SurfaceSettings surface{};
     EdgeSettings edges{};
+    PathSettings path{};
 };
 using FloorV1 = PanelPattern;
-enum class FloorError { invalid_dimensions, work_limit, budget, allocation, empty, invalid_mesh };
+enum class FloorError {
+    invalid_dimensions,
+    work_limit,
+    budget,
+    allocation,
+    empty,
+    invalid_mesh,
+    invalid_path
+};
 struct SurfaceRange : SurfaceData {
     std::size_t first_face = 0;
 };
 struct Floor {
     std::vector<SurfaceRange> surfaces;
+    double path_length = 0;
     Mesh mesh;
     std::vector<std::uint32_t> smoothing;
     std::vector<std::array<Point, 3>> normals;
@@ -63,6 +74,8 @@ bool finish_surface(Floor&, const SurfaceSettings&, PanelKey, std::size_t first_
                     const SurfaceData* source, std::size_t& budget, FloorError& failure);
 using FloorResult = std::variant<Floor, planar::Error, FloorError>;
 struct Inspection;
+FloorResult generate_path(const planar::Boundary&, const PanelPattern&, std::size_t budget,
+                          Inspection*);
 [[nodiscard]] FloorResult generate_floor(const planar::Boundary& boundary,
                                          const PanelPattern& options = {},
                                          std::size_t payload_budget = 64 * 1024 * 1024,

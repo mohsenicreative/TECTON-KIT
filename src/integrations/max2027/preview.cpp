@@ -146,7 +146,8 @@ QColor heatColor(const Reading& r) {
     }
 }
 QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan,
-                  const Inspection& inspect, bool weights, bool conflicts, bool draft) {
+                  const Inspection& inspect, bool weights, bool conflicts, bool draft,
+                  const PathSettings& path) {
     constexpr int w = 784, h = 520;
     QImage result(w, h, QImage::Format_RGB32);
     result.fill(qRgb(26, 33, 40));
@@ -261,7 +262,16 @@ QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan,
             auto q = pixel({p.x, p.y, 0});
             outline << QPointF(q.x, q.y);
         }
+        if (path.enabled && !path.closed)
+            painter.drawPolyline(outline);
+        else
             painter.drawPolygon(outline);
+    }
+    if (path.enabled && !inspect.guides.empty()) {
+        auto& start = inspect.guides.back();
+        auto a = pixel(start.a), b = pixel(start.b);
+        painter.setPen(QPen(QColor("#ff825c"), 5));
+        painter.drawLine(QPointF(a.x, a.y), QPointF(b.x, b.y));
     }
     if (weights) {
         painter.setPen(QPen(QColor("#ffffff"), 2));
@@ -290,6 +300,11 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     g.surface = {};
     if (rings.empty()) {
         double w = 5.4 * g.width_mm, h = 6.7 * g.depth_mm;
+        if (g.path.enabled) {
+            rings = {{{0, 0}, {w, 0}, {w, h}}};
+            if (g.path.closed)
+                rings[0].push_back({0, h});
+        } else
             rings = {{{0, 0}, {w, 0}, {w, h}, {0, h}},
                      {{.32 * w, .3 * h}, {.55 * w, .3 * h}, {.55 * w, .6 * h}, {.32 * w, .6 * h}}};
     }
@@ -325,6 +340,9 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     auto* f = std::get_if<Floor>(&result);
     if (!f) {
         auto* error = std::get_if<FloorError>(&result);
+        if (error && *error == FloorError::invalid_path)
+            return clear("Check the spline, bend radius, offset and thickness. The path must not "
+                         "fold back on itself.");
         if (error && *error == FloorError::empty)
             return clear("No panels remain. Check skips, cuts or presence.");
         return clear("Cannot preview this layout. Check dimensions or simplify the pattern.");
@@ -334,13 +352,17 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     bool conflicts = overlaps->isChecked() && !coarse;
     if (conflicts)
         inspection.analyze(*f);
-    auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse);
+    auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse, g.path);
     if (pix.isNull())
         return clear("Preview exceeds drawing budget.");
     image->setPixmap(pix);
     QString summary = QString("%1 panels   /   %2 triangles   /   Gold = cut boundary")
                           .arg(f->occupied_tiles)
                           .arg(f->mesh.triangles.size());
+    if (g.path.enabled)
+        summary = QString("%1 panels   /   Path %2 mm\nGold = input spline    Coral = start")
+                      .arg(f->occupied_tiles)
+                      .arg(f->path_length, 0, 'f', 1);
     if (f->reduced_edges || f->hard_edges)
         summary += QString("\n%1 reduced profiles, %2 left sharp")
                        .arg(f->reduced_edges)

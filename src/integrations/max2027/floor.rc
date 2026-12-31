@@ -10,6 +10,7 @@
 STRINGTABLE
 BEGIN
     IDS_TITLE "Panel Pattern"
+    IDS_PATH "Spline path"
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
     IDS_THICK "Thickness (mm)"
@@ -95,6 +96,16 @@ STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
     PUSHBUTTON "Edit UV and materials...", EDIT_SURFACE, 3, 3, 110, 15
+END
+ID_PATH DIALOGEX 0, 0, 116, 61
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    CONTROL "Follow spline", PATH_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 3, 108, 12
+    RTEXT "Tolerance (mm)", -1, 1, 21, 58, 9
+    CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 19, 42, 11
+    CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 19, 8, 11
+    PUSHBUTTON "Edit path and corners...", PATH_EDIT, 3, 36, 110, 16
 END
 ID_EDGES DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE

@@ -27,6 +27,7 @@ struct Scene {
     std::function<bool(const std::vector<Row>&, LayerStack&)> resolve;
     bool available = true;
 };
+bool edit_path(PathSettings&, const Scene& scene = {});
 bool edit_edges(EdgeSettings&, const Scene& scene = {});
 bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& scene = {});
 } // namespace tectonkit::editor

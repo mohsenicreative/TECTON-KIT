@@ -8,6 +8,8 @@ For example, add a Pivot / helper layer, select a point helper, set the radius t
 
 Select a row and click **Weights** to inspect [influence heatmaps, viewport guides and overlap diagnostics](inspection.md). Guide slot uses the number on the layer, independent of list order.
 
+In [Follow spline](paths.md), local U spans the path and local V rises from it. Project local helpers and spline endpoints onto the path with **Unwrap local influences**. Closed loops use the shorter distance across the seam.
+
 ## Weights and presence
 
 Each row samples the original, uncut panel center once. Sampling stays fixed as earlier transforms move the panel. World uses the target transform and surface elevation. Surface uses local U, V and normal N before pattern rotation. Choose UV, VN, NU or 3D for spatial sources, corresponding to world XY, YZ, ZX or XYZ.

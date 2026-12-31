@@ -194,6 +194,8 @@ FloorResult generate_floor(const planar::Boundary& boundary, const PanelPattern&
     const Tick h = ticks(g.thickness_mm);
     if (!(std::abs(g.angle_degrees) <= 360000))
         return FloorError::invalid_dimensions;
+    if (g.path.enabled)
+        return generate_path(boundary, g, budget, inspect);
     if (g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
         g.repeat.count || g.repeat.spaced() || g.stack.active() ||
         g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)

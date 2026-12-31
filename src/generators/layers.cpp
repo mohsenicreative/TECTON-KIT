@@ -228,6 +228,8 @@ double LayerStack::reach(double panel_radius) const noexcept {
     return reach;
 }
 bool LayerStack::valid() const noexcept {
+    if (route && route->stations.size() < 2)
+        return false;
     if (rows.size() > capacity)
         return false;
     if (active() && (!bounded(surface.x) || !bounded(surface.y) || !bounded(surface.z) ||
@@ -326,8 +328,12 @@ bool LayerStack::evaluate(PanelKey key, Point center, planar::Point2 lo, planar:
                 reading->state = SampleState::skipped;
             continue;
         }
+        const bool spatial =
+            route &&
+            (l.kind == SourceKind::camera || l.world ||
+             (!route->unwrapped && (l.kind == SourceKind::pivot || l.kind == SourceKind::spline)));
         auto w = std::clamp(
-            (100 * weight(l, surface, center, key, lo, hi, cache) -
+            (100 * weight(l, surface, spatial ? route->map(center) : center, key, lo, hi, cache) -
              l.low) /
                 (l.high - l.low),
             0., 1.);
@@ -353,6 +359,12 @@ bool LayerStack::evaluate(PanelKey key, Point center, planar::Point2 lo, planar:
             return false;
         }
         if (w > 0) {
+            if (route && l.world) {
+                auto t = route->tangent(center.x);
+                Frame axes{
+                    linear(surface, {t.x, t.y, 0}), surface.z, linear(surface, {t.y, -t.x, 0}), {}};
+                compose(pose, l, w, axes);
+            } else
                 compose(pose, l, w, surface);
         }
     }

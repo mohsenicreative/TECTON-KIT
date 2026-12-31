@@ -353,6 +353,151 @@ double solid(const Floor& f) {
     CHECK(sum > 0);
     return sum / 6;
 }
+void paths() {
+    auto g = single;
+    g.path.enabled = true;
+    g.path.height = 80;
+    Boundary line{{{0, 0}, {100, 0}}};
+    Inspection trace;
+    trace.layer = 1;
+    auto run = [&](const Boundary& path) {
+        auto result = generate_floor(path, g, 64 * 1024 * 1024, &trace);
+        CHECK(std::holds_alternative<Floor>(result));
+        auto output = std::get<Floor>(std::move(result));
+        CHECK(solid(output) > 0);
+        return output;
+    };
+    auto straight = run(line);
+    CHECK(std::abs(solid(straight) - 40000) < 1e-6 && straight.path_length == 100);
+    g.path.alignment = Alignment::left;
+    for (auto v : run(line).mesh.vertices)
+        CHECK(v.y >= 0 && v.y <= 5);
+    g.path.reverse = true;
+    auto reverse = run(line);
+    for (auto v : reverse.mesh.vertices)
+        CHECK(v.y >= -5 && v.y <= 0);
+    g.path.alignment = Alignment::center;
+    g.path.reverse = false;
+    Boundary corner{{{0, 0}, {50, 0}, {50, 50}}};
+    auto mitred = run(corner);
+    CHECK(mitred.mesh.triangles.size() > 12 && mitred.occupied_tiles == 1);
+    CHECK(std::abs(solid(mitred) - 40000) < 1e-6);
+    g.path.radius = 20;
+    g.path.join = Join::bevel;
+    auto bevel = run(corner);
+    g.path.join = Join::round;
+    auto rounded = run(corner);
+    CHECK(bevel.path_length < rounded.path_length && rounded.path_length < 100);
+    CHECK(rounded.mesh == run(corner).mesh);
+    Ring arc{{0, 0}};
+    CHECK(append_cubic(arc, {0, 55.228}, {44.772, 100}, {100, 100}, .2));
+    auto bent = run({arc});
+    CHECK(bent.path_length > 156 && bent.path_length < 158);
+    g.edges.profile = EdgeProfile::round;
+    g.edges.width = 1;
+    g.edges.smooth = g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::continuous;
+    g.surface.maps[3].mode = Mapping::panel;
+    g.surface.weighted = true;
+    g.surface.palette[0] = {8, 1};
+    auto finished = run({arc});
+    CHECK(finished.normals.size() == finished.mesh.triangles.size());
+    std::size_t count = 0;
+    for (auto& range : finished.surfaces) {
+        CHECK(range.first_face == count);
+        count += range.materials.size();
+        CHECK(range.map(3).triangles.size() == range.materials.size());
+        CHECK(range.uv.triangles.size() == range.materials.size());
+        for (auto id : range.materials)
+            CHECK(id == 7);
+    }
+    CHECK(count == finished.mesh.triangles.size());
+    g.edges = {};
+    g.surface = {};
+    g.path.closed = true;
+    g.path.join = Join::miter;
+    g.width_mm = 18;
+    g.depth_mm = 80;
+    Boundary loop{rect(0, 0, 100, 100)};
+    auto wall = run(loop);
+    CHECK(wall.path_length == 400 && wall.occupied_tiles == 20);
+    g.path.seam = 25;
+    auto shifted = run(loop);
+    CHECK(shifted.mesh != wall.mesh && std::abs(solid(shifted) - solid(wall)) < 1e-6);
+    g.path.seam = 100;
+    CHECK(run(loop).mesh == wall.mesh);
+    g.path.seam = 0;
+    auto& source = g.stack.rows.emplace_back();
+    source.kind = SourceKind::pivot;
+    source.guides = {{{0, 0, 40}, {0, 0, 40}}};
+    source.radius = 20;
+    run(loop);
+    CHECK(std::abs(trace.probes.front().reading.weight - .5) < 1e-6);
+    CHECK(std::abs(trace.probes.back().reading.weight - .5) < 1e-6);
+    source.kind = SourceKind::spline;
+    source.guides = {{{0, 10, 40}, {10, 0, 40}}};
+    run(loop);
+    CHECK(trace.probes.front().reading.weight > .999 && trace.probes.back().reading.weight > .999);
+    CHECK(trace.probes[9].reading.weight == 0);
+    source.selection = Selection::threshold;
+    source.invert = true;
+    source.low = 0;
+    source.high = 80;
+    run(loop);
+    CHECK(trace.probes.front().reading.state == SampleState::rejected);
+    source = {};
+    source.kind = SourceKind::pivot;
+    g.path.closed = false;
+    source.radius = 150;
+    source.guides = {{{0, 0, 40}, {0, 0, 40}}};
+    run(corner);
+    double developed = trace.probes.back().reading.weight;
+    g.path.unwrapped = false;
+    source.projection = Projection::xyz;
+    run(corner);
+    CHECK(trace.probes.back().reading.weight > developed);
+    CHECK(std::get<FloorError>(generate_floor(corner, g, 100)) == FloorError::budget);
+    for (auto bad : {Ring{{0, 0}, {0, 0}}, Ring{{0, 0}, {80, 80}, {80, 0}, {0, 80}},
+                     Ring{{0, 0}, {100, 0}, {1, 0}}, Ring{{0, 0}, {1, 0}, {1, 1}}})
+        CHECK(std::get<FloorError>(generate_floor({bad}, g)) == FloorError::invalid_path);
+    g.stack.rows.clear();
+    g.path.join = Join::miter;
+    g.width_mm = 24;
+    g.depth_mm = 12;
+    g.angle_degrees = 19;
+    g.surface.maps[0].mode = Mapping::continuous;
+    for (int id = 0; id < 20; ++id) {
+        g.distribution.pattern = PatternId(id);
+        auto sample = run(corner);
+        for (auto& range : sample.surfaces) {
+            auto& uv = range.uv;
+            for (auto t : uv.triangles) {
+                auto a = uv.vertices.at(t[0]), b = uv.vertices.at(t[1]), c = uv.vertices.at(t[2]);
+                CHECK((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0);
+            }
+        }
+    }
+    // A single panel spans the entire loop. Moving its joint must preserve the
+    // volume of the centered strip, including joints inside a sampled fillet.
+    g.distribution.pattern = PatternId::aligned;
+    g.width_mm = 500;
+    g.depth_mm = 80;
+    g.angle_degrees = 0;
+    g.path.closed = true;
+    for (auto join : {Join::miter, Join::bevel, Join::round})
+        for (bool reverseLoop : {false, true}) {
+            g.path.join = join;
+            g.path.reverse = reverseLoop;
+            for (double seam : {0., .1, 13.25, 25., 48.731, 99.9, 100.}) {
+                g.path.seam = seam;
+                auto whole = run(loop);
+                CHECK(whole.occupied_tiles == 1);
+                CHECK(std::abs(solid(whole) - (whole.path_length - g.gap_mm) * 80 * 5) < 1e-5);
+            }
+        }
+    g.path.seam = NAN;
+    CHECK(!g.path.valid());
+}
 void procedural() {
     auto g = single;
     Repeat& repeat = g.repeat;
@@ -837,6 +982,27 @@ void variants() {
     e.materials = {6, 9};
     e.uv.vertices = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {-1, 2, 0}};
     e.uv.triangles = {{0, 1, 2}, {4, 2, 3}};
+    // A bend across the captured diagonal must interpolate each of its two UV charts separately.
+    auto swept = g;
+    swept.path.enabled = true;
+    swept.path.height = 40;
+    swept.thickness_mm = 2;
+    auto captured = std::get<Floor>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept));
+    CHECK(captured.surfaces.size() == 1 && captured.mesh.triangles.size() == 6);
+    auto& skin = captured.surfaces.front();
+    CHECK(skin.materials == std::vector<std::uint16_t>({6, 6, 6, 9, 9, 9}));
+    CHECK(skin.uv.triangles.size() == 6);
+    bool seamA = false, seamB = false;
+    for (std::size_t i = 0; i < 6; ++i)
+        for (int j = 0; j < 3; ++j) {
+            auto v = captured.mesh.vertices.at(captured.mesh.triangles[i][j]);
+            auto uv = skin.uv.vertices.at(skin.uv.triangles[i][j]);
+            if (v == Point{24, 1, 20}) {
+                seamA |= uv == Point{.5, .5, 0};
+                seamB |= uv == Point{0, 1.5, 0};
+            }
+        }
+    CHECK(seamA && seamB);
     auto& other = e.alternatives.emplace_back(e);
     other.weight = 1;
     other.materials = {16, 19};
@@ -1104,6 +1270,8 @@ int main(int argc, char** argv) {
         expanded();
     else if (suite == "polygon")
         polygon();
+    else if (suite == "path")
+        paths();
     else if (suite == "procedural")
         procedural();
     else if (suite == "inspection_benchmark")

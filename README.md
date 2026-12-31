@@ -17,6 +17,7 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 | Tool | Workflow |
 | --- | --- |
 | [Tecton Floor](docs/floor.md) | Apply a modifier to a planar spline. Rotate the layout, shift its origin, control gaps and reject undersized cuts. |
+| [Follow spline](docs/paths.md) | Wrap panels around open paths and closed loops. Choose alignment, slide the seam, finish corners and map influences by distance along the curve. |
 | [Motif designer](docs/motifs.md) | Search visual presets, drag elements on a canvas and mix up to eight weighted meshes per element. Preserve material IDs and UV channels 1–4. [Try the examples](presets). |
 | [Layout diagnostics](docs/inspection.md) | Inspect a layer as a heatmap, draw guides in Max and highlight possible panel overlaps. Switch to manual preview on heavy layouts. |
 | [Repeat editor](docs/floor.md#repeat-and-clipping) | Fit aligned grids, set rectangular row joints or shift rows by percentage. Build a cycle of up to 16 steps. Offset rows, columns or diagonals along three axes, skip steps and preview the result. |
@@ -27,7 +28,7 @@ Draw a closed spline, choose a pattern and adjust the joints. TECTON KIT cuts pa
 
 For example, place a point helper near a wall, choose it as a pivot influence and reduce the scale along the surface normal. Move the helper to vary panel relief without moving the backs of the panels.
 
-**Geometry limits.** Target splines must have straight segments in a local XY, YZ or ZX plane. Rotate the object to orient the surface. Choose **Clip after layer transforms** to trim tilted or shifted panels to the outline and openings. Captured meshes are placed whole or omitted. Elements can overlap each other.
+**Geometry limits.** Outline mode requires straight segments. Follow spline accepts one planar line or Bézier path, open or closed. Both use a local XY, YZ or ZX plane. Rotate the object to orient the surface. Choose **Clip after layer transforms** to trim tilted or shifted panels to the outline and openings. Captured meshes are placed whole or omitted before any path deformation. Elements can overlap each other.
 
 ## Build from source
 
