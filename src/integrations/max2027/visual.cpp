@@ -29,7 +29,12 @@ void style(QDialog& dialog) {
         }
     }
     dialog.setStyleSheet(R"(
-        QPushButton { padding: 4px 9px; }
+        QPushButton { padding: 4px 9px; border: 1px solid #718086; border-radius: 4px;
+            background: #37444b; color: #edf6f4; }
+        QPushButton:hover { background: #465962; border-color: #80b7b2; }
+        QPushButton:checked, QPushButton:pressed { background: #175e56; border-color: #6fdac6; }
+        QPushButton:focus { border-color: #6fdac6; }
+        QPushButton:disabled { background: #3b4145; border-color: #4a5054; color: #929da0; }
         QPushButton[tkPrimary="true"]:enabled { background: #176961; color: white;
             border: 1px solid #247f74; border-radius: 4px; font-weight: bold; }
         QPushButton[tkPrimary="true"]:hover:enabled { background: #207c71; }

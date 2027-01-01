@@ -2810,7 +2810,10 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
         }
     }
     if (button == CHOOSE_PATTERN) {
-        const auto chosen = tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id));
+        const auto chosen =
+            tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id),
+                                       {pb->GetFloat(width, t), pb->GetFloat(depth, t),
+                                        pb->GetFloat(gap, t), pb->GetFloat(rotation_id, t)});
         if (chosen != tectonkit::PatternId::legacy && target.get() &&
             pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
             edit_control(t, L"Select panel pattern",

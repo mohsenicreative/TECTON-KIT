@@ -10,5 +10,8 @@ namespace tectonkit::gallery {
 const wchar_t* label(PatternId id) noexcept;
 bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle,
                  const Motif* motif = nullptr, const editor::Scene& scene = {});
-PatternId choose(PatternId current, int seed);
+struct Sample {
+    double width = 500, depth = 200, joint = 5, angle = 0;
+};
+PatternId choose(PatternId current, int seed, Sample sample = {});
 } // namespace tectonkit::gallery
