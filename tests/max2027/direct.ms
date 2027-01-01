@@ -101,6 +101,7 @@
     addModifier folded shared
     shared.projectionSteps=0
     local wrap=snapshotAsMesh folded
+    if shared.cornerSamples<4 or shared.cornerFallbacks!=0 or shared.maxCornerErrorMM>0.001 do throw "Fold residual"
     if wrap.numfaces<=12 do throw "Both folds must split the panel without subdivision"
     if shared.lastEvaluation<0 or shared.projectionPlaced!=1 do throw "Vertical multi-face sheet"
     for ch in #(1,4) do if (meshop.getNumMapFaces wrap ch)!=wrap.numfaces do throw "Fold UV coverage"
