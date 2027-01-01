@@ -124,6 +124,8 @@
         pat.weightedIDs=true
         board.material=multi
         local safe=probe pat cam (band*0.45) mm folder output "multi"
+        -- Two equal-size material groups share the same sequential index stream.
+        if pat.detailPrototypes!=2 or pat.detailStreamHits<1 or pat.detailStreamWrites>9 do throw "Shared indices"
         pat.uvJitter[1]=[1,1,0]
         local varied=probe pat cam (band*0.45) mm folder output "varied"
         pat.uvOffset[1]=[0.125,0.25,0]
@@ -180,16 +182,24 @@
             completeRedraw()
             windows.processPostedMessages()
             local elapsed=#()
+            local frames=#()
+            local clock=(dotNetClass "System.Diagnostics.Stopwatch").StartNew()
             for sample=1 to 3 do (
                 local start=timeStamp()
                 for step=1 to 12 do (
+                    local before=clock.Elapsed.TotalMilliseconds
                     cameraNode.pos.x=(step-6)*stepMM
                     completeRedraw()
                     windows.processPostedMessages()
+                    append frames (clock.Elapsed.TotalMilliseconds-before)
                 )
                 append elapsed ((timeStamp())-start)
             )
             sort elapsed
+            format "Frame samples ms mode % " mode to:logFile
+            for value in frames do format "% " value to:logFile
+            sort frames
+            format "\nFrame stats mode % median % p95 % worst % ms\n" mode ((frames[18]+frames[19])/2.0) frames[35] frames[36] to:logFile
             format "Camera mode % 12 redraws median % ms, faces % instances % chunks %\n" mode elapsed[2] (snapshotAsMesh obj).numfaces mod1.previewInstances mod1.previewChunks to:logFile
         )
         timedCamera board pat cam 0 (mm*500) output
@@ -265,6 +275,10 @@
         if pat.panelsReused<99000 do throw "Single panel reuse"
         timedCamera board pat cam 4 (mm*100) output
         timedCamera board pat cam 0 (mm*100) output
+        -- Reverse the order in a second pair to expose warm-up and order effects.
+        timedCamera board pat cam 0 (mm*100) output
+        timedCamera board pat cam 4 (mm*100) output
+        if pat.previewLOD!=3 or pat.detailBufferInstances!=100000 do throw "Detail reentry"
         pat.viewportQuality=4
         pat.panelCacheMB=0
         local cold=snapshotAsMesh board
