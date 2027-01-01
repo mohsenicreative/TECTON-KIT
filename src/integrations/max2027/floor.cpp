@@ -206,7 +206,8 @@ enum Field {
     stat_faces,
     stat_fieldReuse,
     stat_totalConversion,
-    stat_pages
+    stat_pages,
+    stat_sweeps
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -275,6 +276,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_materials,L"detailMaterials",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_meshKB,L"meshCacheKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_vertices,L"reusedVertices",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_sweeps,L"sweptPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1225,7 +1227,8 @@ class FloorMod final : public Modifier {
     }
     std::atomic<std::shared_ptr<const tectonkit::PanelCache>> panels;
     std::atomic<std::shared_ptr<ConversionCache>> converted;
-    std::atomic<int> fieldReuse{0}, pagesReused{0};
+    std::atomic<int> fieldReuse{0}, pagesReused{0}, sweptReuse{0};
+    std::atomic<std::shared_ptr<const tectonkit::SweepCache>> swept;
     std::atomic<int> meshCacheKB{0}, reusedVertices{0}, reusedFaces{0};
     std::atomic<int> generationUS{0}, conversionUS{0};
     std::atomic<int> workers{0}, built{0}, reused{0}, memoryKB{0}, detailMode{0};
@@ -1245,6 +1248,7 @@ class FloorMod final : public Modifier {
         converted.store(nullptr);
         meshCacheKB = 0;
         panels.store(nullptr);
+        swept.store(nullptr);
         projectionCache.store(nullptr);
         distances.store(nullptr);
         memoryKB = 0;
@@ -1424,6 +1428,7 @@ class FloorMod final : public Modifier {
         built = 0;
         reused = 0;
         reusedVertices = 0;
+        sweptReuse = 0;
         pagesReused = 0;
         fieldReuse = 0;
         reusedFaces = 0;
@@ -1603,6 +1608,7 @@ class FloorMod final : public Modifier {
         if (!project)
             projectionCache.store(nullptr);
         run.cache = panels.load();
+        run.sweeps = swept.load();
         if (interactive)
             run.poll = [next = ULONGLONG(0)]() mutable {
                 auto now = GetTickCount64();
@@ -1792,6 +1798,8 @@ class FloorMod final : public Modifier {
         }
         output->UnlockObject();
         os->obj = output.release();
+        sweptReuse = int(run.stats.sweeps_reused);
+        swept.store(run.stats.retained ? std::move(run.sweeps) : nullptr);
         pagesReused = int(run.stats.merged_pages);
         fieldReuse = int(run.stats.field_reused);
         workers = int(run.stats.workers);
@@ -1816,6 +1824,8 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
         value.i = mod ? mod->meshCacheKB.load() : 0;
     else if (id == stat_vertices)
         value.i = mod ? mod->reusedVertices.load() : 0;
+    else if (id == stat_sweeps)
+        value.i = mod ? mod->sweptReuse.load() : 0;
     else if (id == stat_pages)
         value.i = mod ? mod->pagesReused.load() : 0;
     else if (id == stat_fieldReuse)

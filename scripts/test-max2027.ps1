@@ -14,7 +14,8 @@ param(
     [string]$PreviousMotif,
     [string]$PreviousRepeat,
     [string]$PreviousLayers,
-    [string]$PreviousGallery
+    [string]$PreviousGallery,
+    [switch]$IsolatedProfile
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -23,7 +24,7 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v26"
+    $PluginDir = "$root\out\max2027\plugins\v27"
     $file = 'TectonKit.dlo'
     if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
 }
@@ -33,7 +34,11 @@ New-Item -ItemType Directory $run | Out-Null
 "Logs: $run"
 $oldDir = $env:TK_PLUGIN_DIR
 $oldRun = $env:TK_TEST_DIR
+$oldProfile = $env:ADSK_3DSMAX_APPDATA_DIR
 try {
+    if ($IsolatedProfile) {
+        $env:ADSK_3DSMAX_APPDATA_DIR = (New-Item -ItemType Directory -Path "$run\profile").FullName
+    }
     $env:TK_PLUGIN_DIR = $plugin.DirectoryName
     $env:TK_TEST_DIR = $run
     $stages = @($Test)
@@ -103,6 +108,7 @@ try {
         (Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage ").Line
     }
 } finally {
+    if ($IsolatedProfile) { $env:ADSK_3DSMAX_APPDATA_DIR = $oldProfile }
     $env:TK_PLUGIN_DIR = $oldDir
     $env:TK_TEST_DIR = $oldRun
 }
