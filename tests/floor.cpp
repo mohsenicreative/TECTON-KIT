@@ -412,6 +412,140 @@ void openings() {
     CHECK(bent.mesh.vertices ==
           std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
 }
+void continuity_tests() {
+    auto stepped = single;
+    Boundary wallOutline{{{0, 0}, {50, 0}, {50, 10}, {75, 10}, {100, 10}, {100, 80}, {0, 80}}};
+    stepped.openings.cuts = {{CutKind::door, 60, 0, 30, 45, {}}};
+    verify(std::get<Floor>(generate_floor(wallOutline, stepped)), 7500 - 30 * 35);
+    std::reverse(wallOutline.front().begin(), wallOutline.front().end());
+    verify(std::get<Floor>(generate_floor(wallOutline, stepped)), 7500 - 30 * 35);
+    stepped.openings.cuts.front().u = 40;
+    CHECK(std::get<FloorError>(generate_floor(wallOutline, stepped)) ==
+          FloorError::invalid_openings);
+    // A 400 mm closed loop has 398 mm of developed wall and a 2 mm seam.
+    auto g = single;
+    g.width_mm = 500;
+    g.path.enabled = g.path.closed = true;
+    g.path.height = 80;
+    Boundary loop{rect(0, 0, 100, 100)};
+    auto checkWall = [&](double area, bool sloped = false) {
+        auto boundary = std::get<Boundary>(cut_openings({rect(0, 0, 398, 80)}, g.openings, 2));
+        CHECK(boundary.size() == 1);
+        auto prev = boundary.front().back();
+        double twice = 0;
+        for (auto p : boundary.front()) {
+            twice += prev.x * p.y - prev.y * p.x;
+            prev = p;
+        }
+        CHECK(std::abs(std::abs(twice) * .5 - area) < 1e-6);
+        double firstVolume = 0;
+        for (double seam : {0., 12.5, 25., 100.}) {
+            g.path.seam = seam;
+            auto result = generate_floor(loop, g);
+            CHECK(std::holds_alternative<Floor>(result));
+            auto volume = solid(std::get<Floor>(result));
+            // The sloping head becomes a nonplanar quad at a miter. Check the
+            // exact area before sweep and rotational invariance afterwards.
+            if (!sloped)
+                CHECK(std::abs(volume - area * 5) < 1e-5);
+            if (firstVolume)
+                CHECK(std::abs(volume - firstVolume) < 1e-5);
+            firstVolume = volume;
+        }
+    };
+    auto& cuts = g.openings.cuts;
+    cuts = {{CutKind::window, 380, 20, 45, 30, {}}};
+    checkWall(398 * 80 - 43 * 30);
+    cuts[0].kind = CutKind::door;
+    checkWall(398 * 80 - 43 * 30);
+    cuts[0] = {CutKind::spline, 380, 20, 1, 1, rect(0, 0, 45, 30)};
+    checkWall(398 * 80 - 43 * 30);
+    g.openings.border = 2;
+    g.openings.clearance = 1;
+    checkWall(394 * 76 - 41 * 32);
+    // Two smaller openings may wrap at different heights without sharing a notch.
+    g.openings.border = 0;
+    g.openings.clearance = 0;
+    cuts = {{CutKind::window, 380, 5, 45, 15, {}}, {CutKind::window, 390, 30, 22, 20, {}}};
+    checkWall(398 * 80 - 43 * 15 - 20 * 20);
+    cuts = {{CutKind::spline, 380, 10, 1, 1, {{0, 0}, {40, 0}, {40, 40}, {0, 20}}}};
+    // The 2 mm joint takes out a trapezoid of heights 29 and 30.
+    checkWall(398 * 80 - 1200 + 59, true);
+    std::reverse(cuts.front().profile.begin(), cuts.front().profile.end());
+    checkWall(398 * 80 - 1200 + 59, true);
+    cuts = {{CutKind::window, 380, 20, 45, 30, {}}};
+    cuts.push_back({CutKind::window, 10, 25, 10, 20, {}});
+    auto invalid = [&] {
+        CHECK(std::get<FloorError>(generate_floor(loop, g)) == FloorError::invalid_openings);
+    };
+    invalid();
+    cuts = {{CutKind::door, 375, 0, 400, 40, {}}};
+    invalid();
+    cuts = {{CutKind::window, 380, 20, 45, 30, {}}};
+    g.path.closed = false;
+    invalid();
+
+    // Vertical seed, two folds, two UV channels and one uninterrupted panel.
+    TargetMesh target{{{{0, 0, 0},
+                        {0, 50, 0},
+                        {50, 50, 0},
+                        {50, 100, 0},
+                        {0, 0, 80},
+                        {0, 50, 80},
+                        {50, 50, 80},
+                        {50, 100, 80}},
+                       {{0, 1, 5}, {0, 5, 4}, {1, 2, 6}, {1, 6, 5}, {2, 3, 7}, {2, 7, 6}}},
+                      {}};
+    PanelPattern sheet{150, 80, 5, 2};
+    sheet.surface.maps[0].mode = Mapping::continuous;
+    sheet.surface.maps[3].mode = Mapping::panel;
+    ConformSettings cfg;
+    cfg.preserve = cfg.deform = true;
+    cfg.subdivisions = 2;
+    ProjectionReport report;
+    std::shared_ptr<ProjectionCache> cache;
+    auto render = [&] {
+        return conform({}, sheet, target, cfg, report, 64u << 20, nullptr, &cache);
+    };
+    auto wall = render();
+    CHECK(std::holds_alternative<Floor>(wall));
+    auto& part = std::get<Floor>(wall);
+    CHECK(report.placed == 1 && solid(part) > 0 && part.surfaces.size() == 1);
+    for (int channel : {0, 3})
+        CHECK(part.surfaces[0].map(channel).triangles.size() == part.mesh.triangles.size());
+    CHECK(std::get<Floor>(render()).mesh == part.mesh && report.reused);
+
+    // A centered sample on a 3:4 ridge must lie on both offset planes.
+    target = {{{{0, 0, 0}, {50, 0, 37.5}, {100, 0, 0}, {0, 80, 0}, {50, 80, 37.5}, {100, 80, 0}},
+               {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}}},
+              {}};
+    sheet.width_mm = 125;
+    auto roof = std::get<Floor>(render());
+    CHECK(solid(roof) > 0);
+    bool crest = false;
+    for (auto p : roof.mesh.vertices)
+        if (std::abs(p.x - 50) < 1e-6 && std::abs(p.z - 43.75) < 1e-6)
+            crest = true;
+    CHECK(crest);
+    // The same developed sheet with the fold removed must have exactly the
+    // same UV vertices and triangle indices, even on the raised side faces.
+    target = {{{{0, 0, 0}, {62.5, 0, 0}, {125, 0, 0}, {0, 80, 0}, {62.5, 80, 0}, {125, 80, 0}},
+               {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}}},
+              {}};
+    auto flat = std::get<Floor>(render());
+    CHECK(flat.mesh != roof.mesh && flat.surfaces.size() == 1);
+    for (int channel : {0, 3})
+        CHECK(flat.surfaces.front().map(channel) == roof.surfaces.front().map(channel));
+    auto saved = cache;
+    target = {{{{0, 0, 0}, {100, 0, 0}, {0, 100, 0}, {10, 10, 10}, {20, 10, 10}, {10, 20, 10}},
+               {{0, 1, 2}, {3, 4, 5}}},
+              {}};
+    CHECK(std::get<FloorError>(render()) == FloorError::invalid_target);
+    CHECK(report.overlap_a == 1 && report.overlap_b == 2 && cache == saved);
+    target.selected = {1, 0};
+    cfg.selected = true;
+    CHECK(std::holds_alternative<Floor>(render()) && !report.overlap_a);
+}
 void direct_tests() {
     TargetMesh t{{{{0, 0, 0}, {100, 0, 0}, {100, 80, 0}, {0, 80, 0}}, {{0, 1, 2}, {0, 2, 3}}},
                  {1, 0}};
@@ -2633,6 +2767,8 @@ int main(int argc, char** argv) {
         polygon();
     else if (suite == "openings")
         openings();
+    else if (suite == "continuity")
+        continuity_tests();
     else if (suite == "direct")
         direct_tests();
     else if (suite == "conform")

@@ -30,4 +30,4 @@ jobs:
       - name: Run all CPU suites
         run: ctest --test-dir out/ci -C RelWithDebInfo --output-on-failure --no-tests=error
       - name: Repeat cache and shutdown tests
-        run: ctest --test-dir out/ci -C RelWithDebInfo -R "^floor[.](execution|sustained|pressure|seam_edits|shading|viewport)$" --repeat until-fail:3 --output-on-failure --no-tests=error
+        run: ctest --test-dir out/ci -C RelWithDebInfo -R "^floor[.](execution|sustained|pressure|continuity|seam_edits|shading|viewport)$" --repeat until-fail:3 --output-on-failure --no-tests=error
