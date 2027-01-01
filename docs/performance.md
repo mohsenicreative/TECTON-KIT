@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v26. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v27. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -106,7 +106,8 @@ The adapter retains one set of immutable streams per modifier. It compares their
 | `detailStreamHits` / `detailStreamWrites` | Reused and replaced position, normal, UV or index buffers on the last detail build |
 | `detailStreamKB` | KiB of retained stream payload before SDK overhead |
 | `detailPackedPanels` / `detailMaterials` | Panels combined into material batches and number of resolved submaterials |
-| `assemblyPagesReused` | Unchanged groups of 256 plain panel jobs copied with triangle indices already adjusted |
+| `sweptPanelsReused` | Finished panels reused along the same path, including split triangles and surface attributes |
+| `assemblyPagesReused` | Unchanged groups of 256 panel jobs copied with triangle indices already adjusted |
 | `fieldSamplesReused` | Anchors outside changed guide bounds whose layer stack did not need evaluation |
 | `totalConversionKB` | Process-wide conversion array reservations in KiB across live modifiers |
 | `meshCacheKB` | Conversion arrays retained in KiB, separate from panel and GPU storage |
@@ -160,11 +161,11 @@ The snapshot measurements are individual observations in a running host. They in
 
 ### Local helper and spline edits
 
-For dense layouts, increase **Panel cache MB** until the complete layout fits. The example above uses 128 MiB. Move a helper or edit a spline and check `fieldSamplesReused`. Changes to a guide or its radius can reuse anchors outside both its previous and current bounds. A long spline can cover a large region. If only some panels fit, the generator still visits every candidate and skips field work for matching retained pieces outside the edited area. Paths and guide inspection use regular sampling.
+For dense layouts, increase **Panel cache MB** until the complete layout fits. The example above uses 128 MiB. Move a helper or edit a spline and check `fieldSamplesReused`. Changes to a guide or its radius can reuse anchors outside both its previous and current bounds. A long spline can cover a large region. If only some panels fit, the generator still visits every candidate and skips field work for matching retained pieces outside the edited area. On an unchanged unwrapped path, local nonperiodic guides and local image maps can use the same checks. Changes to world-space or periodic guides, and guide inspection, use regular sampling.
 
 For bitmap layers, the dimensions, layer settings and projection must stay fixed. Changing a pixel reevaluates anchors that sample it, including neighbors reached through bilinear filtering. Max still reads the bitmap. Field snapshots are eligible when their pixel and guide arrays together fit a quarter of the panel allowance. Disabled layers in the stack can prevent this optimization.
 
-After retaining individual pieces, spare panel memory can store groups of 256 plain panels. Each unchanged group at the same vertex offset can be copied into the output directly. Added or removed geometry can invalidate later groups. Mapped panels, smoothing data, explicit normals and edge charts use regular assembly. Max still receives a complete mesh.
+After retaining individual pieces, spare panel memory can store groups of 256 panels. Each unchanged group at the same vertex offset can be copied into the output directly. Added or removed geometry can invalidate later groups. The group includes face-aligned smoothing data, explicit normals and edge charts. UV maps and material IDs follow each panel and its new face offset. Max still receives a complete mesh.
 
 The v25 Max 2027.1 run on the same fixture took 156 ms for the initial snapshot and 85 ms for a helper move. The edit spent 40.29 ms generating and 6.60 ms converting. It skipped 99,968 field samples and reused 99,976 panels. Every position and triangle index matched a cache-disabled rebuild. Twelve redraws took a median 104 ms. These host results describe one workstation and one edit. The standalone `single_benchmark` alternates two helper positions and compares each result against the corresponding serial mesh. The table gives generation times across 30 moves with Max Batch closed. These timings exclude host conversion and display.
 
@@ -191,6 +192,20 @@ A partial cache reduces field sampling but still needs to build missing geometry
 The Max 2027.1 camera test recorded 169 ms for the initial snapshot and 77 ms after moving the helper. Generation took 28.08 ms on that edit, and conversion took 6.82 ms. The layout reused 382 assembly pages and retained 122,360 KiB of panel data, up from 88,381 KiB in v25. The initial snapshot took longer than in the v25 run. The test compared every position and triangle index to a cache-disabled rebuild. Twelve camera redraws took a median 100 ms.
 
 In `floor_tests projection_benchmark`, 1,600 panels used a 204,800-triangle target. Median adaptive projection across five thickness edits took 397.64 ms cold and 68.22 ms with index reuse on MSVC, and 131.42 ms cold and 20.78 ms with reuse on GCC. The Max direct mesh fixture checks background index reuse separately.
+
+### v27 finished panels
+
+Run `floor_tests execution_benchmark` to exercise a 1,380-panel open path with rounded edges, explicit normals, two UV channels, weighted material IDs and a 64 MiB cache. Each helper move reused 1,362 swept panels and three complete assembly pages. These are individual standalone CPU observations in milliseconds, excluding host conversion and display.
+
+| Placement | Faces | MSVC edit | GCC edit |
+| --- | ---: | ---: | ---: |
+| Flexible | 50,480 | 7.91 | 5.70 |
+| Rigid | 49,680 | 7.67 | 5.59 |
+| Chord | 49,680 | 8.24 | 5.93 |
+
+The initial flexible evaluation took 81.52 ms on MSVC and 34.54 ms on GCC. Every evaluation was compared with fresh serial output. Changing a route station or explicit normal settings forced new sweeps. The [Max path test](../tests/max2027/path.ms) uses a separate 23,604-face wall and checks 126 reused panels after a cache allowance change.
+
+Three isolated v27 Max runs on the separate 100,000-panel plain layout recorded 82, 76 and 79 ms per helper edit. All three matched fresh geometry and passed the six-modifier cache pressure test. Twelve camera redraws took median times of 348, 366 and 365 ms, higher than the historical v26 result of 100 ms. Repeating the same fixture immediately with the preserved v26 binary took 361 ms. The difference from the earlier session remains unexplained. These measurements do not establish a viewport speedup.
 
 ## Reproduce the measurements
 

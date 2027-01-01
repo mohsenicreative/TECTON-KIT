@@ -83,3 +83,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 029](decisions/029-spatial-refinement.md) adds spatial reuse for complete ordered layouts and CPU-only projection tickets. The Max adapter checks target identity by value before publication and accounts for conversion reservations across modifiers.
 
 [ADR 030](decisions/030-partial-reuse.md) extends spatial reuse to partially retained layouts and bitmap changes. The CPU can reuse batches of assembled geometry and share the immutable projection index with a refinement ticket.
+
+[ADR 031](decisions/031-curved-assembly.md) extends assembly reuse to finished geometry and caches bent panels by the identity of their flat source, route, bend mode and shading settings.

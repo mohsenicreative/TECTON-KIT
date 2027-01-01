@@ -83,3 +83,9 @@ addModifier wall panels
 The input must be planar to 0.01 mm, with coordinates within ±100,000 mm. The route allows at most 2,048 sampled points and a treated length of 100,000 mm. Duplicate points, crossings, near reversals and locally folded offsets can return −19. Try reducing thickness or offset, increasing the bend radius or simplifying the curve. Check Overlaps for intersections between distant sections. The local fold check cannot guarantee global clearance. Corner clearances assume straight adjacent legs and nominal panel thickness. Rotations, offsets, variable thickness and nearby runs can reduce the actual gap. Captured mesh elements crossing a reserved joint are omitted whole. Use Rigid tangent to preserve the shape of the remaining meshes. This mode does not conform to an arbitrary mesh or traverse a nonplanar track.
 
 Run ./scripts/test-max2027.ps1 -Test path and ./scripts/test-max2027.ps1 -Test bending for automated generation, Scanline rendering and a fresh-process scene reload. The editor screenshot comes from the offscreen Qt test. Max Batch does not exercise the interactive modifier panel.
+
+## Reusing curved panels
+
+For repeated local edits, use **Full** and a positive **Panel cache MB** allowance. Check `sweptPanelsReused` on the modifier to see how many panels bypassed bending and shading. Retention depends on spare memory after the flat panels and assembly pages. An unchanged path can reuse flexible, rigid and chord placement. Moving a knot, changing the bend mode or changing the edge finish invalidates the finished panels.
+
+The modifier always checks the route against the current panel depths. Sampled passes do not store a second set of bent panels. See [memory controls](performance.md#workers-and-memory).
