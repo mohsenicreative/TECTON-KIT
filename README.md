@@ -21,7 +21,7 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Fl
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v34** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v35** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
 ## Design a layout
 
@@ -77,12 +77,13 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 
 ## Working at scale
 
-**New in v34** · [Fold a panel at the actual crease](docs/direct.md#continue-a-pattern-around-a-fold), even when it falls between subdivision samples. [Check finished panels](docs/inspection.md#check-finished-panels) for tight joints and undersized pieces, then choose whether to remove them.
+**New in v35** · [Fold one tab of a sheet](docs/direct.md#continue-a-pattern-around-a-fold) without cutting across the gap to the next. [Check the actual panel geometry](docs/inspection.md#check-finished-panels) for tight corners, collisions and self-intersections. An insert can now sit inside a cutout without being flagged just because the outer bounds overlap.
 
 | Workload | What the tests verified |
 | --- | --- |
 | Wrapped door · 3ds Max 2027.1 | A door crossed the seam of a circular wall, survived scene reload and produced identical draft and full renders. |
 | Folded sheet · standalone CPU | A 125 mm panel followed a ridge at 37.5 mm with zero subdivisions. The test checked texture interpolation, material IDs and closed edges. |
+| Cutout clearance · standalone CPU | A panel inside a cutout passed at 3 mm clearance and was flagged at 3.01 mm. |
 | Joint clearance · Max Batch | A 21 mm clearance flagged 20 mm joints. Optional cleanup kept eight of 16 panels. |
 | [Layer editor](docs/max2027.md#layer-editor-automation) · 3ds Max 2027.1 | Two runs of 60 successive edits protected scene values after Undo and timeline changes. |
 | Closed wall · standalone CPU | Across 54 seam edits, both directions and all three bend modes matched fresh builds, including mapped surfaces and explicit normals. |
@@ -91,11 +92,11 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 | Repeated edits · standalone CPU | Across 1,200 edits to a mixed pattern, the v30 cache reused 110,677 pieces in total, up from 51,530 in v29 on the same MSVC fixture. Each edit matched a fresh build. |
 | Curved cladding · standalone CPU | Moving a helper rebuilt 18 of 1,380 panels in each of three bend modes. The results matched fresh builds. |
 | Textured wall · 3ds Max 2027.1 | Reusing 126 panels preserved vertex positions, face indices, material IDs and UV indices on channels 1 and 4. |
-| 100,000 plain panels · 3ds Max 2027.1 | Two runs rebuilt 24 panels on one modifier in 73 and 71 ms. Moving frames took about 30 ms. All positions and triangle indices matched a full rebuild. |
+| 100,000 plain panels · 3ds Max 2027.1 | Two runs rebuilt 24 panels on one modifier in 74 and 73 ms. Moving frames took about 30 ms. All positions and triangle indices matched a full rebuild. |
 
 The CPU generates the mesh. Nitrous uses the GPU for viewport display. Cache capacity and layout complexity affect how much work an edit can reuse.
 
-[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v30-mixed-panel-pressure) · [Compare frame timings](docs/performance.md#v34-regression-checks) · [Review test coverage](docs/roadmap.md#verification)
+[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v30-mixed-panel-pressure) · [Compare frame timings](docs/performance.md#v35-paired-redraws) · [Review test coverage](docs/roadmap.md#verification)
 
 ## Project and community
 
