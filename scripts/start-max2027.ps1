@@ -10,13 +10,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $exe = Get-Item -LiteralPath "$MaxRoot\3dsmax.exe"
-$plugins = Get-Item -LiteralPath "$root\out\max2027\plugins\v41"
+$plugins = Get-Item -LiteralPath "$root\out\max2027\plugins\v42"
 foreach ($file in 'TectonPattern.dlm','TectonPanelGrid.dlo') {
     if (!(Test-Path -LiteralPath (Join-Path $plugins.FullName $file) -PathType Leaf)) {
         throw "Build $file with scripts/build-max2027.cmd first."
     }
 }
-$config = "$root\out\max2027\tecton-v41.ini"
+$config = "$root\out\max2027\tecton-v42.ini"
 @('[Directories]', "TECTON KIT=$($plugins.FullName)") | Set-Content -LiteralPath $config -Encoding Unicode
 "Session plug-in configuration $config"
 if (!$PrepareOnly) {

@@ -38,7 +38,11 @@ struct HandleTool {
     virtual ~HandleTool() = default;
     virtual void sync(const Handle&) = 0;
 };
+struct HeatStroke {
+    Point a, b, rgb;
+};
 struct Scene {
+    std::function<void(const std::vector<HeatStroke>&)> heatmap;
     std::function<std::shared_ptr<HandleTool>(std::function<void(Handle)>)> arm;
     std::function<bool(unsigned, planar::Ring&)> profile;
     Pick pick;

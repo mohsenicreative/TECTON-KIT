@@ -2716,6 +2716,22 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
                 *baseline == static_cast<PatternMod*>(pb->GetOwner())->revision.load());
     };
     if ((target.stamp || baseline) && (!scene.projected || scene.target)) {
+        scene.heatmap = [target, t, cache,
+                         valid](const std::vector<tectonkit::editor::HeatStroke>& strokes) {
+            if (!valid())
+                return;
+            auto* mod = static_cast<PatternMod*>(target.get()->GetOwner());
+            auto draft = std::make_shared<PatternMod::Overlay>();
+            draft->handle = cache->handle;
+            draft->frame = t;
+            for (const auto& line : strokes)
+                draft->lines.push_back({PatternMod::localPoint(*cache, line.a),
+                                        PatternMod::localPoint(*cache, line.b),
+                                        max_vector(line.rgb)});
+            mod->wireDraws = 0;
+            mod->wire.store(draft);
+            GetCOREInterface()->RedrawViews(t);
+        };
         scene.viewport = [target, t, cache, valid](const tectonkit::PatternGeometry* f) noexcept {
             try {
                 if (f && !valid())

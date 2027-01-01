@@ -228,6 +228,36 @@ QColor heatColor(const Reading& r) {
         return QColor("#627080");
     }
 }
+// Use the same post-falloff readings and colors as the software preview.
+std::vector<HeatStroke> heat_strokes(const PatternGeometry& geometry, const Inspection& trace,
+                                     double size) {
+    std::vector<HeatStroke> lines;
+    constexpr std::size_t budget = 8192;
+    lines.reserve(budget);
+    const auto stride = std::max<std::size_t>(1, (trace.probes.size() + 511) / 512);
+    for (std::size_t i = 0; i < trace.probes.size() && lines.size() + 2 <= budget; i += stride) {
+        const auto& p = trace.probes[i];
+        auto c = heatColor(p.reading);
+        Point color{c.redF(), c.greenF(), c.blueF()};
+        if (p.reading.state == SampleState::rejected || p.reading.state == SampleState::blocked) {
+            const auto [x, y, z] = p.center;
+            lines.push_back({{x - size, y - size, z}, {x + size, y + size, z}, color});
+            lines.push_back({{x - size, y + size, z}, {x + size, y - size, z}, color});
+            continue;
+        }
+        auto limit = std::min(budget, lines.size() + 16);
+        for (auto face = p.first;
+             face < p.end && face < geometry.mesh.triangles.size() && lines.size() < limit;
+             ++face) {
+            auto tri = geometry.mesh.triangles[face];
+            for (int j = 0; j < 3 && lines.size() < limit; ++j)
+                if (geometry.visible[face] & (1 << j))
+                    lines.push_back({geometry.mesh.vertices[tri[j]],
+                                     geometry.mesh.vertices[tri[(j + 1) % 3]], color});
+        }
+    }
+    return lines;
+}
 QPixmap thumbnail(const PatternGeometry& f, const planar::Boundary& rings, bool plan,
                   const Inspection& inspect, bool weights, bool conflicts, bool draft,
                   const PathSettings& path) {
@@ -453,7 +483,9 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse, g.path);
     if (pix.isNull())
         return clear("Too many pieces to preview. Try larger panels.");
-    if (live && scene.viewport)
+    if (live && weights && scene.heatmap)
+        scene.heatmap(heat_strokes(*f, inspection, .08 * std::min(g.width_mm, g.depth_mm)));
+    else if (live && scene.viewport)
         scene.viewport(f);
     image->setPixmap(pix);
     QString summary = QString("%1 panels   /   %2 triangles   /   Gold = cut boundary")
