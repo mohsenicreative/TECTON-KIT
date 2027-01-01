@@ -111,6 +111,49 @@ def probe(log):
     errors = []
     steps = []
 
+    def browse():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle() == "TECTON KIT — Built-in Patterns"]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, browse)
+            else:
+                errors.append("Built-in patterns did not open")
+            return
+        d = dialogs[0]
+        try:
+            assert not d.isModal()
+            cards = d.findChild(QtWidgets.QListWidget)
+            assert cards.count() == 20
+            cards.setCurrentRow(9)
+            sample = d.findChild(QtWidgets.QLabel, "patternSample")
+            assert not sample.pixmap().isNull()
+            assert "95 × 38 mm" in d.findChild(QtWidgets.QLabel, "sampleSize").text()
+            assert d.grab().save(str(folder / "gallery.png"))
+            d.findChild(QtWidgets.QComboBox, "patternFamily").setCurrentIndex(3)
+            assert d.findChild(QtWidgets.QLabel, "matchCount").text() == "3 / 20"
+            d.findChild(QtWidgets.QCheckBox, "compactCards").click()
+            assert cards.currentRow() == 9
+            d.findChild(QtWidgets.QDialogButtonBox).button(
+                QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
+            return
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    rt.execute("$.modifiers[1].depthMM=38")
+    snapshot = rt.execute("$.modifiers[1].patternID")
+    deadline = time.monotonic() + 12
+    QtCore.QTimer.singleShot(100, browse)
+    rt.windows.sendMessage(controls("Built-in Patterns...")[0], 0x00F5, 0, 0)
+    wait_for(lambda: errors or rt.execute("$.modifiers[1].patternID") == 9, "gallery")
+    if errors:
+        raise RuntimeError(errors)
+    rt.execute("max undo")
+    assert rt.execute("$.modifiers[1].patternID") == snapshot
+    rt.execute("$.modifiers[1].depthMM=95")
+    print("Pattern gallery preview, filter, selection and undo passed", file=log)
+
     def exercise():
         dialogs = [
             w for w in app.topLevelWidgets()

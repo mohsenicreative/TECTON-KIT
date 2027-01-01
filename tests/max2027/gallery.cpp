@@ -390,6 +390,31 @@ int main(int argc, char** argv) {
         for (auto* button : group->buttons())
             if (group->buttonRole(button) == QDialogButtonBox::HelpRole)
                 button->click();
+        auto* family = dialog->findChild<QComboBox*>("patternFamily");
+        auto* compact = dialog->findChild<QCheckBox*>("compactCards");
+        auto* zoom = dialog->findChild<QCheckBox*>("sampleZoom");
+        auto* sample = dialog->findChild<QLabel*>("patternSample");
+        auto* count = dialog->findChild<QLabel*>("matchCount");
+        if (!family || !compact || !zoom || !sample || !count || sample->pixmap().isNull())
+            std::abort();
+        const auto original = sample->pixmap().toImage();
+        zoom->click();
+        if (original == sample->pixmap().toImage())
+            std::abort();
+        zoom->click();
+        compact->click();
+        if (list->iconSize().width() != 96 || list->currentRow() != 1)
+            std::abort();
+        compact->click();
+        family->setCurrentIndex(2);
+        if (count->text() != "3 / 20" || list->currentRow() != 7)
+            std::abort();
+        filter->setText("bond");
+        if (ok->isEnabled() || !sample->pixmap().isNull())
+            std::abort();
+        filter->clear();
+        family->setCurrentIndex(0);
+        list->setCurrentRow(9);
         std::vector<QImage> rendered;
         for (int i = 0; i < list->count(); ++i) {
             auto* item = list->item(i);
@@ -399,7 +424,7 @@ int main(int argc, char** argv) {
                 std::abort();
             rendered.push_back(image);
             filter->setText(item->text());
-            if (!ok->isEnabled() || list->currentRow() != i)
+            if (!ok->isEnabled() || list->currentRow() != i || sample->pixmap().isNull())
                 std::abort();
         }
         filter->setText("no matches");
@@ -415,6 +440,18 @@ int main(int argc, char** argv) {
     QTimer::singleShot(0, [] { editor::current.data()->reject(); });
     if (gallery::choose(PatternId::aligned, 0) != PatternId::legacy)
         return 2;
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        auto* sample = d->findChild<QLabel*>("patternSample");
+        if (!sample || !sample->pixmap().isNull() || sample->text().isEmpty())
+            std::abort();
+        d->findChild<QListWidget*>()->setCurrentRow(0);
+        if (sample->pixmap().isNull())
+            std::abort();
+        d->reject();
+    });
+    if (gallery::choose(PatternId::herringbone, 1, {75, 120, 3, 45}) != PatternId::legacy)
+        return 3;
     EdgeSettings edges;
     QTimer::singleShot(0, [] {
         auto* d = editor::current.data();
@@ -456,6 +493,14 @@ int main(int argc, char** argv) {
         auto* radius = dialog->findChild<QDoubleSpinBox*>("Radius (mm)");
         if (!radius->isHidden() || before.isNull())
             std::abort();
+        for (auto name : {"bend", "corner"}) {
+            auto* combo = dialog->findChild<QComboBox*>(name);
+            if (!combo || combo->count() != 3)
+                std::abort();
+            for (int i = 0; i < 3; ++i)
+                if (combo->itemIcon(i).isNull())
+                    std::abort();
+        }
         dialog->findChild<QComboBox*>("corner")->setCurrentIndex(2);
         dialog->findChild<QComboBox*>("alignment")->setCurrentIndex(2);
         radius->setValue(340);
@@ -484,6 +529,14 @@ int main(int argc, char** argv) {
             QApplication::processEvents();
             if (!dialog->grab().save(qEnvironmentVariable("TK_PATH_CAPTURE")))
                 std::abort();
+        }
+        for (auto name : {"bend", "corner"}) {
+            auto* combo = dialog->findChild<QComboBox*>(name);
+            if (!combo || combo->count() != 3)
+                std::abort();
+            for (int i = 0; i < 3; ++i)
+                if (combo->itemIcon(i).isNull())
+                    std::abort();
         }
         dialog->findChild<QComboBox*>("corner")->setCurrentIndex(2);
         dialog->accept();
