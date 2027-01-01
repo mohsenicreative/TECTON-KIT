@@ -44,6 +44,8 @@ struct Hit {
     Point normal{0, 0, 1};
     std::size_t id = SIZE_MAX;
     bool multiple = false;
+    std::size_t other = SIZE_MAX;
+    bool junction = false;
 };
 // Median BVH over projected triangles. Equal distances favor the original face order.
 struct Index {
@@ -52,6 +54,61 @@ struct Index {
     std::vector<Face> faces;
     std::vector<Point> normals;
     std::vector<Box> boxes;
+    std::vector<Point> folded;
+    // Positive-area overlap in developed coordinates. An edge or vertex contact
+    // alone is legitimate. Test both triangles' axes with a distance tolerance.
+    bool collision(const Face& a, const Face& b) const {
+        auto separates = [&](const Face& p, const Face& q) {
+            auto u = mesh.triangles[p.id], v = mesh.triangles[q.id];
+            double sign = cross(p.u, p.v).z > 0 ? 1 : -1;
+            for (int k = 0; k < 3; ++k) {
+                auto x = mesh.vertices[u[k]], edge = sub(mesh.vertices[u[(k + 1) % 3]], x);
+                double tolerance = 1e-8 * len(edge);
+                bool outside = true;
+                for (auto j : v)
+                    if (sign * cross(edge, sub(mesh.vertices[j], x)).z > tolerance)
+                        outside = false;
+                if (outside)
+                    return true;
+            }
+            return false;
+        };
+        return !separates(a, b) && !separates(b, a);
+    }
+    bool check_chart(ProjectionReport& report, Inspection* inspect, size_t& work) const {
+        for (size_t i = 0; i < faces.size(); ++i) {
+            checkpoint(inspect, i);
+            auto& a = faces[i];
+            Box bounds;
+            for (auto v : mesh.triangles[a.id])
+                bounds.include(mesh.vertices[v]);
+            auto visit = [&](auto&& self, size_t node) -> bool {
+                if (!work)
+                    return false;
+                checkpoint(inspect, --work);
+                auto& box = boxes[node];
+                if (box.end <= i + 1 || bounds.r <= box.x || bounds.x >= box.r ||
+                    bounds.t <= box.y || bounds.y >= box.t)
+                    return true;
+                if (box.right)
+                    return self(self, node + 1) && self(self, box.right);
+                for (size_t j = std::max(i + 1, box.first); j < box.end; ++j) {
+                    if (!work)
+                        return false;
+                    --work;
+                    if (collision(a, faces[j])) {
+                        report.overlap_a = std::min(a.id, faces[j].id) + 1;
+                        report.overlap_b = std::max(a.id, faces[j].id) + 1;
+                        return false;
+                    }
+                }
+                return true;
+            };
+            if (!visit(visit, 0))
+                return false;
+        }
+        return true;
+    }
     Index(const Mesh& m, const ConformSettings& p) : mesh(m), settings(p) {}
     std::size_t build(std::size_t first, std::size_t end, Inspection* inspect) {
         if (end - first >= 4096)
@@ -139,6 +196,14 @@ struct Index {
             auto z = f.a.z + f.u.z * u + f.v.z * v;
             if (hit.id != SIZE_MAX && std::abs(z - hit.z) > 1e-6)
                 hit.multiple = true;
+            // Collect the two planes at an exact shared crease. A junction of
+            // three or more distinct planes retains the ordinary face tie break.
+            if (!folded.empty() && hit.id != SIZE_MAX &&
+                len(sub(folded[hit.id], folded[f.id])) > 1e-7) {
+                if (hit.other != SIZE_MAX && len(sub(folded[hit.other], folded[f.id])) > 1e-7)
+                    hit.junction = true;
+                hit.other = f.id < hit.id ? hit.id : f.id;
+            }
             if (std::pair{std::abs(z), f.id} >= std::pair{std::abs(hit.z), hit.id})
                 continue;
             hit.z = z;
@@ -321,6 +386,18 @@ struct Basis {
     Point place(Point p, std::size_t id) const {
         return frames.empty() || id == SIZE_MAX ? p : frames[id].place(p);
     }
+    Point deform(Point p, const Hit& hit, double offset) const {
+        double distance = p.z + offset;
+        if (hit.other != SIZE_MAX && !hit.junction) {
+            auto a = frames[hit.id].z, b = frames[hit.other].z;
+            double denominator = 1 + dot(a, b);
+            // Intersect the two offset planes. Cap near-foldback amplification.
+            if (denominator >= .125)
+                return add(place({p.x, p.y, hit.z}, hit.id),
+                           mul(add(a, b), distance / denominator));
+        }
+        return place(add({p.x, p.y, hit.z}, mul(hit.normal, distance)), hit.id);
+    }
     bool flatten(TargetMesh& t, const Mesh& m, bool selected, Inspection* inspect) {
         using Edge = std::pair<unsigned, unsigned>;
         std::map<Edge, std::size_t> owners;
@@ -362,9 +439,10 @@ struct Basis {
             if (!(len(normal) > 1e-10))
                 return false;
             auto n = unit(normal.z < 0 ? mul(normal, -1) : normal);
-            if (n.z < 1e-6)
-                return false;
-            auto x = unit({n.z, 0, -n.x}), y = cross(n, x);
+            // A vertical seed has no useful XY projection. Use the horizontal
+            // tangent of its plane and preserve winding for the sheet normal.
+            auto x = std::abs(n.z) < 1e-6 ? unit({-n.y, n.x, 0}) : unit({n.z, 0, -n.x});
+            auto y = cross(n, x);
             for (auto k : tri) {
                 if (known[k])
                     return false;
@@ -474,6 +552,17 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         if (!prepared->index.init(p.preserve ? prepared->flat : prepared->source, report, inspect))
             return FloorError::invalid_target;
+        if (p.preserve) {
+            size_t work = 32000000;
+            if (!prepared->index.check_chart(report, inspect, work))
+                return report.overlap_a ? FloorError::invalid_target : FloorError::work_limit;
+            if (p.align && p.smooth) {
+                auto& folded = prepared->index.folded;
+                folded.reserve(prepared->basis.frames.size());
+                for (auto& frame : prepared->basis.frames)
+                    folded.push_back(frame.z);
+            }
+        }
         prepared->ignored = report.ignored;
         if (cfg.exact && !perimeter(prepared->index, prepared->mask, inspect))
             return FloorError::invalid_target;
@@ -586,8 +675,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                                 break;
                             }
                             auto sample = [&](Hit h, Point pt) {
-                                return basis.place(
-                                    add({pt.x, pt.y, h.z}, mul(h.normal, pt.z + p.offset)), h.id);
+                                return basis.deform(pt, h, p.offset);
                             };
                             if (len(sub(sample(mid, mul(add(a, b), .5)),
                                         mul(add(sample(u, a), sample(v, b)), .5))) > p.tolerance) {
@@ -624,8 +712,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                         distant = true;
                         break;
                     }
-                    v = basis.place(add({v.x, v.y, hit.z}, mul(hit.normal, p.offset + v.z)),
-                                    hit.id);
+                    v = basis.deform(v, hit, p.offset);
                 } else {
                     v = add(add(center, mul(n, p.offset + v.z)),
                             add(mul(x, v.x - center.x), mul(y, v.y - center.y)));

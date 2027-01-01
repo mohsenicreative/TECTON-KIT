@@ -30,6 +30,8 @@ struct ProjectionReport {
     std::vector<ProjectionMark> marks;
     std::size_t refined = 0;
     bool reused = false;
+    // One-based source face IDs. Zero means no chart collision was found.
+    std::size_t overlap_a = 0, overlap_b = 0;
     std::size_t faces = 0, ignored = 0, placed = 0, missed = 0, distant = 0, multiple = 0;
 };
 [[nodiscard]] FloorResult conform(const planar::Boundary&, const PanelPattern&, const TargetMesh&,
