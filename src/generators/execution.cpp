@@ -459,7 +459,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     decltype(todo){}.swap(todo);
     if (stride == 1)
         std::vector<Job>{}.swap(jobs);
-    size_t demand = 0;
+    size_t demand = 0, smallest = SIZE_MAX, largest = 0;
     auto remaining = maxWork;
     // Validate the aggregate (including hits) before allocating the merged mesh.
     // Each piece already owns its arrays. Their combined sizes fit the address space.
@@ -475,6 +475,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             budget -= item->cost;
             remaining -= item->work;
             demand += item->footprint;
+            smallest = std::min(smallest, item->footprint);
+            largest = std::max(largest, item->footprint);
             const auto& f = item->floor;
             vertices += f.mesh.vertices.size();
             faces += f.mesh.triangles.size();
@@ -514,16 +516,24 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         // two sets of changing pieces when a stable candidate is farther away.
         const auto start = history ? old->exploration % width : 0;
         next->exploration = (start + 1) % width;
-        for (int pass = history ? 0 : 1; pass <= (history ? 2 : 1); ++pass) {
+        // Keep room for both light and heavy panels. When footprints differ
+        // substantially, spend up to half the available bytes on small pieces
+        // in history order. Return all unused space to the normal selection.
+        const auto available = run.cache_limit - run.stats.retained;
+        const auto compactLimit = run.stats.retained + available / 2;
+        const bool mixed = smallest <= largest / 2;
+        auto select = [&](int pass, bool compact) {
+            const auto limit = compact ? compactLimit : run.cache_limit;
             for (size_t offset = 0; offset < width; ++offset) {
                 if (run.cancelled())
-                    return FloorError::cancelled;
-                if (run.cache_limit - run.stats.retained < sizeof(Piece))
+                    return false;
+                if (limit - run.stats.retained < sizeof(Piece))
                     break;
                 const auto slot = pass == 1 ? (offset + start) % width : offset;
                 for (size_t i = slot; i < results.size(); i += width) {
                     const auto& item = results[i];
-                    if (!item || item->footprint > run.cache_limit - run.stats.retained)
+                    if (!item || next->pieces[i] || item->footprint > limit - run.stats.retained ||
+                        (compact && item->footprint > smallest + smallest / 2))
                         continue;
                     const auto priority = !history || !old->pieces[i] ? 1
                                           : item == old->pieces[i]    ? 0
@@ -534,7 +544,12 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                     run.stats.retained += item->footprint;
                 }
             }
-        }
+            return true;
+        };
+        for (int round = mixed ? 0 : 1; round < 2; ++round)
+            for (int pass = history ? 0 : 1; pass <= (history ? 2 : 1); ++pass)
+                if (!select(pass, round == 0))
+                    return FloorError::cancelled;
     }
     // A page can slice face-aligned channels. Surface maps stay panel-local.
     const bool pageable = stride == 1 && (!normals || normals == faces) &&
