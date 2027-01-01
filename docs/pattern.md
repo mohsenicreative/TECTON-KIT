@@ -1,4 +1,4 @@
-# Tecton Pattern v41
+# Tecton Pattern v42
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -106,13 +106,32 @@ Viewport wires also work in Built-in Patterns, Pattern Editor, Repeat & Clipping
 
 ![Gold rotation ring and cyan origin cross over a panel layout in the Top viewport](images/viewport-handles.png)
 
-The controls sit in the source plane, including when the cyan wires follow a sloped mesh. In an edge-on view the pointer ray can miss that plane. Use another view or the numeric fields. If the origin lies outside the viewport, zoom out or reset the draft.
+The layout ring changes size as you zoom. On a mesh it tilts to the nearest eligible triangle beneath the origin, within projection reach. The ring extends along that triangle’s plane across the entire handle. If there is no matching face it returns to the source plane. Offsets and angles stay in the source U/V coordinates. Switch views if you are looking edge-on at the editing plane.
+
+### Edit several objects
+
+Open **Layout Studio** on the pattern that will serve as the reference. The default **Active modifier only** scope leaves other independent modifiers untouched.
+
+1. Choose **Match active origin and angle** to copy the three final field values, or **Apply relative changes** to add your edits to each captured layout.
+2. While the dialog is open, select additional objects in Max and click **Capture selection**. Only objects with Tecton Pattern at the top of the object stack qualify. Check the modifier and skipped counts. The original modifier is always included.
+3. Edit the layout. The preview shows the original modifier only. **Apply Layout** commits the group in one undo step. Changing the selection after capture does not change the group. Capture again to update it.
+
+For example, if U starts at 0 mm on the active modifier and 40 mm on another, moving the active origin to 25 mm results in 25 mm on both in match mode. Relative mode produces 25 mm and 65 mm. The values are local to each layout. Panel dimensions, placement modes, layers and materials are unchanged.
+
+**Shared modifiers affect all their instances**, even unselected ones. A shared modifier receives each change once. If a captured modifier changes, its stack is replaced or a relative edit exceeds a field limit, the group is rejected. Review the values and recapture the selection.
+
+![Layout Studio showing a captured selection and the match option](images/selection.png)
 
 ### Influence handles
 
-Open **Influence Layers** and select a grid, pivot or spline layer. Choose the surface frame and UV or 3D projection. For a pivot or spline, pick a valid source first. Click **Edit period in viewport** for a grid or **Edit radius in viewport** for a distance layer. Drag the gold ring and watch the numeric value and preview. Hold **Shift** to snap to 10 mm. Use **Apply** to commit.
+Open **Influence Layers** and select a grid, pivot or spline layer. Choose **Surface** or **World** and the projection plane. In 3D mode the ring lies in UV or XY through the anchor. For unwrapped paths, use the world frame or edit the local values numerically.
 
-The grid ring measures one period from the source origin. A pivot ring centers on the object or helper pivot. A spline ring measures reach from its first guide point. These are distance controls. Use **Influence Weights** to inspect the full field. Switching layers or changing the source disarms the handle. World coordinates, other axis pairs, camera depth and unwrapped path layers retain numeric controls.
+- **Edit period in viewport** controls one grid period from the frame origin. **Edit reach in viewport** controls radius from a pivot or the first point of a spline. Drag the gold ring. Hold **Shift** to snap to 10 mm. These rings retain physical scale as you zoom.
+- For pivot and spline layers, enable **Drag falloff rings instead of radius**. The outer orange ring adjusts the start threshold. The inner blue ring adjusts the end. Drag from the center if the end is 100%. Hold **Shift** for five percentage points. At a 100 mm radius, 25% start and 75% end place the rings 75 mm and 25 mm from the anchor.
+- Enable **Viewport** and **Influence Weights** for a sampled wire heatmap. Blue indicates zero weight, green the midpoint and red full weight. Gray marks skipped panels. Crosses identify rejected or blocked samples. The heatmap samples up to 512 panels and 8,192 segments. The spline ring measures a radius from one point. The heatmap shows the effect along the guide.
+- Changing the source, frame, projection or layer disarms the handle. Use **Apply** to commit. Camera depth remains numeric.
+
+![Spline influence preview with a 25 to 75 percent falloff](images/falloff.png)
 
 ### Projected drafts
 

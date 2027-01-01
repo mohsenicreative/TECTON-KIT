@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Viewport & Performance** on Tecton Pattern v41. Start with **Progressive**, a **Box Limit** or **Sample Limit** of 256, **CPU Threads** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Viewport & Performance** on Tecton Pattern v42. Start with **Progressive**, a **Box Limit** or **Sample Limit** of 256, **CPU Threads** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 

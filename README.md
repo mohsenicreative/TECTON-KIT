@@ -21,9 +21,9 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Pa
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v41** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v42** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
-**New in v41** · [Move and rotate patterns in the viewport](docs/pattern.md#edit-in-the-viewport). Preview panels on a sloping mesh, then drag an [influence handle](docs/pattern.md#influence-handles) to adjust grid spacing or the reach of a spline or helper. Apply when the layout looks right.
+**New in v42** · [Edit several layouts together](docs/pattern.md#edit-several-objects) while preserving their relative offsets. The layout ring follows sloped faces. Adjust [world-space influence and falloff](docs/pattern.md#influence-handles), and see the weights on panels in the viewport.
 
 [![Layout Studio in 3ds Max with a 30 degree rotation and two origin offsets](docs/images/studio.png)](docs/pattern.md#layout-studio)
 
