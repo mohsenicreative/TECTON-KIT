@@ -30,7 +30,7 @@ class WorkerPool {
     std::vector<std::jthread> threads;
     Ticket* head = nullptr;
     unsigned active = 0;
-    bool stopping = false;
+    bool stopping = false, stopped = false;
     void serve() {
         std::unique_lock lock(mutex);
         for (;;) {
@@ -52,6 +52,10 @@ class WorkerPool {
     ~WorkerPool() { shutdown(); }
     void shutdown() {
         std::unique_lock lock(mutex);
+        if (stopping) {
+            done.wait(lock, [&] { return stopped; });
+            return;
+        }
         stopping = true;
         ready.notify_all();
         done.wait(lock, [&] { return active == 0; });
@@ -60,6 +64,8 @@ class WorkerPool {
             thread.join();
         lock.lock();
         threads.clear();
+        stopped = true;
+        done.notify_all();
     }
     unsigned size() {
         std::lock_guard lock(mutex);
@@ -121,7 +127,7 @@ WorkerPool& pool() {
 struct Piece {
     detail::Job job;
     Floor floor;
-    std::size_t cost = 0, work = 0;
+    std::size_t cost = 0, work = 0, footprint = 0;
 };
 template <class T> std::size_t storage(const std::vector<T>& v) { return v.capacity() * sizeof(T); }
 std::size_t bytes(const Mesh& m) { return storage(m.vertices) + storage(m.triangles); }
@@ -358,6 +364,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     }
     run.stats.sampled = stride > 1;
     for (std::size_t i = 0; i < jobs.size(); ++i) {
+        if (i % 256 == 0 && run.cancelled())
+            return FloorError::cancelled;
         if (!jobs[i].active || (activeIndex++ % stride) != 0)
             continue;
         if (replay && jobs[i].ring.empty()) {
@@ -391,6 +399,10 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 for (auto j = base; j < std::min(todo.size(), base + 8); ++j) {
                     if (error.load() >= 0)
                         return;
+                    if (run.stop.stop_requested()) {
+                        fail(FloorError::cancelled);
+                        return;
+                    }
                     auto i = todo[j];
                     auto piece = std::make_shared<Piece>();
                     piece->job = std::move(jobs[i]);
@@ -400,6 +412,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                         fail(reason);
                         return;
                     }
+                    piece->footprint =
+                        sizeof(Piece) + storage(piece->job.ring) + bytes(piece->floor) + 32;
                     piece->cost = budget - bytesLeft;
                     piece->work = maxWork - workLeft;
                     if (cost.fetch_add(piece->cost) > bytesLeft) {
@@ -439,6 +453,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     if (error.load() >= 0)
         return FloorError(error.load());
     run.stats.generated = todo.size();
+    size_t demand = 0;
     auto remaining = maxWork;
     // Validate the aggregate (including hits) before allocating the merged mesh.
     // Each piece already owns its arrays. Their combined sizes fit the address space.
@@ -453,6 +468,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 return FloorError::work_limit;
             budget -= item->cost;
             remaining -= item->work;
+            demand += item->footprint;
             const auto& f = item->floor;
             vertices += f.mesh.vertices.size();
             faces += f.mesh.triangles.size();
@@ -473,7 +489,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     out.smoothing.reserve(smoothing);
     out.rim_chart.reserve(rim);
     std::shared_ptr<PanelCache> next;
-    if (run.cache_limit) {
+    if (run.cache_limit / sizeof(results[0]) >= results.size() && run.cache_limit) {
         next = std::make_shared<PanelCache>(g, b, run.cache_limit);
         next->pieces.resize(results.size());
         auto n = next->footprint();
@@ -481,6 +497,24 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             next.reset();
         else
             run.stats.retained = n;
+    }
+    // When only a subset fits, visit one slot per region in each round.
+    // Output and page assembly still follow the original layout order.
+    if (next && stride == 1 && demand > run.cache_limit - run.stats.retained) {
+        const auto width = (results.size() + 63) / 64;
+        for (size_t offset = 0; offset < width; ++offset) {
+            if (run.cancelled())
+                return FloorError::cancelled;
+            if (run.cache_limit - run.stats.retained < sizeof(Piece))
+                break;
+            for (size_t i = offset; i < results.size(); i += width) {
+                const auto& item = results[i];
+                if (item && item->footprint <= run.cache_limit - run.stats.retained) {
+                    next->pieces[i] = item;
+                    run.stats.retained += item->footprint;
+                }
+            }
+        }
     }
     // A page can slice face-aligned channels. Surface maps stay panel-local.
     const bool pageable = stride == 1 && (!normals || normals == faces) &&
@@ -517,12 +551,10 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 accumulate_counts(out, item->floor);
             } else
                 append(out, item->floor);
-            if (next) {
-                auto n = sizeof(Piece) + storage(item->job.ring) + bytes(item->floor) + 32;
-                if (n <= run.cache_limit - run.stats.retained) {
-                    next->pieces[i] = item;
-                    run.stats.retained += n;
-                }
+            if (next && !next->pieces[i] &&
+                item->footprint <= run.cache_limit - run.stats.retained) {
+                next->pieces[i] = item;
+                run.stats.retained += item->footprint;
             }
         }
         // Preserve matching, unshown panels so a coarse pass cannot evict an
@@ -530,7 +562,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         if (!results[i] && next && stride > 1 && old && i < old->pieces.size() && old->pieces[i] &&
             old->pieces[i]->job == jobs[i]) {
             auto& saved = old->pieces[i];
-            auto n = sizeof(Piece) + storage(saved->job.ring) + bytes(saved->floor) + 32;
+            auto n = saved->footprint;
             if (n <= run.cache_limit - run.stats.retained) {
                 next->pieces[i] = saved;
                 run.stats.retained += n;
@@ -540,7 +572,12 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             trace.probes[i].first = first;
             trace.probes[i].end = faceCursor;
         }
+        if (next && next->pieces[i])
+            run.stats.last_retained_slot = i + 1;
+        results[i].reset();
     }
+    if (run.cancelled())
+        return FloorError::cancelled;
     if (!out.occupied_tiles)
         return FloorError::empty;
     if (!valid_triangles(out.mesh))
@@ -570,8 +607,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                         complete = false;
                         break;
                     }
-                    v += results[k]->floor.mesh.vertices.size();
-                    t += results[k]->floor.mesh.triangles.size();
+                    v += next->pieces[k]->floor.mesh.vertices.size();
+                    t += next->pieces[k]->floor.mesh.triangles.size();
                 }
                 if (!complete)
                     break;
@@ -671,6 +708,7 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
         (!f.normals.empty() && f.normals.size() != count) ||
         (!f.smoothing.empty() && f.smoothing.size() != count))
         return FloorError::invalid_mesh;
+    out.placements.reserve(std::min({trace.probes.size(), limit, size_t(panel_candidate_limit)}));
     std::map<std::size_t, std::vector<std::size_t>> buckets;
     std::size_t face = 0, surface = 0, previous = 0;
     for (auto& probe : trace.probes) {
@@ -776,6 +814,10 @@ std::variant<Floor, FloorError> proxies(const Floor& f, const Inspection& trace,
     if (!n)
         return FloorError::empty;
     auto step = (std::size_t(n) + cap - 1) / cap;
+    const auto boxes = (std::size_t(n) + step - 1) / step;
+    out.mesh.vertices.reserve(boxes * 8);
+    out.mesh.triangles.reserve(boxes * 12);
+    out.visible.reserve(boxes * 12);
     std::size_t left = std::size_t(n), group = 0, cursor = 0;
     Point low{}, high{};
     for (auto& p : trace.probes) {
