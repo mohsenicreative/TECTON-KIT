@@ -304,6 +304,12 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     choices->addWidget(new QLabel("Also match"));
     for (auto* box : {pattern, dimensions, distribution})
         choices->addWidget(box);
+    auto* links = new QComboBox;
+    links->setObjectName("layerSharing");
+    links->addItems({"Keep layer links", "Follow active layers", "Restore local layers"});
+    links->setToolTip("Changes apply to captured peers. Linking preserves their local layers for "
+                      "later restoration.");
+    choices->addWidget(links);
     root->addWidget(sync);
     sync->hide();
     root->addWidget(report);
@@ -337,6 +343,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
         }
         if (scene.validateLayout) {
             settings.mode = scope->currentIndex();
+            settings.layers = settings.mode ? links->currentIndex() : 0;
             settings.pattern = settings.mode && pattern->isChecked();
             settings.size = settings.mode && dimensions->isChecked();
             settings.distribution = settings.mode && distribution->isChecked();

@@ -26,5 +26,13 @@
     if pat.lastEvaluation != -14 or pat.lastLayerIssue!=5 do throw "Redo deletion"
     pat.layerMuted[5]=1
     if abs (room.max.z/mm-10)>0.02 do throw "Mute missing"
+    local primary=getNodeByName "TK_Source"
+    local follower=getNodeByName "TK_Follower"
+    local peer=follower.modifiers[1]
+    if peer.layerSource!=primary or abs(follower.max.z/mm-45)>0.02 do throw "Shared layers reopen"
+    undo "Detach layers" on (peer.layerSource=undefined)
+    if abs(follower.max.z/mm-15)>0.02 do throw "Restore local layers"
+    max undo
+    if abs(follower.max.z/mm-45)>0.02 do throw "Undo restore local layers"
     format "TECTON_PASS layers-reopen z=%\n" (room.max.z/mm)
 )

@@ -13,7 +13,9 @@
 #include <AssetManagement/AssetUser.h>
 #include <MeshNormalSpec.h>
 #include <QCoreApplication>
+#include <QLabel>
 #include <QThread>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <atomic>
 #include <bitmap.h>
@@ -231,7 +233,8 @@ enum Field {
     checkReuse,
     markedEdges,
     draftLines,
-    draftDraws
+    draftDraws,
+    layerSource
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -262,7 +265,7 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,20,0,11,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,21,0,11,
     0,ID_PATH,IDS_PATH,0,0,&dialog,
     1,ID_PANEL,IDS_TITLE,0,0,&dialog,
     2,ID_LAYOUT,IDS_LAYOUT,0,APPENDROLL_CLOSED,&dialog,
@@ -373,6 +376,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
         p_default,0,p_range,0,100,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,VAR_EDIT,VAR_SPIN,1.0f,p_end,
     rotation_id,L"patternAngle",TYPE_FLOAT,P_ANIMATABLE,IDS_ANGLE,
         p_default,0.0f,p_range,-360000.0f,360000.0f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,ANGLE_EDIT,ANGLE_SPIN,0.5f,p_end,
+    layerSource,L"layerSource",TYPE_INODE,0,IDS_LAYERS,p_end,
     layerType,L"layerType",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
     layerOrder,L"layerOrder",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
     layerMuted,L"layerMuted",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
@@ -1041,6 +1045,22 @@ Row read_row(IParamBlock2& pb, TimeValue t, int i) {
     r.move = vector_mm(pb.GetPoint3(layerMoveMM, t, i), 1);
     r.turn = vector_mm(pb.GetPoint3(layerTurn, t, i), 1);
     return r;
+}
+Modifier* top_pattern(INode* node) {
+    auto* obj = node ? node->GetObjectRef() : nullptr;
+    if (!obj || obj->SuperClassID() != GEN_DERIVOB_CLASS_ID)
+        return nullptr;
+    auto* stack = static_cast<IDerivedObject*>(obj);
+    auto* mod = stack->NumModifiers() ? stack->GetModifier(0) : nullptr;
+    return mod && mod->ClassID() == patternClassId ? mod : nullptr;
+}
+IParamBlock2* layer_block(IParamBlock2& pb, TimeValue t) {
+    auto* source = pb.GetINode(layerSource, t);
+    if (!source)
+        return &pb;
+    auto* mod = top_pattern(source);
+    auto* data = mod ? mod->GetParamBlock(0) : nullptr;
+    return data && data != &pb && !data->GetINode(layerSource, t) ? data : nullptr;
 }
 std::vector<Row> read_rows(IParamBlock2& pb, TimeValue t) {
     std::vector<Row> rows;
@@ -1821,7 +1841,12 @@ class PatternMod final : public Modifier {
         if (!options.repeat.valid())
             return repeat_error;
         options.angle_degrees = block->GetFloat(rotation_id, t, valid);
-        auto rows = read_rows(*block, t);
+        auto* layers = layer_block(*block, t);
+        if (!layers)
+            return layer_error;
+        if (layers != block)
+            valid &= Interval(t, t);
+        auto rows = read_rows(*layers, t);
         int index = 0;
         if (!node)
             node = GetNodeFromModContext(&context, index);
@@ -1833,7 +1858,7 @@ class PatternMod final : public Modifier {
             input.store(snapshot);
         if (!rows.empty()) {
             int issue = 0;
-            if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack, false,
+            if (!snapshot_layers(*layers, t, node, axis, z, scale, rows, options.stack, false,
                                  &issue)) {
                 layerIssue = issue;
                 return layer_error;
@@ -2429,14 +2454,9 @@ struct LayoutGroup {
     std::vector<Member> members;
     std::vector<std::pair<unsigned, AnimHandle>> bindings;
     tectonkit::editor::LayoutOptions settings;
-    static PatternMod* top(INode* node) {
-        auto* obj = node ? node->GetObjectRef() : nullptr;
-        if (!obj || obj->SuperClassID() != GEN_DERIVOB_CLASS_ID)
-            return nullptr;
-        auto* stack = static_cast<IDerivedObject*>(obj);
-        auto* mod = stack->NumModifiers() ? stack->GetModifier(0) : nullptr;
-        return mod && mod->ClassID() == patternClassId ? static_cast<PatternMod*>(mod) : nullptr;
-    }
+    unsigned sourceHandle = 0;
+    static PatternMod* top(INode* node) { return static_cast<PatternMod*>(top_pattern(node)); }
+    INode* source() const { return GetCOREInterface()->GetINodeByHandle(sourceHandle); }
     std::wstring capture(bool include) try {
         members.resize(1);
         bindings.clear();
@@ -2493,6 +2513,15 @@ struct LayoutGroup {
         for (const auto& m : members) {
             if (!m.target.get())
                 return L"A modifier or frame changed. Reload or capture the selection again.";
+            if (settings.layers == 1 && &m != &members.front()) {
+                auto* board = source();
+                auto* first = members.front().target.get();
+                if (!first || !board || top(board) != first->GetOwner() ||
+                    first->GetINode(layerSource, m.target.frame))
+                    return L"Choose an active topmost pattern with local influence layers.";
+                if (!can_reference(board, m.target.get()))
+                    return L"Linking these layers would create a dependency cycle.";
+            }
             auto next = values(m, g);
             if (!(std::abs(next.u) <= 100000 && std::abs(next.v) <= 100000 &&
                   std::abs(next.angle) <= 360000))
@@ -2507,10 +2536,21 @@ struct LayoutGroup {
         edit_control(t, L"Edit pattern layout", [&] {
             bool changed = false;
             for (auto& m : members) {
-                auto* pb = m.target.get();
+                // An earlier write in this hold may invalidate a linked peer's revision.
+                auto* pb = Target{m.target.owner, m.target.block}.get();
                 if (!pb)
                     return false;
                 const bool active = &m == &members.front();
+                if (!active && settings.layers) {
+                    auto* master = settings.layers == 1 ? source() : nullptr;
+                    if (settings.layers == 1 && !master)
+                        return false;
+                    if (pb->GetINode(layerSource, t) != master) {
+                        if (!pb->SetValue(layerSource, t, master))
+                            return false;
+                        changed = true;
+                    }
+                }
                 const bool pattern = active ? settings.loaded : settings.pattern;
                 const bool size = active ? settings.loaded : settings.size;
                 const bool distribution = active ? settings.loaded : settings.distribution;
@@ -2806,7 +2846,10 @@ class MotifTools final : public FPStaticInterface {
         auto* dest = to->GetParamBlock(0);
         if (!src || !dest)
             return FALSE;
-        auto rows = layer_draft(*src, t);
+        auto* source = layer_block(*src, t);
+        if (!source || dest->GetINode(layerSource, t))
+            return false;
+        auto rows = layer_draft(*source, t);
         Target target{Animatable::GetHandleByAnim(to), Animatable::GetHandleByAnim(dest)};
         return commit_layers(target, t, rows).empty();
     } catch (...) {
@@ -2932,8 +2975,9 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     scene.options = cache->options;
     scene.rings = cache->rings;
     auto* node = GetCOREInterface()->GetINodeByHandle(cache->handle);
-    scene.available = snapshot_layers(pb, t, node, cache->axis, cache->z, cache->scale,
-                                      read_rows(pb, t), scene.options.stack);
+    auto* data = layer_block(pb, t);
+    scene.available = data && snapshot_layers(*data, t, node, cache->axis, cache->z, cache->scale,
+                                              read_rows(*data, t), scene.options.stack);
     scene.resolve = [target, t, cache](const std::vector<Row>& rows, tectonkit::LayerStack& stack) {
         auto* current = target.get();
         return current &&
@@ -2943,6 +2987,30 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     return scene;
 }
 void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
+    if (auto* source = pb.GetINode(layerSource, t)) {
+        auto handle = source->GetHandle();
+        QDialog sharingDialog;
+        sharingDialog.setWindowTitle("TECTON KIT — Shared influences");
+        auto* layout = new QVBoxLayout(&sharingDialog);
+        auto* label =
+            new QLabel(QString("Layers follow %1. Edit the source pattern to change them.")
+                           .arg(QString::fromWCharArray(source->GetName())));
+        label->setTextFormat(Qt::PlainText);
+        layout->addWidget(label);
+        if (!layer_block(pb, t))
+            label->setText("Source unavailable. Restore local layers or repair the source stack.");
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+        buttons->addButton("Restore local layers", QDialogButtonBox::AcceptRole);
+        layout->addWidget(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &sharingDialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &sharingDialog, &QDialog::reject);
+        if (tectonkit::editor::run(sharingDialog) == QDialog::Accepted && target.get() &&
+            !theHold.Holding() && GetCOREInterface()->GetTime() == t &&
+            pb.GetINode(layerSource, t) && pb.GetINode(layerSource, t)->GetHandle() == handle)
+            edit_control(t, L"Restore local influence layers",
+                         [&] { return pb.SetValue(layerSource, t, static_cast<INode*>(nullptr)); });
+        return;
+    }
     auto* current = &pb;
     while (current) {
         auto rows = layer_draft(*current, t);
@@ -2963,7 +3031,8 @@ void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
                 auto* dest = target.get();
                 if (!dest)
                     return L"The modifier was removed. Cancel this draft.";
-                if (GetCOREInterface()->GetTime() != t || baseline != layer_draft(*dest, t))
+                if (dest->GetINode(layerSource, t) || GetCOREInterface()->GetTime() != t ||
+                    baseline != layer_draft(*dest, t))
                     return L"Frame or layers changed. Reload layers before editing further.";
                 auto result = commit_layers(target, t, draft);
                 if (result.empty()) {
@@ -3017,6 +3086,8 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
             draft.origin_v_mm = v;
             draft.angle_degrees = a;
             LayoutGroup group;
+            if (auto input = static_cast<PatternMod*>(pb->GetOwner())->input.load())
+                group.sourceHandle = input->handle;
             group.members.push_back({target, u, v, a});
             scene.captureSelection = [&](bool include) { return group.capture(include); };
             scene.validateLayout = [&](const tectonkit::PanelPattern& g,

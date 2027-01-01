@@ -172,6 +172,20 @@
         at time 10f (if abs(rightBoard.max.z/mm-40)>0.02 or abs(leftBoard.max.z/mm-10)>0.02 do throw "Instance end")
         at time 0f (if abs(leftBoard.max.z/mm-40)>0.02 or abs(rightBoard.max.z/mm-10)>0.02 do throw "Instance start")
     )
+    local primary=rectangle name:"TK_Source" width:(400*mm) length:(400*mm)
+    local follower=rectangle name:"TK_Follower" width:(400*mm) length:(400*mm)
+    local master=makePattern widthMM:95 depthMM:95 thicknessMM:10 gapMM:5
+    local peer=makePattern widthMM:95 depthMM:95 thicknessMM:10 gapMM:5
+    addModifier primary master
+    addModifier follower peer
+    master.layerType[1]=1
+    master.layerMoveMM[1]=[0,0,15]
+    peer.layerType[1]=1
+    peer.layerMoveMM[1]=[0,0,5]
+    peer.layerSource=primary
+    if abs(follower.max.z/mm-25)>0.02 do throw "Link"
+    master.layerMoveMM[1]=[0,0,35]
+    if abs(follower.max.z/mm-45)>0.02 do throw "Live link"
     if not (saveMaxFile (folder+"\\layers.max") quiet:true) do throw "Save"
     format "TECTON_PASS layers z=%\n" (room.max.z/mm)
 )
