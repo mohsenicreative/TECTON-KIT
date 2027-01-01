@@ -85,3 +85,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 030](decisions/030-partial-reuse.md) extends spatial reuse to partially retained layouts and bitmap changes. The CPU can reuse batches of assembled geometry and share the immutable projection index with a refinement ticket.
 
 [ADR 031](decisions/031-curved-assembly.md) extends assembly reuse to finished geometry and caches bent panels by the identity of their flat source, route, bend mode and shading settings.
+
+[ADR 032](decisions/032-retention-and-shutdown.md) distributes partial retention across the layout, defers per-chunk wire handles until visibility is known and drains CPU workers when Max begins shutdown.

@@ -1,10 +1,10 @@
 # Roadmap
 
-**v27 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v28 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v27
+## Milestone status through v28
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
@@ -12,21 +12,21 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | 1 · Engineering foundation | Established | C++20 libraries, CMake presets, MSVC and GCC tests, five benchmark modes | Add sanitizer coverage, broader randomized geometry tests and automated CI. |
 | 2 · Native integration | Verified in Max 2027.1 | Grid object, Floor modifier, unit conversion, rendering, scene reload and symbols | Verify installation on a clean machine and test other host versions before claiming support. |
 | 3 · Panel workflows | Implemented, validation ongoing | [20 patterns](floor.md#pattern-reference), custom motifs, influences, openings, UVs, finishes, paths and mesh projection | Check high-DPI editing, instanced stacks, relinking, complex seams and folds. |
-| 4 · CPU performance | Measured, tuning ongoing | Worker pool, cancellation, partial caches, incremental assembly, background projection and a [100,000-panel test](performance.md#v26-cache-comparison) | Measure long sessions and cancellation latency. Profile cold assembly costs, partial retention and long path edits. |
+| 4 · CPU performance | Measured, tuning ongoing | Worker pool, cancellation, partial caches, incremental assembly, background projection and a [100,000-panel test](performance.md#v26-cache-comparison) | Profile prolonged editing, large mixed panels and cancellation inside expensive single-panel operations. |
 | 5 · GPU | Viewport implemented, compute proposed | Nitrous instancing, level of detail, culling, material and UV batches, buffer reuse | Test more GPUs, simultaneous views and recovery. Evaluate optional Direct3D 12 and CUDA geometry kernels separately. |
 | 7 · Public release | In preparation | Public source, Apache 2.0 license, attribution, notices and illustrated guides | Finalize the support matrix, CI, SDK redistribution review, packaging, signing and release approval. |
 | 6 · Local intelligence | Deferred | Architecture proposal only | Revisit optional offline inference after the first release. |
 
 ## Verification
 
-| v27 check | Result | Scope |
+| v28 check | Result | Scope |
 | --- | --- | --- |
 | [CPU and native builds](development.md) | MSVC 25/25, GCC 25/25, native 26/26 | Native CTest includes offscreen Qt. Each standalone build also passed 30 repeats each of the execution and viewport suites. |
-| [Finished panels](performance.md#v27-finished-panels) | 1,362 of 1,380 panels reused | Flexible, rigid and chord placement matched fresh serial geometry, UVs, materials, smoothing and explicit normals. |
-| [Max Batch](max2027.md) | 19 workflows, 36 stages, 17 fresh-process reloads | Includes a 23,604-face curved wall, rendering, scene units and cache checks. Coverage spans multiple runs and includes retries. |
-| [Full Max 2027.1](performance.md#v27-finished-panels) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. Camera timings varied across sessions. |
+| [Finished panels](performance.md#v28-cache-and-viewport) | 1,362 of 1,380 panels reused | Flexible, rigid and chord placement matched fresh serial geometry, UVs, materials, smoothing and explicit normals. |
+| [Max Batch](max2027.md) | 18 of 19 workflows exited cleanly on the first run | All 36 stages reached their success markers, including 17 fresh-process reloads. Conformance reload exited with an exception after verification and passed on retry. |
+| [Full Max 2027.1](performance.md#v28-cache-and-viewport) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. Camera timings varied across sessions. |
 
-**Open stability issue.** Max Batch intermittently exits with an exception after reporting success. Neither resetting the scene nor using a disposable profile consistently prevents this. See [verification history](#completed-work).
+**Open stability issue.** Max Batch intermittently exits with an exception after reporting success. The earlier worker drain in v28 did not eliminate this failure. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -169,8 +169,15 @@ The entries below record results and follow-up items at each stage. Use the summ
   - All 19 Batch workflows completed across multiple runs covering 36 stages including 17 reloads. A subsequent full run passed 12 workflows and failed seven during shutdown after success markers. Four of those seven also failed during a [disposable profile](max2027.md#isolate-the-batch-profile) rerun. We count a nonzero exit as a failure even when geometry checks pass.
   - The fresh profile exposed a separate conversion error where an inch-based target coincided with a spline. The [projection correction](conformance.md) restored one panel with eight faces at both inch and millimeter scales. The regression test checks both after reload.
   - [Standalone curved tests](performance.md#v27-finished-panels) reused 1,362 of 1,380 panels after local edits in all three placement modes. All five benchmark modes completed with both compilers.
-  - After the projection fix, native CTest passed 26/26 again. Conformance, physical units, floor and performance passed through reload. Grid passed on retry. Direct mesh and path reached success markers on both initial and reload stages, but the reload processes exited with errors. Disposable-profile retries also failed on shutdown in the initial stage. Full Max passed Nitrous with a 79 ms helper edit, 99,976 panels reused and 365 ms median camera redraw.
+  - After the projection fix, native CTest passed 26/26 again. Conformance, physical units, floor and performance passed through reload. Grid passed on retry. Direct mesh and path reached success markers on both initial and reload stages, but the reload processes exited with errors. Disposable-profile retries also failed on shutdown in the initial stage. Full Max passed Nitrous with a 79 ms helper edit, 99,976 panels reused and 365 ms median for a sequence of 12 camera redraws.
   - Next, measure peak memory during cache replacement, cancellation response on large sweeps and prolonged editing with restricted memory. Investigate intermittent Max process teardown errors on a clean plug-in configuration.
+
+- **4–5 • Retention and shutdown v28.** [ADR 032](decisions/032-retention-and-shutdown.md) covers regional cache selection, cancellation checkpoints, deferred wire handles and the Max shutdown notification.
+  - MSVC and GCC each passed 25/25, including tests for partial cache coverage, cancellation after 100 reused sweeps, sparse display probes and concurrent worker pool shutdown. Native CTest passed 26/26 including Qt.
+  - The initial Max 2027.1 Batch run passed 18 of 19 workflows. The conformance reload verified 2,304 faces and 864 selected faces before a MAXScript wrapper exception and exit code −1. The conformance retry passed both stages. The native box control passed five times with fresh profiles and three times with the usual profile. These runs did not identify a root cause.
+  - After the final job storage change, the repeated grid, physical, performance and conformance workflows passed. Floor passed the geometry checks but failed on exit after reloading 864 faces. It passed both stages with a disposable profile. The other workflows were tested before this final storage change.
+  - [Measured workloads](performance.md#v28-cache-and-viewport) covered all five standalone benchmark modes with MSVC and GCC. The MSVC 100,000-panel process peak fell from 330.4 to 316.0 MiB compared with a local v27 rebuild. The 16 MiB cache reached slot 98,733. Cancellation returned in about 1.8 ms after the sweep poll on both compilers.
+  - Full Max verified 99,976 reused panels, exact output and the six-modifier conversion limit. Native display took less time than Nitrous detail in both paired camera runs. Investigate the large session variance before changing display defaults.
 
 ## Public source
 
@@ -178,10 +185,11 @@ The source distribution includes the [Apache 2.0 license](../LICENSE), original 
 
 ## Next work in order
 
-1. **Complex geometry and sustained editing.** Stress long curved paths and repeated edits with limited cache space. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Test retaining useful regions beyond the first consecutive panels. Record memory peaks, cancellation latency and parity against fresh builds.
-2. **In-host workflows.** Check the pattern library, motif canvas, viewport picking, nonmodal layer edits, overlays, high DPI and undo. Exercise instanced modifiers, animated references, missing bitmap files, seam-crossing openings and folded targets. Isolate the intermittent Batch shutdown exception across scene types.
-3. **Validation across machines.** Add randomized geometry tests, a sanitizer build and public CPU CI. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
-4. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.
+1. **Host stability and viewport measurements.** Compare shutdown traces on a clean Max installation, repeat the native control and instrument the phases around script cleanup and module unload. Alternate display order and record per-frame timings and driver conditions.
+2. **Complex geometry and sustained editing.** Stress long curved paths and repeated edits with limited cache space. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Compare regional retention with reuse based on edit history for mixed panel sizes. Record memory peaks, cancellation latency and parity against fresh builds.
+3. **In-host workflows.** Check the pattern library, motif canvas, viewport picking, nonmodal layer edits, overlays, high DPI and undo. Exercise instanced modifiers, animated references, missing bitmap files, seam-crossing openings and folded targets. Test sessions containing several different modifier types.
+4. **Validation across machines.** Add randomized geometry tests, a sanitizer build and public CPU CI. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
+5. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.
 
 ### Generator backlog
 

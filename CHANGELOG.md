@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v28 | Regional panel retention, earlier release of temporary geometry, cancellation checks inside sweeps, deferred wire handles and earlier worker shutdown in Max. Added a native-only Batch control. |
 | v27 | Reuse of assembled geometry for mapped and beveled panels, local field updates along unwrapped paths and caching of swept panels. Fixed a mesh conversion failure at coincident spline and projection boundaries in inch units. |
 | v26 | Incremental bitmap sampling, partial-cache spatial edits, reusable mesh assembly pages and shared background projection indices |
 | v25 | Spatial reuse for helper and spline edits, background mesh projection, adaptive panel retention and a shared conversion cache allowance |

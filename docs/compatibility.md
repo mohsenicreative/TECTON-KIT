@@ -39,7 +39,7 @@ try {
 
 ## Native verification
 
-The exact 14.38 build passed the official sample test in 3ds Max 2027.1 Batch. The native grid passed desktop creation, viewport editing and animation checks. The Windows debugger resolved symbols from the loaded DLO. Batch verified physical dimensions, fresh-process scene loading and Scanline rendering. The v27 verification also covered Tecton Floor in Batch and a separate full Max 2027.1 process for Nitrous display. Batch has no active viewport. See the [reproduction guide](max2027.md) and [measured workloads](performance.md#v27-finished-panels). Other host versions remain unverified.
+The exact 14.38 build passed the official sample test in 3ds Max 2027.1 Batch. The native grid passed desktop creation, viewport editing and animation checks. The Windows debugger resolved symbols from the loaded DLO. Batch verified physical dimensions, fresh-process scene loading and Scanline rendering. The v28 verification also covered Tecton Floor in Batch and a separate full Max 2027.1 process for Nitrous display. Batch has no active viewport. See the [reproduction guide](max2027.md) and [measured workloads](performance.md#v28-cache-and-viewport). Other host versions remain unverified.
 
 ## Checklist for further host versions
 

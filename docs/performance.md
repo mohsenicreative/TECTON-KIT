@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v27. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v28. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -46,6 +46,7 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
 - Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. All live modifiers together can reserve up to 256 MiB for conversion arrays. If a check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
 - **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
+- If a full evaluation exceeds the panel allowance, v28 spreads saved pieces over up to 64 ranges in layout order. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
@@ -228,3 +229,31 @@ Median milliseconds across five RelWithDebInfo runs on a Ryzen 9 9950X with 32 l
 Auto was fastest for cold MSVC builds on this fixture. GCC was slightly faster with eight workers. Maximum did not improve either result. Sampling reduced the time to the first result and increased total work if both passes ran. Each refinement matched the serial reference. The two CPU pass timings exclude the idle delay.
 
 These local measurements exclude Max scene evaluation, conversion, display and rendering. The one-worker result includes scheduling and cache construction. Use the [Batch runner](max2027.md) with -Test performance to verify incremental updates, render parity, instance sharing and saved settings. See [ADR 022](decisions/022-execution.md) and [ADR 023](decisions/023-scheduling.md) for execution and scheduling.
+
+### v28 cache and viewport
+
+The standalone `single_benchmark` builds 100,000 plain panels, alternates a helper between two positions and checks the mesh against both serial references. Each timing below is the median of 30 warm evaluations. The working set is the Windows process peak observed during the entire benchmark, including references and transient allocations. It is separate from the panel allowance. The Max tests ran separately.
+
+| Measurement | v27 MSVC | v28 MSVC | v28 GCC |
+| --- | ---: | ---: | ---: |
+| Process peak working set | 330.4 MiB | 316.0 MiB | 314.1 MiB |
+| Warm build | 66.8 ms | 66.0 ms | 45.7 ms |
+| Detailed viewport planning | 16.2 ms | 15.3 ms | 9.3 ms |
+| Helper edit, 128 MiB cache | 31.4 ms | 28.8 ms | 21.6 ms |
+| Helper edit, 16 MiB cache | 116.0 ms | 105.1 ms | 66.8 ms |
+| Reused field samples, 16 MiB | 17,070 | 16,914 | 16,635 |
+
+The comparison used a separate build of v27 commit `2d07cc9` and the same Visual Studio 2022 preset. With a 16 MiB cache, the last retained slot reached 98,733 on MSVC and 98,728 on GCC. These are one-based positions in layout order. The cache contains gaps. The additional size metadata costs space per panel, so the same allowance can hold slightly fewer pieces. Releasing job storage before allocating the full output reduced process peak memory in this comparison.
+
+In `execution_benchmark`, the coordinator requested cancellation after 100 reused curved panels. Returning the cancellation error took 1.83 ms on MSVC and 1.82 ms on GCC. This single observation includes cleanup after the poll. It excludes the wait until the coordinator first sees a key press. It gives no upper bound for a large individual panel.
+
+Nitrous now defers wire handle generation until after visibility tests and draw consolidation. The detailed planner skips grouping if the minimum placement cost already exceeds the budget. Individual wire handles, GPU buffers and full host meshes have separate lifetimes.
+
+The scripted full Max 2027.1 comparison times three sequences of 12 camera moves per display mode. Each move includes redraw and message processing. The table shows the median total per sequence on the same 100,000-panel scene. Mode 4 ran first in each session.
+
+| Run | Nitrous detail | Native full display | Local edit |
+| --- | ---: | ---: | ---: |
+| Before the final job storage change | 104 ms | 97 ms | 67 ms |
+| Final build | 399 ms | 382 ms | 74 ms |
+
+Both modes varied substantially between sessions. Native display was faster within each pair. The measurements do not show an end-to-end redraw improvement or isolate the source of the session variance. The final edit reused 99,976 panels, 382 pages, 799,808 converted vertices and 1,199,712 faces. The test matched every vertex and triangle index against a cache-disabled rebuild and checked conversion limits across six modifiers.
