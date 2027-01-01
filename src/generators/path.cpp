@@ -346,6 +346,13 @@ struct Sweep {
     Floor& out;
     std::size_t budget, work = 16000000;
     FloorError failure = FloorError::budget;
+    Inspection* inspection = nullptr;
+    bool stopped() {
+        if (!cancelled(inspection))
+            return false;
+        failure = FloorError::cancelled;
+        return true;
+    }
     bool charge(std::size_t bytes) {
         if (bytes > budget)
             return false;
@@ -367,6 +374,8 @@ struct Sweep {
             }
             work -= probe.end - probe.first;
             for (auto i = probe.first; i < probe.end; ++i) {
+                if (i % 256 == 0 && stopped())
+                    return false;
                 auto tri = flat.mesh.triangles[i];
                 auto key = run(flat.mesh.vertices[tri[0]].x);
                 auto& frame = frames[key];
@@ -408,6 +417,8 @@ struct Sweep {
             if (begin < end && route.stations[begin + 1].u <= low + 1e-8)
                 ++begin;
             for (auto span = begin; span <= end; ++span) {
+                if (work % 256 == 0 && stopped())
+                    return false;
                 if (!work) {
                     failure = FloorError::work_limit;
                     return false;
@@ -600,7 +611,10 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         return source;
     }
     double low = 1e30, high = -low;
+    size_t scanned = 0;
     for (auto p : flat->mesh.vertices) {
+        if (scanned++ % 4096 == 0 && cancelled(inspect))
+            return FloorError::cancelled;
         low = std::min(low, p.z);
         high = std::max(high, p.z);
     }
@@ -634,6 +648,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         }
     }
     Sweep sweep{*route, options.path.bend, *flat, result, budget};
+    sweep.inspection = inspect;
     std::size_t index = 0;
     for (auto& probe : trace.probes) {
         if (cancelled(inspect))
@@ -670,6 +685,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
             auto fresh = std::make_shared<SweepCache::Panel>();
             fresh->source = token;
             Sweep local{*route, options.path.bend, *flat, fresh->floor, sweep.budget, sweep.work};
+            local.inspection = inspect;
             if (!local.panel(probe, data, options.edges))
                 return local.failure;
             fresh->budget = sweep.budget - local.budget;
