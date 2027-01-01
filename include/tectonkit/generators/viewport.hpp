@@ -48,6 +48,8 @@ class Refinement {
     std::stop_source stop;
     std::atomic<bool> finished{false};
     std::atomic<bool> consumed{false};
+    std::shared_ptr<CollisionFrame> scan;
+    std::shared_ptr<const CollisionFrame> prior;
     PanelPattern pattern;
     bool projecting;
     TargetMesh target;
@@ -64,6 +66,9 @@ class Refinement {
     const planar::Boundary input;
     Refinement(PreviewStamp, const planar::Boundary&, const PanelPattern&, const Execution&,
                const TargetMesh*, const ConformSettings&, std::shared_ptr<ProjectionCache>);
+    Refinement(PreviewStamp, std::shared_ptr<CollisionFrame>,
+               std::shared_ptr<const CollisionFrame>);
+    std::shared_ptr<const CollisionFrame> take_scan(PreviewStamp);
     bool matches(const PanelPattern& other, const TargetMesh* mesh = nullptr,
                  const ConformSettings& cfg = {}) const {
         return projecting == (mesh != nullptr) && (!mesh || (settings == cfg && target == *mesh)) &&
@@ -79,5 +84,7 @@ std::shared_ptr<Refinement> start_refinement(PreviewStamp, const planar::Boundar
                                              const TargetMesh* = nullptr,
                                              const ConformSettings& = {},
                                              std::shared_ptr<ProjectionCache> = {}) noexcept;
+std::shared_ptr<Refinement> start_scan(PreviewStamp, CollisionFrame&&,
+                                       std::shared_ptr<const CollisionFrame> = {}) noexcept;
 void shutdown_refinements();
 } // namespace tectonkit

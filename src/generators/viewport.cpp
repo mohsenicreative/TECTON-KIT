@@ -178,7 +178,28 @@ Refinement::Refinement(PreviewStamp id, const planar::Boundary& rings, const Pan
     run.sweeps = source.sweeps;
     run.stop = stop.get_token();
 }
+Refinement::Refinement(PreviewStamp id, std::shared_ptr<CollisionFrame> data,
+                       std::shared_ptr<const CollisionFrame> previous)
+    : scan(std::move(data)), prior(std::move(previous)), projecting(false), stamp(id) {
+    run.stop = stop.get_token();
+}
+std::shared_ptr<const CollisionFrame> Refinement::take_scan(PreviewStamp expected) {
+    if (!ready() || stamp != expected || stop.stop_requested() || consumed.exchange(true))
+        return {};
+    return std::move(scan);
+}
 void Refinement::compute() noexcept {
+    if (scan) {
+        try {
+            scan->scan(run, prior.get());
+        } catch (...) {
+            scan->trace.execution = nullptr;
+            scan->trace.incomplete = true;
+        }
+        prior.reset();
+        finished.store(true);
+        return;
+    }
     try {
         Inspection trace;
         trace.capture = false;
@@ -292,6 +313,15 @@ std::shared_ptr<Refinement> start_refinement(PreviewStamp stamp, const planar::B
     (void)pool_size();
     auto job =
         std::make_shared<Refinement>(stamp, input, pattern, source, mesh, cfg, std::move(prepared));
+    return queue().submit(job) ? job : nullptr;
+} catch (...) {
+    return {};
+}
+std::shared_ptr<Refinement> start_scan(PreviewStamp stamp, CollisionFrame&& data,
+                                       std::shared_ptr<const CollisionFrame> prior) noexcept try {
+    data.trace.execution = nullptr;
+    auto job = std::make_shared<Refinement>(
+        stamp, std::make_shared<CollisionFrame>(std::move(data)), std::move(prior));
     return queue().submit(job) ? job : nullptr;
 } catch (...) {
     return {};
