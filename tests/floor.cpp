@@ -1374,6 +1374,68 @@ void sustained_edits(bool benchmark) {
     CHECK(std::holds_alternative<Floor>(generate_floor(domain, g, 64u << 20, &trace)));
     CHECK(!run.cache && !run.stats.retained && !run.stats.reused);
 }
+// A small custom tetrahedron alternates with a much larger mapped panel.
+void pressure_tests(int steps) {
+    PanelPattern g;
+    g.distribution.pattern = PatternId::motif;
+    auto& m = g.motif;
+    m.width = 100;
+    m.depth = 80;
+    Element heavy;
+    heavy.center = {25, 40, 0};
+    heavy.size = {44, 74, 10};
+    auto light = heavy;
+    light.id = 1;
+    light.center.x = 75;
+    light.size = {20, 36, 5};
+    light.mesh.vertices = {{-1, 0, 0}, {1, 0, 0}, {-1, 2, 0}, {-1, 0, 3}};
+    light.mesh.triangles = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
+    light.visible = {7, 7, 7, 7};
+    CHECK(normalize_element(light.mesh));
+    m.elements = {heavy, light};
+    g.edges.profile = EdgeProfile::round;
+    g.edges.width = 1;
+    g.edges.segments = 3;
+    g.edges.smooth = g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::panel;
+    g.surface.maps[3].mode = Mapping::continuous;
+    auto& field = g.stack.rows.emplace_back();
+    field.kind = SourceKind::pivot;
+    field.radius = 140;
+    field.move.z = 3;
+    const Boundary domain{rect(0, 0, 1600, 800)};
+    Execution run;
+    Inspection trace;
+    trace.execution = &run;
+    size_t hits = 0;
+    for (int step = 0; step < steps; ++step) {
+        const auto phase = step % 24;
+        run.cache_limit = phase < 8    ? 256u << 10
+                          : phase < 16 ? 512u << 10
+                          : phase < 23 ? 128u << 10
+                                       : 0;
+        const Point p{double(50 + step * 97 % 1500), double(20 + step * 43 % 760), 0};
+        field.guides = {{p, p}};
+        auto result = generate_floor(domain, g, 64u << 20, &trace);
+        auto reference = generate_floor(domain, g);
+        CHECK(std::holds_alternative<Floor>(result) && std::holds_alternative<Floor>(reference));
+        auto& hot = std::get<Floor>(result);
+        auto& cold = std::get<Floor>(reference);
+        CHECK(hot.mesh == cold.mesh && hot.normals == cold.normals && hot.visible == cold.visible &&
+              hot.smoothing == cold.smoothing && hot.surfaces.size() == cold.surfaces.size());
+        for (size_t i = 0; i < hot.surfaces.size(); ++i)
+            CHECK(hot.surfaces[i].first_face == cold.surfaces[i].first_face &&
+                  hot.surfaces[i] == cold.surfaces[i]);
+        CHECK(run.stats.retained <= run.cache_limit);
+        if (!run.cache_limit)
+            CHECK(!run.cache && !run.stats.reused && !run.stats.retained);
+        hits += run.stats.reused;
+        if (steps > 24 && phase == 23)
+            std::cout << "edits " << step + 1 << " total hits " << hits << std::endl;
+    }
+    // A history-only regional cache reuses about 43 pieces per edit here.
+    CHECK(hits > size_t(steps) * 60);
+}
 void single_benchmark() {
     using Clock = std::chrono::steady_clock;
     PanelPattern g{95, 95, 12, 5};
@@ -2464,6 +2526,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "pressure" || suite == "pressure_benchmark" || suite == "pressure_soak")
+        pressure_tests(suite == "pressure" ? 24 : suite == "pressure_benchmark" ? 1200 : 12000);
     else if (suite == "sustained" || suite == "sustained_benchmark")
         sustained_edits(suite == "sustained_benchmark");
     else if (suite == "single_benchmark")
