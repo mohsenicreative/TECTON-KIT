@@ -19,7 +19,7 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Fl
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v27** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v28** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
 ## Design a layout
 
@@ -75,17 +75,18 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 
 ## Working at scale
 
-**New in v27** · Move a helper along a [curved wall](docs/paths.md#reusing-curved-panels) and Tecton Floor can reuse finished panels outside its reach. The cache preserves bevels, UV seams, material IDs and shading. Changing the path or bend mode rebuilds the swept panels.
+**New in v28** · When a layout outgrows its panel cache, Tecton Floor now keeps pieces from across the layout. This lets edits near the end of a long layout reuse flat panels, including the panels used to build a [curved wall](docs/paths.md#reusing-curved-panels). Nitrous creates individual wire handles only for visible chunks that need a separate draw.
 
-| v27 workload | What the tests verified |
+| Workload | What the tests verified |
 | --- | --- |
+| Limited cache · standalone CPU | With 16 MiB for panels, a 100,000-panel layout retained pieces as far as slot 98,733. Median helper edits took 105 ms on the MSVC test build. |
 | Curved cladding · standalone CPU | Moving a helper rebuilt 18 of 1,380 panels in each of three bend modes. The results matched fresh builds. |
 | Textured wall · 3ds Max 2027.1 | Reusing 126 panels preserved vertex positions, face indices, material IDs and UV indices on channels 1 and 4. |
 | 100,000 plain panels · 3ds Max 2027.1 | A local edit rebuilt 24 panels on one modifier. All positions and triangle indices matched a full rebuild. |
 
 The CPU generates the mesh. Nitrous uses the GPU for viewport display. Cache capacity and layout complexity affect how much work an edit can reuse.
 
-[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v27-finished-panels) · [Review test coverage](docs/roadmap.md#verification)
+[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v28-cache-and-viewport) · [Review test coverage](docs/roadmap.md#verification)
 
 ## Project and community
 

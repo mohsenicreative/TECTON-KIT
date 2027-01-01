@@ -65,6 +65,8 @@ Use **Weights** to see the falloff. If a shifted panel crosses an opening, enabl
 
 For [curved panels](paths.md#reusing-curved-panels), keep the path fixed while adjusting a local influence. A change to the path itself requires a fresh sweep.
 
+With a small panel cache, move a helper at each end of the layout and compare the panel reuse counters. If memory is tight, lower **Panel cache MB**. Setting it to zero disables reuse. Hold **Esc** during a foreground rebuild to cancel, then release it and edit a setting to retry.
+
 For projected layouts, turn off projection guides and set the guide slot to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
 
 ## Troubleshooting
