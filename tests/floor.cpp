@@ -2525,6 +2525,24 @@ void shading_pressure(bool benchmark) {
                 CHECK(std::abs(n.x / n.z - (x == 0 ? -.2 : x == side ? .2 : 0.)) < 1e-10);
             }
     }
+    // A fan can fill every slot in the local corner buffer. Reject the next face.
+    for (unsigned spokes : {128u, 129u}) {
+        Floor fan;
+        fan.mesh.vertices.push_back({0, 0, 0});
+        for (unsigned i = 0; i < spokes; ++i) {
+            auto theta = 2 * std::acos(-1.) * i / spokes;
+            fan.mesh.vertices.push_back({std::cos(theta), std::sin(theta), 0});
+            fan.mesh.triangles.push_back({0, i + 1, (i + 1) % spokes + 1});
+        }
+        size_t budget = 16000000, work = 16000000;
+        auto ok = detail::shade(fan, 0, 0, opts, budget, work, reason);
+        if (spokes == 128) {
+            CHECK(ok && fan.normals.size() == spokes);
+            for (auto& face : fan.normals)
+                CHECK(face[0].z > .999999);
+        } else
+            CHECK(!ok && reason == FloorError::work_limit);
+    }
     // Stop independently during adjacency, smoothing and weighted normal construction.
     for (int cutoff : {1, 210, 410}) {
         panel.smoothing.clear();
