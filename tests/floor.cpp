@@ -1343,6 +1343,37 @@ void execution_tests(bool benchmark) {
     match(run(nullptr), run(&trace));
     CHECK(execution.stats.workers == 1);
 }
+// Alternate half the rows, then reverse the hot set and change the budget.
+void sustained_edits(bool benchmark) {
+    const Boundary domain{rect(0, 0, 3200, 2400)};
+    PanelPattern g{98, 78, 8, 2};
+    g.repeat.count = 2;
+    Execution run;
+    Inspection trace;
+    trace.execution = &run;
+    const int rounds = benchmark ? 120 : 12;
+    for (int phase = 0; phase < 2; ++phase) {
+        run.cache_limit = phase ? 192u << 10 : 128u << 10;
+        size_t first = 0;
+        for (int step = 0; step < rounds; ++step) {
+            g.repeat.extra[phase].z = step % 2 ? 10 : 1;
+            const auto result = generate_floor(domain, g, 64u << 20, &trace);
+            const auto cold = generate_floor(domain, g);
+            CHECK(std::get<Floor>(result).mesh == std::get<Floor>(cold).mesh);
+            CHECK(run.stats.retained <= run.cache_limit);
+            if (step == (phase ? 0 : 1))
+                first = run.stats.reused;
+        }
+        if (benchmark)
+            std::cout << "alternating rows phase " << phase << " first hits " << first
+                      << " final hits " << run.stats.reused << " bytes " << run.stats.retained
+                      << std::endl;
+        CHECK(run.stats.reused > first && run.stats.generated > 0);
+    }
+    run.cache_limit = 0;
+    CHECK(std::holds_alternative<Floor>(generate_floor(domain, g, 64u << 20, &trace)));
+    CHECK(!run.cache && !run.stats.retained && !run.stats.reused);
+}
 void single_benchmark() {
     using Clock = std::chrono::steady_clock;
     PanelPattern g{95, 95, 12, 5};
@@ -2433,6 +2464,8 @@ int main(int argc, char** argv) {
         paths();
     else if (suite == "procedural")
         procedural();
+    else if (suite == "sustained" || suite == "sustained_benchmark")
+        sustained_edits(suite == "sustained_benchmark");
     else if (suite == "single_benchmark")
         single_benchmark();
     else if (suite == "scale_benchmark")
