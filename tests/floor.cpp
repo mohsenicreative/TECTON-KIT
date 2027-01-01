@@ -497,7 +497,9 @@ void continuity_tests() {
                        {{0, 1, 5}, {0, 5, 4}, {1, 2, 6}, {1, 6, 5}, {2, 3, 7}, {2, 7, 6}}},
                       {}};
     PanelPattern sheet{150, 80, 5, 2};
-    sheet.surface.maps[0].mode = Mapping::continuous;
+    sheet.surface.maps[0] = {Mapping::continuous, {50, 20, 0}};
+    sheet.surface.weighted = true;
+    sheet.surface.palette[0] = {4, 1};
     sheet.surface.maps[3].mode = Mapping::panel;
     ConformSettings cfg;
     cfg.preserve = cfg.deform = true;
@@ -527,6 +529,75 @@ void continuity_tests() {
         if (std::abs(p.x - 50) < 1e-6 && std::abs(p.z - 43.75) < 1e-6)
             crest = true;
     CHECK(crest);
+    // No subdivision sample lies at this 37.5 mm station.
+    auto original = target;
+    cfg.subdivisions = 0;
+    target.mesh.vertices[1] = {30, 0, 22.5};
+    target.mesh.vertices[4] = {30, 80, 22.5};
+    target.mesh.vertices[2] = {100, 0, -30};
+    target.mesh.vertices[5] = {100, 80, -30};
+    auto cut = std::get<Floor>(render());
+    CHECK(solid(cut) > 0 && cut.mesh.triangles.size() > 12);
+    bool ridge = false;
+    for (auto tri : cut.mesh.triangles) {
+        double lo = 1e30, hi = -lo;
+        for (auto id : tri) {
+            auto v = cut.mesh.vertices[id];
+            lo = std::min(lo, v.x);
+            hi = std::max(hi, v.x);
+            if (std::abs(v.x - 30) < 1e-6 && std::abs(v.z - 28.75) < 1e-6)
+                ridge = true;
+        }
+        CHECK(lo >= 30 - 1e-6 || hi <= 30 + 1e-6);
+    }
+    CHECK(ridge);
+    auto& data = cut.surfaces.front();
+    CHECK(data.materials.size() == cut.mesh.triangles.size());
+    bool interpolated = false;
+    for (size_t i = 0; i < data.materials.size(); ++i) {
+        CHECK(data.materials[i] == 3);
+        for (int j = 0; j < 3; ++j) {
+            auto v = cut.mesh.vertices.at(cut.mesh.triangles.at(i)[j]);
+            auto uv = data.uv.vertices.at(data.uv.triangles.at(i)[j]);
+            if (std::abs(v.x - 30) < 1e-6 && std::abs(v.z - 28.75) < 1e-6 &&
+                std::abs(uv.x - .75) < 1e-8 && std::abs(uv.y - v.y / 20) < 1e-8)
+                interpolated = true;
+        }
+    }
+    CHECK(interpolated);
+    for (int ch : {0, 3}) {
+        auto& map = cut.surfaces.at(0).map(ch);
+        CHECK(map.triangles.size() == cut.mesh.triangles.size());
+        for (auto t : map.triangles)
+            for (auto v : t)
+                CHECK(v < map.vertices.size());
+    }
+    // A sloping second plane follows a diagonal line in the flat chart.
+    // Rotate the horizontal seed by a 3:4 turn, then undo that turn when
+    // measuring the raised ridge in the output.
+    for (auto& v : target.mesh.vertices) {
+        bool slope = v.x > 30;
+        double x = slope ? 107.5 : (v.x > 0 ? 37.5 : 0);
+        v = {.8 * x - .6 * v.y, .6 * x + .8 * v.y, slope ? -52.5 : 0};
+    }
+    auto diagonal = std::get<Floor>(render());
+    CHECK(solid(diagonal) > 0);
+    bool raised = false;
+    for (auto v : diagonal.mesh.vertices)
+        if (std::abs(.8 * v.x + .6 * v.y - (37.5 + 5. / 3)) < 1e-6 && std::abs(v.z - 5) < 1e-6)
+            raised = true;
+    CHECK(raised);
+    CHECK(std::get<Floor>(render()).mesh == diagonal.mesh && report.reused);
+    // Orthogonal planes meet at the origin, with distinct boundary rays.
+    target = {{{{0, 0, 0}, {80, 0, 0}, {0, 80, 0}, {0, 0, 80}, {60, 0, 40}},
+               {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}}},
+              {}};
+    auto corner = std::get<Floor>(render());
+    CHECK(std::any_of(corner.mesh.vertices.begin(), corner.mesh.vertices.end(), [](auto v) {
+        return std::abs(v.x - 5) < 1e-6 && std::abs(v.y - 5) < 1e-6 && std::abs(v.z - 5) < 1e-6;
+    }));
+    cfg.subdivisions = 2;
+    target = original;
     // The same developed sheet with the fold removed must have exactly the
     // same UV vertices and triangle indices, even on the raised side faces.
     target = {{{{0, 0, 0}, {62.5, 0, 0}, {125, 0, 0}, {0, 80, 0}, {62.5, 80, 0}, {125, 80, 0}},
@@ -2115,10 +2186,27 @@ void inspection() {
                       [](auto& p) { return p.reading.state == SampleState::skipped; }));
     layer = {};
     layer.scale.x = 20;
+    g.edges.smooth = g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::continuous;
     auto collisions = run();
     trace.analyze(collisions);
     CHECK(trace.pairs == 12 && !trace.incomplete && trace.probes[0].conflict);
-    trace.analyze(collisions, 0);
+    auto filtered = collisions;
+    trace.analyze(filtered, 8000000, 0, 0, true);
+    CHECK(trace.compact(filtered) && filtered.occupied_tiles == 8 && solid(filtered) > 0);
+    CHECK(filtered.mesh.triangles.size() == 96 && filtered.mesh.vertices.size() == 64);
+    CHECK(filtered.normals.size() == 96 && filtered.smoothing.size() == 96 &&
+          filtered.surfaces.size() == 8);
+    for (size_t i = 0; i < 8; ++i)
+        CHECK(filtered.surfaces[i].first_face == i * 12);
+    g.edges = {};
+    g.surface = {};
+    trace.analyze(filtered);
+    CHECK(!trace.incomplete && !trace.pairs);
+    auto unchanged = collisions.mesh;
+    run();
+    trace.analyze(collisions, 0, 0, 0, true);
+    CHECK(!trace.compact(collisions) && collisions.mesh == unchanged);
     CHECK(trace.incomplete);
     layer.scale = {};
     layer.turn.z = 45;
@@ -2140,6 +2228,13 @@ void inspection() {
     auto touching = run();
     trace.analyze(touching);
     CHECK(!trace.pairs);
+    trace.analyze(touching, 8000000, .1);
+    CHECK(trace.pairs == 8);
+    trace.analyze(touching, 8000000, -1);
+    CHECK(trace.incomplete && !trace.compact(touching));
+    trace.analyze(touching, 8000000, 0, 1e6, true);
+    CHECK(trace.compact(touching) && touching.mesh.vertices.empty() &&
+          touching.mesh.triangles.empty());
     g.repeat.step.z = 4.5;
     auto stacked = run();
     trace.analyze(stacked);
