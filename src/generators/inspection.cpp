@@ -13,6 +13,8 @@ void Inspection::reset() {
     probes.clear();
     guides.clear();
     pairs = self_intersections = triangle_tests = indexed_faces = scratch_bytes = 0;
+    reused_panels = index_hits = box_panels = 0;
+    conflict_edges.clear();
     incomplete = false;
     cache.hits = cache.misses = 0;
 }
@@ -20,6 +22,7 @@ namespace {
 struct Box {
     Point low, high;
     std::size_t index;
+    bool clean = false, box = false;
 };
 Point diff(Point a, Point b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Point cross(Point a, Point b) {
@@ -165,6 +168,48 @@ Bounds bounds(const Facet& t) {
         b.include(p);
     return b;
 }
+// A box certificate requires two complementary corner triangles per side.
+// The shared diagonal must join opposite corners, including on mirrored boxes.
+bool is_box(const Mesh& m, const Probe& p, const Box& b) {
+    if (p.end - p.first != 12 || b.low.x == b.high.x || b.low.y == b.high.y || b.low.z == b.high.z)
+        return false;
+    int missing[6] = {-1, -1, -1, -1, -1, -1};
+    for (auto i = p.first; i < p.end; ++i) {
+        unsigned ids[3];
+        int j = 0;
+        for (auto index : m.triangles[i]) {
+            auto q = m.vertices[index];
+            if ((q.x != b.low.x && q.x != b.high.x) || (q.y != b.low.y && q.y != b.high.y) ||
+                (q.z != b.low.z && q.z != b.high.z))
+                return false;
+            ids[j++] = unsigned(q.x == b.high.x) + 2u * (q.y == b.high.y) + 4u * (q.z == b.high.z);
+        }
+        auto [a, c, d] = ids;
+        if (a == c || a == d || c == d)
+            return false;
+        unsigned varying = (a ^ c) | (a ^ d);
+        if (varying != 3 && varying != 5 && varying != 6)
+            return false;
+        auto axis = 7u ^ varying;
+        auto side = (axis == 1 ? 0 : axis == 2 ? 2 : 4) + int((axis & a) != 0);
+        int other = int(a ^ c ^ d);
+        if (missing[side] == -1)
+            missing[side] = other;
+        else if (missing[side] >= 0 && (missing[side] ^ other) == int(varying))
+            missing[side] = -2;
+        else
+            return false;
+    }
+    for (auto k : missing)
+        if (k != -2)
+            return false;
+    return true;
+}
+double gap2(const Box& a, const Box& b) {
+    return squared({std::max({0., a.low.x - b.high.x, b.low.x - a.high.x}),
+                    std::max({0., a.low.y - b.high.y, b.low.y - a.high.y}),
+                    std::max({0., a.low.z - b.high.z, b.low.z - a.high.z})});
+}
 struct Exhausted {};
 struct SolidCheck {
     const Mesh& mesh;
@@ -179,6 +224,12 @@ struct SolidCheck {
     // Each internal node occupies the split slot just before its right child.
     std::vector<Entry> entries{};
     std::vector<Bounds> nodes{};
+    size_t cached_first = SIZE_MAX, cached_end = 0;
+    void mark(const Facet& t) {
+        if (inspect->conflict_edges.size() + 3 <= 3072)
+            for (int k = 0; k < 3; ++k)
+                inspect->conflict_edges.push_back({t[k], t[(k + 1) % 3]});
+    }
     void build(size_t first, size_t end) {
         if (end - first <= 8)
             return;
@@ -208,7 +259,14 @@ struct SolidCheck {
             throw Exhausted{};
         --work;
     }
-    bool inside(Point p, const Probe& shell) {
+    bool inside(Point p, const Probe& shell, const Box& box) {
+        if (p.x < box.low.x - epsilon || p.y < box.low.y - epsilon || p.z < box.low.z - epsilon ||
+            p.x > box.high.x + epsilon || p.y > box.high.y + epsilon || p.z > box.high.z + epsilon)
+            return false;
+        if (box.box)
+            return p.x > box.low.x + epsilon && p.y > box.low.y + epsilon &&
+                   p.z > box.low.z + epsilon && p.x < box.high.x - epsilon &&
+                   p.y < box.high.y - epsilon && p.z < box.high.z - epsilon;
         double omega = 0;
         for (size_t i = shell.first; i < shell.end; ++i) {
             step();
@@ -227,14 +285,19 @@ struct SolidCheck {
         }
         return std::abs(omega) > 6.283185307179586;
     }
-    bool check(const Probe& a, const Probe& b, double gap) {
+    bool check(const Probe& a, const Probe& b, double gap, const Box& ba, const Box& bb) {
         bool self = &a == &b;
-        if (!self && a.end - a.first > b.end - b.first)
-            return check(b, a, gap);
+        if (!self && (a.end - a.first > b.end - b.first ||
+                      (a.end - a.first == b.end - b.first && a.first < b.first)))
+            return check(b, a, gap, bb, ba);
         auto count = b.end - b.first;
         constexpr size_t bytes = sizeof(Entry) + sizeof(Bounds);
         bool indexed = count >= 32 && count <= budget / bytes;
-        if (indexed) {
+        if (indexed && cached_first == b.first && cached_end == b.end)
+            ++inspect->index_hits;
+        else if (indexed) {
+            cached_first = b.first;
+            cached_end = b.end;
             if (count > work)
                 throw Exhausted{};
             if (count > entries.capacity() || count > nodes.capacity()) {
@@ -260,8 +323,11 @@ struct SolidCheck {
                 ++inspect->triangle_tests;
                 auto y = facet(mesh, j);
                 if (self) {
-                    if (coplanar_overlap(x, y))
+                    if (coplanar_overlap(x, y)) {
+                        mark(x);
+                        mark(y);
                         return true;
+                    }
                     auto t = mesh.triangles[j];
                     int shared = 0;
                     for (auto v : mesh.triangles[i])
@@ -269,7 +335,12 @@ struct SolidCheck {
                     if (shared >= 2)
                         return false;
                 }
-                return near_faces(x, y, gap) || crosses_chord(x, y);
+                if (near_faces(x, y, gap) || crosses_chord(x, y)) {
+                    mark(x);
+                    mark(y);
+                    return true;
+                }
+                return false;
             };
             if (!indexed) {
                 for (auto j = self ? i + 1 : b.first; j < b.end; ++j) {
@@ -302,20 +373,26 @@ struct SolidCheck {
         // Probe both sides of each centroid to tolerate reversed winding.
         for (auto source : {&a, &b}) {
             auto& target = source == &a ? b : a;
+            auto& dest = source == &a ? bb : ba;
+            auto& origin = source == &a ? ba : bb;
             for (auto i = source->first; i < source->end; ++i) {
                 auto t = facet(mesh, i);
                 Point center{(t[0].x + t[1].x + t[2].x) / 3, (t[0].y + t[1].y + t[2].y) / 3,
                              (t[0].z + t[1].z + t[2].z) / 3};
-                if (inside(t[0], target) || inside(center, target))
+                if (inside(t[0], target, dest) || inside(center, target, dest)) {
+                    mark(t);
                     return true;
+                }
                 auto n = normal(t);
                 double len = std::sqrt(squared(n));
                 if (!len)
                     continue;
                 for (auto sign : {-1., 1.}) {
                     auto p = diff(center, scaled(n, sign * 4 * epsilon / len));
-                    if (inside(p, target) && inside(p, *source))
+                    if (inside(p, target, dest) && inside(p, *source, origin)) {
+                        mark(t);
                         return true;
+                    }
                 }
             }
         }
@@ -326,9 +403,12 @@ struct SolidCheck {
 // Sweep in X, reject by Y/Z, then test face normals and edge cross products.
 // Each candidate is a single convex envelope. Concavities may produce warnings.
 void Inspection::analyze(const Floor& floor, std::size_t work, double clearance, double minimum_mm3,
-                         bool resolve, bool precise, size_t index_budget) try {
+                         bool resolve, bool precise, size_t index_budget,
+                         const CollisionFrame* previous) try {
     const auto& mesh = floor.mesh;
     pairs = self_intersections = triangle_tests = indexed_faces = scratch_bytes = 0;
+    reused_panels = index_hits = box_panels = 0;
+    conflict_edges.clear();
     incomplete = false;
     if (!(clearance >= 0 && clearance <= 1e7 && minimum_mm3 >= 0 && minimum_mm3 <= 1e21)) {
         incomplete = true;
@@ -363,7 +443,25 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
             a = {std::min(q.x, a.x), std::min(q.y, a.y), std::min(q.z, a.z)};
             b = {std::max(q.x, b.x), std::max(q.y, b.y), std::max(q.z, b.z)};
         });
-        if (precise && solids.check(p, p, 0)) {
+        if (precise && previous && previous->complete && previous->gap == clearance &&
+            i < previous->trace.probes.size()) {
+            auto& prior = previous->trace.probes[i];
+            auto& old = previous->floor.mesh;
+            box.clean = !prior.conflict && prior.first == p.first && prior.end == p.end &&
+                        prior.end <= old.triangles.size();
+            for (auto k = p.first; box.clean && k < p.end; ++k) {
+                if (k % 1024 == 0 && cancelled(this))
+                    throw Exhausted{};
+                box.clean = mesh.triangles[k] == old.triangles[k];
+                for (auto v : mesh.triangles[k])
+                    box.clean &= v < old.vertices.size() && mesh.vertices[v] == old.vertices[v];
+            }
+            reused_panels += box.clean;
+        }
+        if (precise)
+            box.box = is_box(mesh, p, box);
+        box_panels += box.box;
+        if (precise && !box.clean && !box.box && solids.check(p, p, 0, box, box)) {
             p.conflict = true;
             ++self_intersections;
         }
@@ -460,7 +558,12 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
                 continue;
             auto& u = probes[a.index];
             auto& v = probes[b.index];
-            if (precise ? solids.check(u, v, std::max(0., clearance - epsilon)) : intersect(u, v)) {
+            if (a.clean && b.clean)
+                continue;
+            double margin = std::max(0., clearance - epsilon);
+            if (precise && gap2(a, b) > margin * margin)
+                continue;
+            if (precise ? solids.check(u, v, margin, a, b) : intersect(u, v)) {
                 u.conflict = v.conflict = true;
                 ++pairs;
                 if (resolve)
@@ -474,6 +577,13 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
     incomplete = true;
 } catch (Exhausted&) {
     incomplete = true;
+}
+void CollisionFrame::scan(Execution& run, const CollisionFrame* previous) {
+    complete = false;
+    trace.execution = &run;
+    trace.analyze(floor, 32000000, gap, minimum, false, true, 16u << 20, previous);
+    trace.execution = nullptr;
+    complete = !trace.incomplete && !run.cancelled();
 }
 bool Inspection::compact(Floor& f) {
     if (incomplete || cancelled(this))
