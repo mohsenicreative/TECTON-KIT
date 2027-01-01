@@ -76,10 +76,18 @@ BEGIN
     CONTROL "Draft viewport", DRAFT_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 212, 108, 12
     LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 229, 108, 35
 END
-ID_DISTRIBUTION DIALOGEX 0, 0, 116, 98
+ID_DISTRIBUTION DIALOGEX 0, 0, 116, 163
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
+    CONTROL "Check 3D conflicts", CHECK_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 98, 108, 11
+    RTEXT "Clearance mm", -1, 1, 113, 58, 9
+    CONTROL "", CLEAR_EDIT, "CustEdit", WS_TABSTOP, 62, 111, 42, 11
+    CONTROL "", CLEAR_SPIN, "SpinnerControl", 0, 105, 111, 8, 11
+    RTEXT "Min vol. cm3", -1, 1, 127, 58, 9
+    CONTROL "", VOLUME_EDIT, "CustEdit", WS_TABSTOP, 62, 125, 42, 11
+    CONTROL "", VOLUME_SPIN, "SpinnerControl", 0, 105, 125, 8, 11
+    CONTROL "Remove conflicts + small", RESOLVE_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 141, 110, 11
     RTEXT "Guide slot", -1, 1, 73, 58, 9
     CONTROL "", GUIDE_EDIT, "CustEdit", WS_TABSTOP, 62, 71, 42, 11
     CONTROL "", GUIDE_SPIN, "SpinnerControl", 0, 105, 71, 8, 11

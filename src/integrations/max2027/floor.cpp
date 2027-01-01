@@ -215,7 +215,11 @@ enum Field {
     stat_autoRedraws,
     stat_layerIssue,
     stat_overlapA,
-    stat_overlapB
+    stat_overlapB,
+    checkPanels,
+    resolvePanels,
+    clearanceMM,
+    minVolume
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -401,6 +405,10 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     gapV,L"gapVMM",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     rowPercent,L"rowOffsetPercent",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     fitPanels,L"fitPanels",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
+    checkPanels,L"checkPanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,CHECK_PANELS,p_end,
+    resolvePanels,L"resolvePanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,RESOLVE_PANELS,p_end,
+    clearanceMM,L"panelClearanceMM",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000.f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,CLEAR_EDIT,CLEAR_SPIN,.1f,p_end,
+    minVolume,L"minimumVolumeCM3",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000000.f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,VOLUME_EDIT,VOLUME_SPIN,1.f,p_end,
     guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
     guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
@@ -1509,14 +1517,17 @@ class FloorMod final : public Modifier {
         const bool interactive = !TestAFlag(A_PLUGIN1) && !bake;
         if (interactive && block->GetInt(pauseGeneration, t))
             return cancel_error;
-        int quality = interactive ? block->GetInt(viewportQuality, t) : 0;
+        const bool resolve = block->GetInt(resolvePanels, t) != 0;
+        const bool check = resolve || block->GetInt(checkPanels, t);
+        int quality = interactive && !check ? block->GetInt(viewportQuality, t) : 0;
         auto version = revision.load();
         auto* app = QCoreApplication::instance();
         bool progressive =
             quality == 3 && complete != version && app && QThread::currentThread() == app->thread();
         int maxBoxes = std::clamp(block->GetInt(proxyLimit, t), 1, 20000);
         bool nitrous = quality == 4;
-        bool draft = interactive && !nitrous && (block->GetInt(viewportDraft, t) || quality == 2);
+        bool draft =
+            interactive && !check && !nitrous && (block->GetInt(viewportDraft, t) || quality == 2);
         if (interactive) {
             display.store(nullptr);
             if (!nitrous)
@@ -1692,7 +1703,7 @@ class FloorMod final : public Modifier {
         auto previous = distances.exchange(nullptr);
         if (spatial && previous)
             trace.cache = std::move(*previous);
-        trace.capture = trace.layer != 0 || proxy || bake || nitrous;
+        trace.capture = check || trace.layer != 0 || proxy || bake || nitrous;
         const tectonkit::PreviewStamp stamp{version, snapshot->handle, t};
         bool eligible = quality == 3 && !showProjection && !trace.capture && stamp.owner &&
                         block->GetInt(background, t) && app &&
@@ -1760,11 +1771,22 @@ class FloorMod final : public Modifier {
             progressive = false;
             detailMode = draft ? 1 : 0;
         }
-        if (showProjection ||
+        if (check || showProjection ||
             (trace.layer &&
              (data || (std::get_if<tectonkit::FloorError>(&result) &&
                        std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty)))) {
-            if (data && trace.layer)
+            if (data && check) {
+                trace.analyze(*data, 32000000, block->GetFloat(clearanceMM, t),
+                              1000. * block->GetFloat(minVolume, t), resolve);
+                if (resolve && !trace.compact(*data)) {
+                    publish(*snapshot, trace);
+                    return run.cancelled() ? cancel_error : size_limit;
+                }
+                if (resolve && data->mesh.triangles.empty()) {
+                    publish(*snapshot, trace);
+                    return empty;
+                }
+            } else if (data && trace.layer)
                 trace.analyze(*data);
             publish(*snapshot, trace);
         }
@@ -1817,7 +1839,8 @@ class FloorMod final : public Modifier {
             output.reset(CreateNewTriObject());
         auto convertStart = tectonkit::nitrous::Clock::now();
         std::shared_ptr<ConversionCache> stream;
-        const bool retain = interactive && run.cache_limit && !progressive && !proxy && !draft;
+        const bool retain =
+            !resolve && interactive && run.cache_limit && !progressive && !proxy && !draft;
         if (retain) {
             meshCacheKB = 0;
             stream = ConversionCache::prepare(converted.exchange(nullptr), *data);
