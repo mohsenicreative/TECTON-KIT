@@ -44,6 +44,8 @@ The loop seam moves the starting station by a percentage of the treated path len
 
 ## Influence mapping
 
+See [Cut across the seam](openings.md#cut-across-the-seam) to position a door or window across the joint.
+
 Local U is arc length along the path, V is height and N is signed thickness. Local grids and bitmaps use this flat layout. With **Unwrap local influences**, helper positions and sampled spline endpoints project to their nearest path segment. A closed path wraps distances and uses the short crossing between guide endpoints at the seam. For example, an influence at the start affects panels on either side of the joint. Where the route passes close to itself, the nearest branch can change abruptly.
 
 Turn unwrapping off and use 3D projection to measure distances in the object’s physical space. World mode samples spatial sources in world coordinates. Camera depth uses the bent position. World transforms use a tangent frame at each nominal panel center. The sampled frame is constant for that panel. Local UVs and captured maps travel with the panel and may stretch across wide bends.

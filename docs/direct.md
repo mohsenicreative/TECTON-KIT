@@ -27,7 +27,17 @@ For directional layouts, choose a single sheet without overlapping projections. 
 
 **Preserve surface joints** unfolds connected triangles across shared edges using their measured lengths. For example, a 2 mm gap across a roof crest with 3:4 slopes projects to 1.6 mm from above. The setting preserves the 2 mm distance measured on the developed surface. It applies to direct input only. Start with a slope or a folded strip and use the panel origin and angle to position the joints.
 
-The first eligible triangle in each component establishes the orientation. Choose a plane from which that triangle is visible. The layout uses unfolded coordinates, including the coordinates for pattern origins, openings and local layers. The face frames supply orientation and thickness. Reach and interpolated target normals are intended for directional projection. A rigid panel spanning a crease uses one frame and can bridge the fold. Use Deform for a sampled fit. No mode guarantees a fixed gap between raised outer edges.
+The first eligible triangle in each component establishes the orientation. A vertical first triangle is supported in unfolded mode. Its horizontal tangent sets U and the face winding determines the sheet normal. Check the direction of thickness before applying offsets. The layout uses unfolded coordinates, including the coordinates for pattern origins, openings and local layers. The face frames supply orientation and thickness. Reach and interpolated target normals are intended for directional projection. A rigid panel spanning a crease uses one frame and can bridge the fold. Use Deform for a sampled fit. No mode guarantees a fixed gap between raised outer edges.
+
+### Continue a pattern around a fold
+
+Start with a welded mesh. Choose **Preserve surface joints**, **Deform**, normal alignment and smooth target normals. Use subdivisions to put samples on the fold. A sample shared by two planes follows their offset intersection, keeping the requested distance from both planes. The adaptive error check uses the same placement rule. The UV channels follow the developed pattern through subdivision. In the roof test, channels 1 and 4 retained identical UV positions and triangle indices when compared with the same unfolded rectangle.
+
+A missed crease can still be bridged by a triangle. Increase subdivisions or place a joint at the crease. At a junction of three distinct normals or a near foldback requiring more than four times the requested displacement, the deterministic source face supplies the offset. Rigid placement still uses one frame per panel.
+
+### Find overlapping faces
+
+When unfolded triangles cover the same area the modifier stops before caching that chart. The projection rollout shows a pair of one-based source triangle numbers. In MAXScript read `chartOverlapFaceA` and `chartOverlapFaceB` after evaluation. Zero means no pair was reported. For polygons, these numbers refer to the triangulated input at the modifier. Neighboring triangles may share edges and vertices. Check the selected faces or separate the overlapping parts. This test covers overlap in the developed sheet. It cannot detect every 3D intersection between finished panels.
 
 Double curvature, inconsistent cycles and overlapping unfolded islands can invalidate the layout. Split the selection into simpler patches or switch off joint preservation. Changing topology or face order can change the unfolded origin. The editor previews use source bounds. Check the final result in the viewport.
 

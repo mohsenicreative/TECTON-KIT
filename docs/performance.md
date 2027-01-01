@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v32. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v33. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -344,3 +344,9 @@ In session one, frame time dropped during the last moving block, before the came
 The full Max 2027.1 run measured a 70 ms local edit on one modifier with 100,000 panels and 1.2 million triangles. It reused 99,976 panels. All vertex positions and triangle indices matched the uncached rebuild. The progressive burst grouped seven automatic requests into one explicit redraw. In detail, native, native and detail order the median moving frame times were 8.21, 8.70, 9.04 and 8.63 ms. These are observations from one session. See [v31](#v31-shading-and-redraws) for the variation within and across sessions.
 
 MSVC and GCC each completed all eight standalone benchmarks and 12,000 mixed-pattern edits. Each compiler passed 30 repetitions of six suites covering execution, sustained edits, pressure, shading, viewport preparation and [closed-path seam changes](paths.md). The [real editor probe](max2027.md#layer-editor-automation) checks repeated changes separately inside Max.
+
+### v33 regression checks
+
+A local edit on the 100,000-panel Max 2027.1 fixture took 69 ms and reused 99,976 panels. The full set of positions and triangle indices matched an uncached build. Median moving frames measured 8.33, 8.24, 8.12 and 8.30 ms in detail, native, native and detail order. Seven progressive requests shared one explicit redraw. These figures cover one session with plain panels. They do not estimate the cost of a folded or heavily trimmed surface.
+
+The standalone builds passed all eight benchmark modes, 12,000 mixed-pattern edits each and 30 repetitions per compiler of seven stress suites. The new continuity tests cover stepped thresholds, wrapped profiles, overlapping unfolded islands, fold offsets and UV parity. Max Batch regenerated the wrapped door fixture with 98,824 triangles after reload and verified the two rendered images matched.

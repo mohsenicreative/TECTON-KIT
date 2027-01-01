@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v33 | Wrap openings across closed-wall joints, place doors on stepped thresholds, unfold vertical sheets, miter sampled creases and report conflicting source triangles. |
 | v32 | Detect layer conflicts after Undo and timeline changes, reload stale drafts, identify missing source slots and keep layer controls reachable on smaller displays. Added animated instance, bitmap recovery and closed-curve tests. |
 | v31 | Reuse weighted corner normals, check cancellation within complex panels and share automatic redraws across progressive modifiers. Added dense shading, edit burst and stationary camera tests. |
 | v30 | Mixed-size panel caching, extended pressure tests, split redraw timings, shutdown diagnostics, standalone AddressSanitizer and public CPU regression checks. |

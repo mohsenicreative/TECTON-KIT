@@ -24,7 +24,19 @@ Use **Repeat and clipping → Clip after layer transforms** to keep moved panels
 
 ## Limits
 
-Cuts may cross bends. They must stay inside the developed span without crossing the seam. A door needs a single horizontal bottom edge with room on both sides. Adjacent openings cannot touch, overlap or nest. Boundary coordinates round to 0.1 mm. Aggressive offsets that reverse an edge or produce invalid rings are rejected. There are 16 slots and a combined limit of 128 boundary points including the shell and existing holes. Status −20 indicates an invalid opening, missing profile or incompatible clearance. Reduce clearances or simplify the shape. A deleted profile can be replaced by picking again.
+## Cut across the seam
+
+On a closed path, set **Left / U** near the end of the developed wall. A door, window or closed spline extending beyond that end continues at the start. The joint stays empty. Moving the seam moves the opening with the developed pattern. Open paths and flat outlines keep their ordinary bounds.
+
+For a 400 mm loop with a 2 mm joint and no inset, the developed wall spans 398 mm. A 45 mm window at U 380 cuts 18 mm from the end and 25 mm from the start. The intervening 2 mm is already empty. Clearance expands the profile before it crosses the joint. Outer inset can remove more of the span.
+
+Start inside the developed span. Keep the expanded cut narrower than one circuit. Each affected side must have one continuous notch. A spline that enters and exits the same seam edge several times, a point-only contact or a cut that consumes both ends of the sheet can fail validation. Move the seam or simplify the profile. On a sloping opening head the swept side can become nonplanar. The mesh triangulates that side.
+
+## Stepped thresholds and limits
+
+A door needs a horizontal lower edge across its entire width, including clearance. Extra collinear knots along the sill are allowed. On stepped walls, place each jamb on the same step. The head still measures from the original lower datum, so the clear height is smaller on a raised step. A jamb that straddles two levels is rejected.
+
+Adjacent openings cannot touch, overlap or nest. Boundary coordinates round to 0.1 mm. Aggressive offsets that reverse an edge or produce invalid rings are rejected. There are 16 slots and a combined limit of 128 boundary points including the shell and existing holes. Status −20 indicates an invalid opening, missing profile or incompatible clearance. Reduce clearances or simplify the shape. A deleted profile can be replaced by picking again.
 
 ## MAXScript
 
