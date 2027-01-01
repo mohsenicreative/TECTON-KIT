@@ -38,6 +38,8 @@ For masonry, open [Variable ashlar](../presets/ashlar.tecton.json) and change th
 | Stagger rows, raise alternate panels or skip steps | [Repeat and clipping](floor.md#repeat-and-clipping) |
 | Leave a door, window or custom opening | [Architectural openings](openings.md) |
 | Vary size, position, angle or density using a scene object or bitmap | [Distribution layers](distribution-design.md) |
+| Place a door across a loop joint | [Wrapped openings](openings.md#cut-across-the-seam) |
+| Carry a layout across a folded sheet | [Folds and surface joints](direct.md#continue-a-pattern-around-a-fold) |
 | See the reach of a layer or find overlapping panels | [Heatmaps and viewport guides](inspection.md) |
 
 ### Try a movable relief
