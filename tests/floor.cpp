@@ -534,11 +534,14 @@ void continuity_tests() {
     cfg.subdivisions = 0;
     // A near foldback exceeds the 4x miter cap. Count the vertices that
     // fall back to a source face and report error against the opposite skin.
+    cfg.diagnostics = true;
     target.mesh.vertices[1] = {50, 0, 0};
     target.mesh.vertices[4] = {50, 80, 0};
     target.mesh.vertices[2] = {0, 0, 1};
     target.mesh.vertices[5] = {0, 80, 1};
     CHECK(std::holds_alternative<Floor>(render()));
+    CHECK(!report.problem_folds.empty());
+    cfg.diagnostics = false;
     CHECK(report.corner_fallbacks > 0 && report.corner_samples == report.corner_fallbacks &&
           report.max_corner_error_mm > 9.9);
     target.mesh.vertices[1] = {30, 0, 22.5};
@@ -2023,6 +2026,35 @@ void viewport_tests() {
         CHECK(task->ready());
     };
     PreviewStamp stamp{12, 34, 56};
+    CollisionFrame frame;
+    frame.floor =
+        std::get<Floor>(generate_floor(room, PanelPattern{23, 18, 5, 2}, 64u << 20, &frame.trace));
+    auto firstScan = start_scan(stamp, CollisionFrame(frame));
+    wait(firstScan);
+    CHECK(!firstScan->take_scan({13, 34, 56}));
+    auto prior = firstScan->take_scan(stamp);
+    CHECK(prior && prior->complete && !prior->trace.pairs && !firstScan->take_scan(stamp));
+    for (auto& v : frame.floor.mesh.vertices)
+        if (v.x < 24)
+            v.x += 4;
+    auto edited = start_scan(stamp, CollisionFrame(frame), prior);
+    wait(edited);
+    auto current = edited->take_scan(stamp);
+    Execution localRun;
+    frame.scan(localRun);
+    CHECK(current && current->complete && current->trace.pairs == frame.trace.pairs &&
+          frame.trace.pairs > 0);
+    CHECK(current->trace.reused_panels > 0 &&
+          current->trace.reused_panels < frame.trace.probes.size());
+    CHECK(!frame.trace.conflict_edges.empty() &&
+          current->trace.conflict_edges.size() == frame.trace.conflict_edges.size());
+    frame.gap = 3;
+    frame.scan(localRun, prior.get());
+    CHECK(!frame.trace.reused_panels);
+    auto cancelScan = start_scan(stamp, std::move(frame));
+    cancelScan->cancel();
+    wait(cancelScan);
+    CHECK(!cancelScan->take_scan(stamp));
     Inspection trace;
     trace.execution = &exec;
     exec.preview_limit = 96;
@@ -2227,6 +2259,12 @@ void collision_benchmark() {
     std::cout << "100000 panels, 2 mm clearance: "
               << std::chrono::duration<double, std::milli>(Clock::now() - start).count()
               << " ms, tests " << trace.triangle_tests << "\n";
+    CHECK(trace.box_panels == 100000);
+    CollisionFrame prior;
+    prior.floor.mesh = panels.mesh;
+    prior.trace.probes = trace.probes;
+    prior.complete = true;
+    prior.gap = 2;
     // Move four complete columns across a 5 mm joint. Every row should
     // contribute four distinct penetrating pairs and no self-intersections.
     for (auto& v : panels.mesh.vertices)
@@ -2236,6 +2274,29 @@ void collision_benchmark() {
     trace.analyze(panels, 32000000, 0, 0, false, true);
     CHECK(!trace.incomplete && !trace.self_intersections && trace.pairs == 1000);
     std::cout << "100000 panels, " << trace.pairs << " penetrating pairs: "
+              << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << " ms\n";
+    start = Clock::now();
+    trace.analyze(panels, 32000000, 2, 0, false, true, 16u << 20, &prior);
+    CHECK(!trace.incomplete && trace.pairs == 1000 && trace.reused_panels == 99000);
+    std::cout << "Incremental 2 mm " << trace.reused_panels << " unchanged: "
+              << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << " ms\n";
+    // Tuck every tenth box inside its left neighbor. The skins never cross.
+    for (auto& v : panels.mesh.vertices) {
+        auto moved = std::fmod(v.x, 10000.);
+        if (moved == 6 || moved == 101)
+            v.x -= 6;
+        auto u = std::fmod(v.x, 1000.);
+        if (u >= 100 && u <= 195) {
+            v.x = v.x - u + 20 + (u - 100) / 2;
+            v.y = v.y - std::fmod(v.y, 100.) / 2 + 20;
+            v.z = v.z / 2 + 2;
+        }
+    }
+    start = Clock::now();
+    trace.analyze(panels, 32000000, 0, 0, false, true);
+    CHECK(!trace.incomplete && trace.box_panels == 100000 && trace.pairs == 10000 &&
+          !trace.self_intersections);
+    std::cout << "10000 nested boxes: "
               << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << " ms\n";
 }
 void indexed_checks() {
@@ -2266,18 +2327,23 @@ void indexed_checks() {
     trace.execution = nullptr;
     trace.analyze(f, 513, 0, 0, false, true);
     CHECK(trace.incomplete);
-    auto pair = strips(64);
+    auto pair = strips(96);
     trace.probes[0].end = 32;
     auto& other = trace.probes.emplace_back();
     other.first = 32;
     other.end = 64;
+    auto& third = trace.probes.emplace_back();
+    third.first = 64;
+    third.end = 96;
     for (size_t i = 96; i < pair.mesh.vertices.size(); ++i) {
-        pair.mesh.vertices[i].x -= 96;
-        pair.mesh.vertices[i].z = 2;
+        pair.mesh.vertices[i].x -= i < 192 ? 96 : 192;
+        pair.mesh.vertices[i].z = i < 192 ? 2 : -2;
     }
     for (size_t budget : {0u, 16u << 20}) {
         trace.analyze(pair, 1000000, 2.01, 0, false, true, budget);
-        CHECK(!trace.incomplete && trace.pairs == 1);
+        CHECK(!trace.incomplete && trace.pairs == 2);
+        CHECK(!trace.conflict_edges.empty());
+        CHECK(trace.index_hits == (budget ? 1 : 0));
     }
 }
 void precise_checks() {
@@ -2360,6 +2426,7 @@ void precise_checks() {
     append({0, 0, 0}, {10, 10, 10});
     append({5, 2, 1}, {10, 10, 10}, false);
     CHECK(scan() == 0 && trace.self_intersections == 1 && trace.probes.front().conflict);
+    CHECK(trace.conflict_edges.size() == 6);
     trace.analyze(test, 1, 0, 0, true, true);
     CHECK(trace.incomplete && !trace.compact(test));
 }
