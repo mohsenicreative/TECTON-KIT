@@ -65,7 +65,7 @@ Use **Weights** to see the falloff. If a shifted panel crosses an opening, enabl
 
 For [curved panels](paths.md#reusing-curved-panels), keep the path fixed while adjusting a local influence. A change to the path itself requires a fresh sweep.
 
-With a small panel cache, change the same rows a few times and watch the panel reuse counter. Switching to other rows can briefly reduce reuse while the cache adapts. If memory is tight, lower **Panel cache MB**. Setting it to zero disables reuse. Hold **Esc** during a foreground rebuild to cancel, then release it and edit a setting to retry.
+With a small panel cache, change the same rows a few times and watch the panel reuse counter. Switching to other rows can briefly reduce reuse while the cache adapts. A mix of simple and detailed pieces can show many hits while still spending most of the time rebuilding rounded edges. Compare edit time as well as [reuse counts](performance.md#v30-mixed-panel-pressure). If memory is tight, lower **Panel cache MB**. Setting it to zero disables reuse. Hold **Esc** during a foreground rebuild to cancel, then release it and edit a setting to retry.
 
 For projected layouts, turn off projection guides and set the guide slot to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
 
