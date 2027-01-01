@@ -4,7 +4,7 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('control','sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
+    [ValidateSet('control','registered','sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
@@ -24,9 +24,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v28"
+    $PluginDir = "$root\out\max2027\plugins\v29"
     $file = 'TectonKit.dlo'
-    if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
+    if ($Test -in @('registered','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
 }
 $plugin = if ($Test -ne 'control') { Get-Item -LiteralPath "$PluginDir\$file" }
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -105,11 +105,37 @@ try {
     foreach ($stage in $stages) {
         $logs = $run
         if ($stage -ne $Test) { $logs = (New-Item -ItemType Directory "$run\reopen").FullName }
-        & "$MaxRoot\3dsmaxbatch.exe" "$root\tests\max2027\$stage.ms" @options -listenerLog "$logs\listener.log" -log "$logs\max.log" > "$logs\batch.log"
-        if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage " -Quiet)) {
-            throw "Max $stage test failed (exit $LASTEXITCODE). Inspect $logs"
+        $previousTrace = $env:TK_BATCH_TRACE
+        $events = [ordered]@{}
+        try {
+            $env:TK_BATCH_TRACE = [guid]::NewGuid().ToString('N')
+            foreach ($phase in 'initialized','shutdown','drained','unloading','cleanup') {
+                $name = "Local\TectonBatch_$($env:TK_BATCH_TRACE)_$phase"
+                $events[$phase] = [Threading.EventWaitHandle]::new($false,'ManualReset',$name)
+            }
+            & "$MaxRoot\3dsmaxbatch.exe" "$root\tests\max2027\$stage.ms" @options -listenerLog "$logs\listener.log" -log "$logs\max.log" > "$logs\batch.log"
+            $code = $LASTEXITCODE
+            $marker = if (Test-Path "$logs\listener.log") {
+                Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage "
+            }
+            $report = [ordered]@{ stage=$stage; exitCode=$code; marker=[bool]$marker }
+            foreach ($phase in $events.Keys) { $report[$phase] = $events[$phase].WaitOne(0) }
+            $report | ConvertTo-Json | Set-Content "$logs\lifecycle.json"
+            if ($code -ne 0 -or !$marker) {
+                throw "Max $stage test failed (exit $code, marker $([bool]$marker)). Inspect $logs"
+            }
+            if ($Test -eq 'control' -and $report.initialized) {
+                throw "Unexpected Floor initialization in native control. Inspect $logs"
+            }
+            if ($Test -eq 'registered' -and (!$report.initialized -or !$report.shutdown -or
+                !$report.drained -or !$report.unloading -or !$report.cleanup)) {
+                throw "Incomplete registered control lifecycle. Inspect $logs"
+            }
+            $marker.Line
+        } finally {
+            $env:TK_BATCH_TRACE = $previousTrace
+            foreach ($eventHandle in $events.Values) { $eventHandle.Dispose() }
         }
-        (Select-String -LiteralPath "$logs\listener.log" -SimpleMatch "TECTON_PASS $stage ").Line
     }
 } finally {
     if ($IsolatedProfile) { $env:ADSK_3DSMAX_APPDATA_DIR = $oldProfile }

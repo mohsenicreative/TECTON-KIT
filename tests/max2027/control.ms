@@ -7,7 +7,10 @@
 (
     local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
-    if (globalVars.isGlobal #TectonFloor) or (globalVars.isGlobal #TectonGrid) do throw "Contaminated control"
+    local registered = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_PLUGIN_DIR"
+    if registered == undefined or registered == "" do (
+        if (globalVars.isGlobal #TectonFloor) or (globalVars.isGlobal #TectonGrid) do throw "Contaminated control"
+    )
     local subject = box name:"TK_Control" width:80 length:50 height:20
     local cam = targetCamera pos:[120,-150,130] target:(targetObject pos:[0,0,10])
     renderers.current = Default_Scanline_Renderer()

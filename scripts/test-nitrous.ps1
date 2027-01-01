@@ -10,7 +10,7 @@ $root=Split-Path $PSScriptRoot
 & "$PSScriptRoot\start-max2027.ps1" -MaxRoot $MaxRoot -PrepareOnly
 $run=New-Item -ItemType Directory -Path "$root\out\max-tests\nitrous-$([guid]::NewGuid())"
 "Logs: $($run.FullName)"
-$config="$root\out\max2027\tecton-v28.ini"
+$config="$root\out\max2027\tecton-v29.ini"
 $script="$root\tests\max2027\nitrous.ms"
 $startup="$run\startup.ms"
 # Only this new process receives the test token. Do not send commands to an existing session.

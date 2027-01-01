@@ -2757,13 +2757,30 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 }
 namespace {
 bool listening = false;
+// Batch owns short-lived events. Never open a log or invoke MAXScript on teardown.
+void signal_phase(const wchar_t* phase) noexcept {
+    wchar_t token[33]{}, name[96]{};
+    if (GetEnvironmentVariableW(L"TK_BATCH_TRACE", token, 33) != 32 ||
+        std::wcsspn(token, L"0123456789abcdef") != 32)
+        return;
+    if (swprintf_s(name, L"Local\\TectonBatch_%ls_%ls", token, phase) < 0)
+        return;
+    if (auto event = OpenEventW(EVENT_MODIFY_STATE, FALSE, name)) {
+        SetEvent(event);
+        CloseHandle(event);
+    }
+}
 void drain_workers() {
     tectonkit::shutdown_refinements();
     tectonkit::shutdown_workers();
 }
 // Drain while Max is still live. Module unload also covers deferred plug-ins
 // and hosts that skip the shutdown notification.
-void on_shutdown(void*, NotifyInfo*) noexcept try { drain_workers(); } catch (...) {
+void on_shutdown(void*, NotifyInfo*) noexcept try {
+    signal_phase(L"shutdown");
+    drain_workers();
+    signal_phase(L"drained");
+} catch (...) {
     // LibShutdown retries without throwing across the SDK boundary.
 }
 } // namespace
@@ -2771,16 +2788,20 @@ extern "C" {
 __declspec(dllexport) int LibInitialize() noexcept try {
     if (!listening)
         listening = RegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN) != 0;
+    if (listening)
+        signal_phase(L"initialized");
     return listening ? TRUE : FALSE;
 } catch (...) {
     return FALSE;
 }
 __declspec(dllexport) int LibShutdown() noexcept try {
+    signal_phase(L"unloading");
     if (listening) {
         UnRegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN);
         listening = false;
     }
     drain_workers();
+    signal_phase(L"cleanup");
     return TRUE;
 } catch (...) {
     return FALSE;
