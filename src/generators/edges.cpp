@@ -194,9 +194,16 @@ EdgeResult rim(Floor& out, const Cap& cap, const std::vector<bool>& keep, double
 }
 
 bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings& s,
-           std::size_t& budget, std::size_t& work, FloorError& failure) {
+           std::size_t& budget, std::size_t& work, FloorError& failure,
+           const std::function<bool()>& stop) {
     if (!s.smooth && !s.explicit_normals)
         return true;
+    auto cancelledAt = [&](size_t i) {
+        if (!i || i % 256 || !stop || !stop())
+            return false;
+        failure = FloorError::cancelled;
+        return true;
+    };
     const auto& mesh = out.mesh;
     const auto count = mesh.triangles.size() - first;
     if (!count)
@@ -213,6 +220,8 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
     if (s.explicit_normals)
         out.normals.resize(mesh.triangles.size());
     for (unsigned i = 0; i < count; ++i) {
+        if (cancelledAt(i))
+            return false;
         auto tri = mesh.triangles[first + i];
         for (auto v : tri)
             adjacent[v - start].push_back(i);
@@ -252,6 +261,8 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
     };
     if (s.smooth) {
         for (unsigned i = 0; i < count; ++i) {
+            if (cancelledAt(i))
+                return false;
             neighbors(i, [&](unsigned j) {
                 if (j <= i || (group(i) & group(j)) || dot(normals[i], normals[j]) < limit)
                     return;
@@ -266,24 +277,34 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
     }
     if (!s.explicit_normals)
         return true;
-    for (unsigned i = 0; i < count; ++i) {
-        auto tri = mesh.triangles[first + i];
-        for (int k = 0; k < 3; ++k) {
-            auto v = tri[k];
+    // Each incident face contributes the same weighted normal to every compatible
+    // neighbor. Preserve face order and bound scratch by the valence check above.
+    std::array<Point, 128> weighted;
+    for (size_t slot = 0; slot < adjacent.size(); ++slot) {
+        if (cancelledAt(slot))
+            return false;
+        auto v = start + slot;
+        auto& list = adjacent[slot];
+        auto corner = [&](unsigned index) {
+            auto tri = mesh.triangles[first + index];
+            return tri[0] == v ? 0 : tri[1] == v ? 1 : 2;
+        };
+        for (size_t k = 0; k < list.size(); ++k) {
+            auto j = list[k];
+            auto tri = mesh.triangles[first + j];
+            auto c = corner(j);
+            auto dir = [&](int side) {
+                return unit(sub(mesh.vertices[tri[(c + side) % 3]], mesh.vertices[v]));
+            };
+            weighted[k] = mul(normals[j], std::acos(std::clamp(dot(dir(1), dir(2)), -1., 1.)));
+        }
+        for (auto i : list) {
             Point sum{};
-            for (auto j : adjacent[v - start]) {
-                if (dot(normals[i], normals[j]) < limit)
-                    continue;
-                auto other = mesh.triangles[first + j];
-                int corner = other[0] == v ? 0 : other[1] == v ? 1 : 2;
-                auto dir = [&](int side) {
-                    return unit(sub(mesh.vertices[other[(corner + side) % 3]], mesh.vertices[v]));
-                };
-                auto angle = std::acos(std::clamp(dot(dir(1), dir(2)), -1., 1.));
-                sum = add(sum, mul(normals[j], angle));
-            }
+            for (size_t k = 0; k < list.size(); ++k)
+                if (dot(normals[i], normals[list[k]]) >= limit)
+                    sum = add(sum, weighted[k]);
             auto n = unit(add(mul(unit(sum), 1 - s.bias * .01), mul(normals[i], s.bias * .01)));
-            out.normals[first + i][k] = dot(n, normals[i]) > 1e-6 ? n : normals[i];
+            out.normals[first + i][corner(i)] = dot(n, normals[i]) > 1e-6 ? n : normals[i];
         }
     }
     return true;

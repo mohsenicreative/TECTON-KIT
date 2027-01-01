@@ -691,7 +691,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
             }
         }
         FloorError failure = FloorError::budget;
-        if (!detail::shade(out, probe.first, start, options.edges, budget, work, failure))
+        if (!detail::shade(out, probe.first, start, options.edges, budget, work, failure,
+                           [&] { return cancelled(inspect); }))
             return failure;
         probe.end = out.mesh.triangles.size();
         probe.center = basis.place(add(center, mul(anchor.normal, p.offset)), anchor.id);

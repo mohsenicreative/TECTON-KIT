@@ -389,6 +389,9 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     };
     auto worker = [&](bool owner) noexcept {
         try {
+            const std::function<bool()> stop = [&] {
+                return error.load() >= 0 || (owner ? run.cancelled() : run.stop.stop_requested());
+            };
             while (error.load() < 0) {
                 if (run.stop.stop_requested() || (owner && run.cancelled())) {
                     fail(FloorError::cancelled);
@@ -409,7 +412,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                     piece->job = std::move(jobs[i]);
                     auto bytesLeft = budget, workLeft = maxWork;
                     auto reason = FloorError::work_limit;
-                    if (!build(piece->job, piece->floor, bytesLeft, workLeft, reason)) {
+                    if (!build(piece->job, piece->floor, bytesLeft, workLeft, reason, stop)) {
                         fail(reason);
                         return;
                     }

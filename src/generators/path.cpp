@@ -526,7 +526,8 @@ struct Sweep {
         }
         probe.first = first;
         probe.end = out.mesh.triangles.size();
-        return detail::shade(out, first, start, edges, budget, work, failure);
+        return detail::shade(out, first, start, edges, budget, work, failure,
+                             [&] { return stopped(); });
     }
 };
 } // namespace

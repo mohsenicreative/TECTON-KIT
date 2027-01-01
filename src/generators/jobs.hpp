@@ -20,7 +20,8 @@ struct Job {
     bool active;
     bool operator==(const Job&) const = default;
 };
-using Build = std::function<bool(const Job&, Floor&, std::size_t&, std::size_t&, FloorError&)>;
+using Build = std::function<bool(const Job&, Floor&, std::size_t&, std::size_t&, FloorError&,
+                                 const std::function<bool()>&)>;
 FloorResult run_jobs(const PanelPattern&, const planar::Boundary&, std::vector<Job>&, std::size_t,
                      Inspection&, const Build&, bool replay = false);
 struct FieldRegion {

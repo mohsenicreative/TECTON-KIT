@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
+#include <functional>
 #include <tectonkit/core/clip.hpp>
 namespace tectonkit {
 enum class EdgeProfile : int { off, chamfer, bevel, round };
@@ -23,6 +24,6 @@ enum class EdgeResult { built, hard, budget };
 EdgeResult rim(Floor&, const planar::Cap&, const std::vector<bool>& keep, double height,
                const EdgeSettings&, std::size_t& budget);
 bool shade(Floor&, std::size_t first, std::size_t start, const EdgeSettings&, std::size_t& budget,
-           std::size_t& work, FloorError&);
+           std::size_t& work, FloorError&, const std::function<bool()>& stop = {});
 } // namespace detail
 } // namespace tectonkit

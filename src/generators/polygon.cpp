@@ -98,7 +98,7 @@ Bands intersecting(Bands bands, double low, double high) {
 bool emit_mesh(Floor& out, Bands bands, const Boundary& mask, const MeshChoice& e,
                const Ring& panel, Point anchor, double height, const Frame& pose,
                const Boundary& boundary, bool after, double minimum, std::size_t& work,
-               std::size_t& budget, FloorError& failure) {
+               std::size_t& budget, FloorError& failure, const std::function<bool()>& stop) {
     const auto& mesh = e.mesh;
     const auto cost =
         mesh.vertices.size() * sizeof(Point) + mesh.triangles.size() * (sizeof(Triangle) + 1);
@@ -141,7 +141,15 @@ bool emit_mesh(Floor& out, Bands bands, const Boundary& mask, const MeshChoice& 
     }
     budget -= cost;
     const auto offset = static_cast<std::uint32_t>(out.mesh.vertices.size());
+    auto interrupted = [&](size_t count) {
+        if (!count || count % 1024 || !stop || !stop())
+            return false;
+        failure = FloorError::cancelled;
+        return true;
+    };
     for (auto p : mesh.vertices) {
+        if (interrupted(out.mesh.vertices.size()))
+            return false;
         auto q = map(p, pose);
         if (!(std::abs(q.x) <= 1e7 && std::abs(q.y) <= 1e7 && std::abs(q.z) <= 1e7)) {
             failure = FloorError::invalid_dimensions;
@@ -149,8 +157,11 @@ bool emit_mesh(Floor& out, Bands bands, const Boundary& mask, const MeshChoice& 
         }
         out.mesh.vertices.push_back(q);
     }
-    for (auto [a, b, c] : mesh.triangles)
+    for (auto [a, b, c] : mesh.triangles) {
+        if (interrupted(out.mesh.triangles.size()))
+            return false;
         out.mesh.triangles.push_back({a + offset, b + offset, c + offset});
+    }
     out.visible.insert(out.visible.end(), e.visible.begin(), e.visible.end());
     ++out.occupied_tiles;
     return true;
@@ -566,7 +577,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
     std::vector<detail::Job> jobs;
     bool scheduled = inspect && inspect->execution;
     auto build = [&](const detail::Job& job, Floor& output, std::size_t& bytesLeft,
-                     std::size_t& workLeft, FloorError& reason) {
+                     std::size_t& workLeft, FloorError& reason, const std::function<bool()>& stop) {
         auto& panel = job.ring;
         auto& pose = job.pose;
         auto key = job.key;
@@ -587,7 +598,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
                 bytesLeft -= extra;
                 output.rim_chart.resize(output.mesh.triangles.size());
             }
-            if (!detail::shade(output, first, start, g.edges, bytesLeft, workLeft, reason))
+            if (!detail::shade(output, first, start, g.edges, bytesLeft, workLeft, reason, stop))
                 return false;
             if (!source && !g.surface.active())
                 return true;
@@ -605,7 +616,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             const auto& shape = element->choose(key, grid.seed);
             return emit_mesh(output, bands, g.projection_mask, shape, panel, anchor, height, pose,
                              boundary, g.clip_after, mm(ticks(g.minimum_cut_mm)), workLeft,
-                             bytesLeft, reason) &&
+                             bytesLeft, reason, stop) &&
                    finish(&shape);
         }
         const Point rise{pose.z.x * height, pose.z.y * height, pose.z.z * height};
@@ -732,7 +743,7 @@ FloorResult polygon_floor(const Boundary& input, const PanelPattern& g, std::siz
             jobs.push_back(std::move(job));
             return true;
         }
-        bool built = build(job, out, budget, work, failure);
+        bool built = build(job, out, budget, work, failure, {});
         if (probe)
             probe->end = out.mesh.triangles.size();
         return built;
