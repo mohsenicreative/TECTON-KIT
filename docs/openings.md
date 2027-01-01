@@ -4,7 +4,7 @@
 
 Open **Openings & Cutouts** on Tecton Pattern. Choose **Door**, **Window** or **Spline** to add a cut. Select its row to adjust it or use **Remove**. The preview uses the last evaluated shape. If the editor shows a sample, evaluate the modifier first for actual dimensions. OK stores the list as one edit.
 
-![Offscreen Qt preview showing a door, window and triangular profile in the same wall](images/openings.png)
+![Qt editor preview showing a door, window and triangular profile in the same wall](images/openings.png)
 
 ## Position a cut
 

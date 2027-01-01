@@ -1,4 +1,4 @@
-# Tecton Pattern v38
+# Tecton Pattern v39
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -24,7 +24,7 @@ addModifier $ (TectonPattern widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 pat
 
 ## Command panel
 
-Placement and Pattern & Size open first. Expand the other rollouts as needed.
+Placement and Pattern & Size open first. In Placement, the highlighted card shows the active mode. The gold lines represent the outline, route or projection direction. A mesh shows an automatic coverage illustration in place of the spline choices. Expand the other rollouts as needed.
 
 | Rollout | What to do |
 | --- | --- |
@@ -42,11 +42,24 @@ Placement and Pattern & Size open first. Expand the other rollouts as needed.
 
 Switching spline placement changes both mode flags in one undo step. Returning to a mode keeps its settings. A mesh uses the faces below the modifier, even if the modifier previously followed a path.
 
+## Browse built-in patterns
+
+![Built-in Patterns in 3ds Max with Herringbone selected and a 95 × 38 mm sample](images/browser.png)
+
+1. Start in **Pattern & Size → Built-in Patterns**. Choose **Rows & bonds**, **Weaves**, **Angled** or **Geometric**. Search narrows the chosen family. The counter tracks visible patterns.
+2. Check **Compact** to fit more cards. If the selection disappears, the first match becomes active. Clear the search and return to **All families** to see every pattern.
+3. Select a card to see a larger sample. Try **Zoom in** for a closer look at the joints. The hints explain which dimensions drive the layout. Change the dimensions in Max and reopen the browser to refresh the sample.
+4. Double-click a card or choose **Apply Pattern**. Undo restores the previous pattern. **Cancel** leaves it unchanged. Use **Pattern Editor → Saved Patterns** for custom designs.
+
+The thumbnails use consistent example proportions. The detail sample uses the panel dimensions, joint, pattern angle and seed captured when the browser opened. It shows a flat base layout at full density. Check the viewport for the actual boundary, openings, origin, repeat adjustments, path or mesh placement and influence layers. The colors separate neighboring panels and have no effect on material IDs.
+
+A sample that would draw more than 2,048 candidates stops early. Zoom in or adjust the dimensions. For Herringbone, width must equal or exceed depth or course height. The browser can still select a pattern so you can correct its dimensions on the rollout.
+
 ## Pattern reference
 
 ![Twenty built-in Tecton Pattern layouts rendered in 3ds Max](images/patterns.png)
 
-The chooser shows each pattern at full density in a fixed window. The Random thumbnail uses the current seed. The viewport shows actual clipping, density and heights. Choose **About TECTON KIT** in the gallery for author and license details.
+Choose **About TECTON KIT** in the gallery for author and license details.
 
 | Pattern | `patternID` | Placement |
 | --- | ---: | --- |

@@ -10,6 +10,10 @@ A caller supplies a PanelGrid value and an optional byte budget to generate_pane
 
 [Tecton Pattern](pattern.md#command-panel) is a modifier over spline or mesh input. [Tecton Panel Grid](max2027.md#try-it) constructs an independent object. The Max adapter owns the distinction between input detection, displayed placement and stored controls. The generator receives resolved layout options. See [ADR 042](decisions/042-pattern-identity.md).
 
+### Visual feedback
+
+Native placement cards draw into the control rectangle on the UI thread. They share the Qt diagram renderer with the path editor. Dialog styles are local to each editor. The built-in browser snapshots scalar values at launch and uses the generator’s polygon layout visitor to draw bounded samples. Neither filters nor zoom create scene parameters. The full evaluated Max object remains the reference for cuts, surface fitting and transforms.
+
 ## Planar patterns
 
 The [pattern modifier](pattern.md) projects straight shape loops into local U/V coordinates and preserves elevation along the normal. [ADR 006](decisions/006-patterns.md) describes the pattern controls and extension path. The planar core validates simple rings and selects the legacy cell path or the [general polygon path](decisions/009-polygon.md). The adapter snapshots scene references and bitmap luminance for the distribution layer stack. The [distribution stage](decisions/007-distribution.md) selects a row shift, occupancy and thickness by signed lattice key. The generator clips retained candidates to the outline and holes, filters cuts and extrudes exposed surfaces. The adapter checks host precision and publishes one native mesh or retains the input shape. [ADR 005](decisions/005-pattern.md) records the supported domain, module boundaries and persistence contract.

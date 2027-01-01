@@ -6,7 +6,7 @@
 
 Open **Distribution & Influences → Influence Layers**, add **Random lift** and select **Influence Weights**. Switch between the 3D and top views. Increase the transform to see the result and change falloff to see how the selection responds.
 
-![Offscreen Qt layer editor showing sampled weights](images/weights.png)
+![Qt layer editor showing sampled weights](images/weights.png)
 
 The color ramp shows the selected layer after falloff and inversion. Blue means 0%, green 50% and red 100%. A zero weight leaves the transform unchanged. Chance can skip the entire layer for a panel. Muted or solo-excluded rows are inactive. Skipped and inactive panels use gray, with separate totals. Pink dots mark rejection by this layer. Purple marks candidates blocked by base density or earlier layers. Counts are taken before clipping. Surviving panels are colored on the final geometry, so a later layer can still remove a panel. Use Solo to isolate a layer.
 

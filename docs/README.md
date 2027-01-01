@@ -19,6 +19,10 @@ Start with the geometry you want to keep editing. **Tecton Pattern** can use a c
 | [Separate projection target](conformance.md) | Apply the modifier to the spline and choose **Placement → Project onto Mesh → Pick Target Mesh**. | Inspect missed and multiple hits before refining the surface. |
 | [Standalone grid](max2027.md#try-it) | Choose **Create → Geometry → TECTON KIT → Tecton Panel Grid**. | Use this for a rectangular array with fixed rows and columns. |
 
+## Choose a pattern
+
+Use [Built-in Patterns](pattern.md#browse-built-in-patterns) to filter by family, compare joint widths and inspect the panel proportions. **Compact** fits more patterns into the browser. **Zoom in** enlarges the selected sample. For custom meshes and repeat units, use Saved Patterns in the Pattern Editor.
+
 ## Try a preset
 
 Draw a **900 × 600 mm** rectangle and apply **Tecton Pattern**. Open **Pattern & Size → Pattern Editor → Saved Patterns**, double-click **Pyramid relief**, then choose **Apply Pattern**. The rectangle fits three cells across and three down. Each cell has a base panel and a raised pyramid.

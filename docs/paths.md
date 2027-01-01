@@ -20,7 +20,7 @@ In XY the wall rises along local Z. YZ rises along X and ZX rises along Y. Rotat
 
 ## Panel placement
 
-In **Placement → Follow Path → Path & Corners**, choose **Panel placement**.
+In **Placement → Follow Path → Path & Corners**, choose **Panel placement**. The gold line in each diagram represents the path. The teal profile shows how the panel follows it. The **Corners** menu illustrates the miter, bevel and round transitions.
 
 | Mode | When to use it | What happens on a bend |
 | --- | --- | --- |
