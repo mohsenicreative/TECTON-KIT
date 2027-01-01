@@ -72,10 +72,12 @@ bool edit_cuts(CutDraft& value, const Scene& scene) {
     root->addWidget(buttons);
     auto* ok = buttons->button(QDialogButtonBox::Ok);
     auto domain = scene.rings;
+    double seamGap = 0;
     if (scene.options.path.enabled && !domain.empty()) {
         auto route = build_route(domain.front(), scene.options.path, scene.options.thickness_mm,
                                  scene.options.gap_mm);
         if (route) {
+            seamGap = route->seam_gap;
             auto w = route->width, h = scene.options.path.height;
             domain = {{{0, 0}, {w, 0}, {w, h}, {0, h}}};
         } else
@@ -101,18 +103,21 @@ bool edit_cuts(CutDraft& value, const Scene& scene) {
             list->item(i)->setText(QString::number(i + 1) + "    " + title + "    /    U " +
                                    QString::number(cut.u));
         }
-        bool valid = domain.empty() ||
-                     std::holds_alternative<planar::Boundary>(cut_openings(domain, settings));
+        bool valid = domain.empty() || std::holds_alternative<planar::Boundary>(
+                                           cut_openings(domain, settings, seamGap));
         for (auto& cut : cuts)
             if (cut.kind == CutKind::spline && cut.profile.empty())
                 valid = false;
         ok->setEnabled(valid);
-        hint->setText(!valid ? "Check closed profiles, clearances and overlaps. Doors must meet a "
-                               "straight bottom edge."
-                      : domain.empty()
-                          ? "Sample only. Evaluate the modifier to check actual dimensions."
-                          : "Measure from bottom left before inset. On paths U follows the wall. "
-                            "Spline profiles use local XY.");
+        hint->setText(
+            !valid ? "Check closed profiles, clearances and overlaps. Doors must meet a "
+                     "straight bottom edge."
+            : seamGap > 0
+                ? "A cut crossing the end continues at the start. The seam joint stays open."
+            : domain.empty()
+                ? "Sample only. Evaluate the modifier to check actual dimensions."
+                : "Measure from bottom left before inset. On paths U follows the wall. "
+                  "Spline profiles use local XY.");
         preview->request([&] {
             auto g = scene.options;
             g.openings = settings;

@@ -213,7 +213,9 @@ enum Field {
     stat_sweeps,
     stat_autoRequests,
     stat_autoRedraws,
-    stat_layerIssue
+    stat_layerIssue,
+    stat_overlapA,
+    stat_overlapB
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -285,6 +287,8 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_sweeps,L"sweptPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_overlapA,L"chartOverlapFaceA",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    stat_overlapB,L"chartOverlapFaceB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_layerIssue,L"lastLayerIssue",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_autoRequests,L"autoRefineRequests",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_autoRedraws,L"autoRefineRedraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1948,6 +1952,9 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                   : id == panelsReused ? mod->reused.load()
                   : id == panelMemory  ? mod->memoryKB.load()
                                        : mod->detailMode.load();
+    } else if (id == stat_overlapA || id == stat_overlapB) {
+        auto r = mod ? mod->projection.load() : nullptr;
+        value.i = r ? int(id == stat_overlapA ? r->overlap_a : r->overlap_b) : 0;
     } else if (id == projectReused || id == projectRefined) {
         auto r = mod ? mod->projection.load() : nullptr;
         value.i = r ? (id == projectReused ? int(r->reused) : int(r->refined)) : 0;
@@ -2779,6 +2786,9 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             EnableWindow(GetDlgItem(hwnd, CONF_SMOOTH), pb->GetInt(projectAlign, t) != 0);
             if (!enabled)
                 swprintf_s(line, L"Pick a mesh and enable projection. Use a flat outline.");
+            else if (report && report->overlap_a)
+                swprintf_s(line, L"Unfolded faces %zu and %zu overlap. Split the selection.",
+                           report->overlap_a, report->overlap_b);
             else if (report && report->faces && (value >= 0 || value == miss_error))
                 swprintf_s(line,
                            L"%zu faces, %zu edge-on ignored\n%zu placed, %zu missed\n%zu beyond "
