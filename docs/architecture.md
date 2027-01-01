@@ -87,3 +87,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 031](decisions/031-curved-assembly.md) extends assembly reuse to finished geometry and caches bent panels by the identity of their flat source, route, bend mode and shading settings.
 
 [ADR 032](decisions/032-retention-and-shutdown.md) distributes partial retention across the layout, defers per-chunk wire handles until visibility is known and drains CPU workers when Max begins shutdown.
+
+[ADR 033](decisions/033-edit-history.md) explains how verified hits influence partial retention, how equal-size GPU groups share sequential indices and how Batch observes shutdown phases.

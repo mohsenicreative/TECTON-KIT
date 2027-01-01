@@ -1,15 +1,15 @@
 # Roadmap
 
-**v28 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v29 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v28
+## Milestone status through v29
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
 | 0 · Environment | Verified on reference setup | [Toolchain audit](compatibility.md), SDK headers, official sample build and load | Repeat the audit for new hosts or toolchains. |
-| 1 · Engineering foundation | Established | C++20 libraries, CMake presets, MSVC and GCC tests, five benchmark modes | Add sanitizer coverage, broader randomized geometry tests and automated CI. |
+| 1 · Engineering foundation | Established | C++20 libraries, CMake presets, MSVC and GCC tests, six benchmark modes | Add sanitizer coverage, broader randomized geometry tests and automated CI. |
 | 2 · Native integration | Verified in Max 2027.1 | Grid object, Floor modifier, unit conversion, rendering, scene reload and symbols | Verify installation on a clean machine and test other host versions before claiming support. |
 | 3 · Panel workflows | Implemented, validation ongoing | [20 patterns](floor.md#pattern-reference), custom motifs, influences, openings, UVs, finishes, paths and mesh projection | Check high-DPI editing, instanced stacks, relinking, complex seams and folds. |
 | 4 · CPU performance | Measured, tuning ongoing | Worker pool, cancellation, partial caches, incremental assembly, background projection and a [100,000-panel test](performance.md#v26-cache-comparison) | Profile prolonged editing, large mixed panels and cancellation inside expensive single-panel operations. |
@@ -19,14 +19,14 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 
 ## Verification
 
-| v28 check | Result | Scope |
+| v29 check | Result | Scope |
 | --- | --- | --- |
-| [CPU and native builds](development.md) | MSVC 25/25, GCC 25/25, native 26/26 | Native CTest includes offscreen Qt. Each standalone build also passed 30 repeats each of the execution and viewport suites. |
-| [Finished panels](performance.md#v28-cache-and-viewport) | 1,362 of 1,380 panels reused | Flexible, rigid and chord placement matched fresh serial geometry, UVs, materials, smoothing and explicit normals. |
-| [Max Batch](max2027.md) | 18 of 19 workflows exited cleanly on the first run | All 36 stages reached their success markers, including 17 fresh-process reloads. Conformance reload exited with an exception after verification and passed on retry. |
-| [Full Max 2027.1](performance.md#v28-cache-and-viewport) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. Camera timings varied across sessions. |
+| [CPU and native builds](development.md) | MSVC 26/26, GCC 26/26, native 27/27 | Native CTest includes offscreen Qt. The execution, viewport and sustained editing suites each passed 30 repeats per compiler. |
+| [Finished panels](performance.md#v27-finished-panels) | 1,362 of 1,380 panels reused | Flexible, rigid and chord placement matched fresh serial geometry, UVs, materials, smoothing and explicit normals. |
+| [Max Batch](max2027.md) | 16/19 first run, 18/19 across retries | All 36 stages reached their success markers, including 17 fresh-process reloads. The two additional control workflows exited cleanly. |
+| [Full Max 2027.1](performance.md#v29-cache-and-viewport) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. Camera timings varied across sessions. |
 
-**Open stability issue.** Max Batch intermittently exits with an exception after reporting success. The earlier worker drain in v28 did not eliminate this failure. See [verification history](#completed-work).
+**Open stability issue.** Max Batch intermittently exits with an exception after reporting success. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -179,14 +179,20 @@ The entries below record results and follow-up items at each stage. Use the summ
   - [Measured workloads](performance.md#v28-cache-and-viewport) covered all five standalone benchmark modes with MSVC and GCC. The MSVC 100,000-panel process peak fell from 330.4 to 316.0 MiB compared with a local v27 rebuild. The 16 MiB cache reached slot 98,733. Cancellation returned in about 1.8 ms after the sweep poll on both compilers.
   - Full Max verified 99,976 reused panels, exact output and the six-modifier conversion limit. Native display took less time than Nitrous detail in both paired camera runs. Investigate the large session variance before changing display defaults.
 
+- **4–5 • Edit history and diagnostics v29.** [ADR 033](decisions/033-edit-history.md) documents partial retention, index sharing and shutdown events.
+  - MSVC and GCC passed 26/26 and 30 repeats of three suites per compiler. The Max build passed 27/27 including Qt. The official SDK sample built and loaded. All six standalone benchmarks completed on both compilers.
+  - [Sustained edits](performance.md#v29-cache-and-viewport) compared 240 meshes with fresh serial results. Final MSVC hit counts increased from 63 to 125 with a 128 KiB allowance and from 100 to 200 with 192 KiB compared with v28. The separate 100,000-panel benchmark showed similar time and peak memory across versions.
+  - Full Max verified appearance, cache release, 100,000 instances, mesh parity and camera switching in two sessions. It recorded 36 frame samples per block in both display orders. The difference between sessions exceeded the difference between display modes.
+  - [Batch traces](max2027.md#trace-module-shutdown) showed a nonzero exit after successful checks for inspection reload, edge reload and gallery. All three signaled worker drain completion. None signaled entry into Floor module unload. The native-only and registered controls passed with both the usual and disposable profiles. A disposable-profile retry passed gallery but reproduced the same exit interval for inspection and edge reload without the startup package warning. A final usual-profile run passed the registered control and edge workflow, but inspection reload again exited with −1 after verifying 192 faces.
+
 ## Public source
 
 The source distribution includes the [Apache 2.0 license](../LICENSE), original author [attribution](../NOTICE), [third-party notices](../THIRD_PARTY_NOTICES.md) and a rendered pattern gallery. The native modules carry copyright metadata. The offscreen Qt test verifies the About dialog in the pattern chooser.
 
 ## Next work in order
 
-1. **Host stability and viewport measurements.** Compare shutdown traces on a clean Max installation, repeat the native control and instrument the phases around script cleanup and module unload. Alternate display order and record per-frame timings and driver conditions.
-2. **Complex geometry and sustained editing.** Stress long curved paths and repeated edits with limited cache space. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Compare regional retention with reuse based on edit history for mixed panel sizes. Record memory peaks, cancellation latency and parity against fresh builds.
+1. **Host stability and viewport measurements.** Reproduce the interval between worker drain and module cleanup on a clean Max installation. Compare application packages and shutdown callbacks with the workstation profile. Separate message processing and redraw work in the camera test.
+2. **Complex geometry and sustained editing.** Stress long curved paths and repeated edits with limited cache space. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Measure adaptation time when the edited region moves across panels of very different sizes. Record memory peaks, cancellation latency and parity against fresh builds.
 3. **In-host workflows.** Check the pattern library, motif canvas, viewport picking, nonmodal layer edits, overlays, high DPI and undo. Exercise instanced modifiers, animated references, missing bitmap files, seam-crossing openings and folded targets. Test sessions containing several different modifier types.
 4. **Validation across machines.** Add randomized geometry tests, a sanitizer build and public CPU CI. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
 5. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.

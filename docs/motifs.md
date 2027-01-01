@@ -54,7 +54,7 @@ Panels are cut to the spline. Mesh elements are placed whole if their projected 
 
 ### Automated capture
 
-With v28 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
+With v29 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
 
 ~~~maxscript
 localPattern = TectonFloor()

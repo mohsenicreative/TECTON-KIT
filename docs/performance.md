@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v28. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v29. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -46,7 +46,7 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
 - Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. All live modifiers together can reserve up to 256 MiB for conversion arrays. If a check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
 - **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
-- If a full evaluation exceeds the panel allowance, v28 spreads saved pieces over up to 64 ranges in layout order. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
+- If a full evaluation exceeds the panel allowance, v29 prioritizes verified hits from the last evaluation. It searches uncached slots across up to 64 layout ranges before retaining recently changed pieces. The search rotates within ranges as editing continues. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
@@ -257,3 +257,29 @@ The scripted full Max 2027.1 comparison times three sequences of 12 camera moves
 | Final build | 399 ms | 382 ms | 74 ms |
 
 Both modes varied substantially between sessions. Native display was faster within each pair. The measurements do not show an end-to-end redraw improvement or isolate the source of the session variance. The final edit reused 99,976 panels, 382 pages, 799,808 converted vertices and 1,199,712 faces. The test matched every vertex and triangle index against a cache-disabled rebuild and checked conversion limits across six modifiers.
+
+### v29 cache and viewport
+
+**Repeated edits.** The `sustained_benchmark` fixture changes the height of alternating rows for 120 edits, then switches to the other rows for 120 more. Each generated mesh must match a fresh serial build. The fixture increases the cache allowance at the switch and finally disables caching to verify eviction. The baseline uses v28 commit `f56fc3c` built with the same MSVC preset and the new workload, omitting only the assertion that reuse must increase.
+
+| Final edit of each phase | v28 MSVC hits | v29 MSVC hits | v29 GCC hits |
+| --- | ---: | ---: | ---: |
+| First row set, 128 KiB | 63 | 125 | 123 |
+| Other row set, 192 KiB | 100 | 200 | 197 |
+
+An exact hit now has priority over a recently changed panel. If the set of changing panels reverses, reuse can temporarily drop. In the MSVC run the first edit after the switch reused two pieces. Selection recovered as new hits accumulated. These are counts of reused pieces on a 960-panel layout.
+
+**Large layouts.** In the separate 100,000-panel MSVC benchmark the 16 MiB helper edit took 106.0 ms in v28 and 106.8 ms in v29, measured as medians over 30 warm edits. Observed peak process working sets were 314.8 and 316.9 MiB. The improved reuse on alternating rows did not translate into a general speed or memory improvement on this workload.
+
+**Viewport.** The automated test moves the camera 12 times per sequence. Each block contains three sequences. The test records the elapsed time around movement, complete redraw and message processing. Median and 95th percentile below cover 36 individual frames per block. The test runs detail, native, native, detail on one modifier with 100,000 panels. The reference workstation used an RTX 5070 Ti with driver 617.42.
+
+| Display order | Session 1 median / p95 (ms) | Session 2 median / p95 (ms) |
+| --- | ---: | ---: |
+| Nitrous detail | 30.61 / 32.72 | 9.05 / 10.46 |
+| Native | 30.27 / 32.68 | 8.80 / 9.87 |
+| Native | 30.42 / 32.04 | 8.42 / 9.85 |
+| Nitrous detail | 30.50 / 31.93 | 8.56 / 9.89 |
+
+Both modes varied together across sessions. Reversing the order did not explain the difference. These wall-clock times include host work and cannot isolate GPU execution. The local edit took 74 and 71 ms respectively. Both runs reused 99,976 panels and 382 assembly pages, and matched every position and triangle index in a cache-disabled rebuild.
+
+On the 960-panel two-material fixture, the two equal-size groups shared one sequential index buffer. The counters recorded nine writes and one hit. Updating one UV channel then replaced just that channel in each group. The test also checks the rendered checker against a native reference, detail budget fallback and cache rebuilding. Driver residency and release timing remain unmeasured.
