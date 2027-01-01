@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise a real rollout in the test process without moving the desktop cursor."""
 
+import ctypes
 import os
 from pathlib import Path
 import time
@@ -17,23 +18,46 @@ def probe(log):
     app = QtWidgets.QApplication.instance()
     if rt.objects.count != 1 or rt.selection[0].name != "TK_EditorProbe":
         raise RuntimeError("Expected the isolated editor fixture")
-    def click_mode(title):
-        handles = rt.execute(
+
+    def controls(title):
+        return rt.execute(
             f'(for w in (windows.getChildrenHWND #max) where w[5]=="{title}" collect w[1])'
         )
+
+    # Test each child's visibility bit, independent of collapsed rollout parents.
+    get_style = ctypes.windll.user32.GetWindowLongW
+    get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+    def shown(title):
+        return any(get_style(handle, -16) & 0x10000000 for handle in controls(title))
+
+    def wait_for(predicate, context):
+        until = time.monotonic() + 3
+        while not predicate():
+            if time.monotonic() > until:
+                raise RuntimeError(f"Placement did not refresh for {context}")
+            app.processEvents()
+            time.sleep(0.02)
+
+    def click_mode(title):
+        handles = controls(title)
         assert len(handles) == 1, (title, len(handles))
         rt.windows.sendMessage(handles[0], 0x00F5, 0, 0)
         app.processEvents()
 
+    wait_for(lambda: shown("Depth (mm)") and not shown("Tolerance (mm)"), "outline")
     click_mode("Follow Path")
+    wait_for(lambda: shown("Height (mm)") and shown("Tolerance (mm)"), "wall")
     assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
     click_mode("Project onto Mesh")
+    wait_for(lambda: shown("Selected Faces Only") and not shown("Tolerance (mm)"), "projection")
     assert rt.execute("$.modifiers[1].conformMesh and not $.modifiers[1].followSpline")
     rt.execute("max undo")
     assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
     click_mode("Fill Outline")
     assert rt.execute("not $.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
-    print("Placement switches and undo passed", file=log)
+    wait_for(lambda: shown("Depth (mm)") and not shown("Selected Faces Only"), "reset")
+    print("Placement switches, contextual dimensions and undo passed", file=log)
     # Match only the plug-in rollout in this application's main window.
     buttons = rt.execute(
         '(for w in (windows.getChildrenHWND #max) where w[5]=="Influence Layers..." collect w[1])'
@@ -102,6 +126,19 @@ def probe(log):
     if errors or len(steps) != 2:
         raise RuntimeError(str(errors or steps))
     print(*steps, sep=chr(10), file=log)
+    # Reusing a path modifier on mesh input must use direct coverage.
+    rt.execute("""(
+        local roof = plane width:100 length:100 widthsegs:1 lengthsegs:1
+        local cover = TectonPattern followSpline:true
+        addModifier roof cover
+        select roof
+        modPanel.setCurrentObject cover
+        completeRedraw()
+    )""")
+    wait_for(lambda: shown("Cover Mesh Faces") and shown("Selected Faces Only")
+             and not shown("Follow Path"), "direct mesh")
+    assert rt.execute("$.modifiers[1].lastEvaluation >= 0 and (snapshotAsMesh $).numfaces > 2")
+    print("Direct mesh placement passed", file=log)
     print("TECTON_PASS editor", file=log)
 
 
