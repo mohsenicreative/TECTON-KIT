@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v43 | [Preview a selection and align coplanar outlines](docs/pattern.md#edit-several-objects). Copy selected layout settings, link live influence layers and exchange portable layout presets. |
 | v42 | [Capture several layouts](docs/pattern.md#edit-several-objects) for one undoable edit. Layout rings follow mesh slopes and adapt to zoom. Add world-space influence controls, falloff rings and viewport heatmaps. |
 | v41 | [Drag the pattern in the viewport](docs/pattern.md#edit-in-the-viewport), adjust grid periods and distance radii with handles, and preview direct mesh coverage or a separate projection target. |
 | v40 | [Layout Studio](docs/pattern.md#layout-studio) adds drag, rotation, snapping and one-step undo. Preview sampled wires on spline layouts and reload stale editor drafts before applying. |

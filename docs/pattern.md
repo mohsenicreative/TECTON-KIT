@@ -1,4 +1,4 @@
-# Tecton Pattern v42
+# Tecton Pattern v43
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -108,19 +108,42 @@ Viewport wires also work in Built-in Patterns, Pattern Editor, Repeat & Clipping
 
 The layout ring changes size as you zoom. On a mesh it tilts to the nearest eligible triangle beneath the origin, within projection reach. The ring extends along that triangle’s plane across the entire handle. If there is no matching face it returns to the source plane. Offsets and angles stay in the source U/V coordinates. Switch views if you are looking edge-on at the editing plane.
 
+### Reuse a layout
+
+**Save layout…** exports the current draft to a `*.layout.json` file. You can save a variation and then cancel the scene edit. To use one, choose **Load layout…**, review the draft and click **Apply Layout**. A failed load leaves the draft unchanged.
+
+| Travels with the layout | Stays with each modifier |
+| --- | --- |
+| Pattern or custom motif, repeat steps, omissions, fit and clipping | Outline, path, projection target and openings |
+| Width, depth, thickness, joint and minimum cut in mm | Edge finish, material and UV settings |
+| U, V, rotation, seed, density and height variation | Influence layers, node references and viewport settings |
+
+The 4 MiB limit includes any embedded motif geometry. For a single tile design without the layout settings, use a [motif preset](motifs.md).
+
 ### Edit several objects
 
-Open **Layout Studio** on the pattern that will serve as the reference. The default **Active modifier only** scope leaves other independent modifiers untouched.
+Open **Layout Studio** on the reference object. Leave **Active modifier only** selected to work on just that modifier. For a group edit, choose a scope first.
 
-1. Choose **Match active origin and angle** to copy the three final field values, or **Apply relative changes** to add your edits to each captured layout.
-2. While the dialog is open, select additional objects in Max and click **Capture selection**. Only objects with Tecton Pattern at the top of the object stack qualify. Check the modifier and skipped counts. The original modifier is always included.
-3. Edit the layout. The preview shows the original modifier only. **Apply Layout** commits the group in one undo step. Changing the selection after capture does not change the group. Capture again to update it.
+| Scope | Example with starting U values of 0 and 40 mm |
+| --- | --- |
+| **Match active origin and angle** | Set U to 25 mm. Both layouts use 25 mm in their own coordinates. |
+| **Apply relative changes** | Move U by 25 mm. The two layouts end at 25 and 65 mm. |
+| **Align coplanar outlines** | Continue a pattern across adjoining outlines. Max compensates for differences in position and in-plane rotation. |
 
-For example, if U starts at 0 mm on the active modifier and 40 mm on another, moving the active origin to 25 mm results in 25 mm on both in match mode. Relative mode produces 25 mm and 65 mm. The values are local to each layout. Panel dimensions, placement modes, layers and materials are unchanged.
+1. With the editor open, select additional objects in Max and click **Capture selection**. Tecton Pattern must be the top modifier. Check the counts. The reference stays included even if you deselect it. Capture again to change the group.
+2. Choose what to copy under **Also match**. **Pattern and repeat** includes the motif and clipping. **Size and joints** includes thickness and minimum cut. **Distribution** copies seed, density and height variation. These settings are copied directly even in relative mode. Alignment enables all three.
+3. Enable **Viewport**. Cyan wires show the reference and gold wires show the other objects. Check the preview count. Up to 16 objects are sampled, including instances. A missing preview does not remove an object from the edit.
+4. **Apply Layout** updates the captured modifiers in one undo step. If a stack or frame changes, reload or recapture before applying.
 
-**Shared modifiers affect all their instances**, even unselected ones. A shared modifier receives each change once. If a captured modifier changes, its stack is replaced or a relative edit exceeds a field limit, the group is rejected. Review the values and recapture the selection.
+**Shared modifiers affect all their instances**, including unselected ones. A shared modifier receives each change once. Use separate modifiers for alignment. Alignment requires planar outlines with matching normals, equal uniform in-plane scale and **Fit** off. It aligns the layout grid. Openings, minimum cuts, local influence fields and clipping can still produce different edges. Paths and projected meshes cannot use this mode.
 
-![Layout Studio showing a captured selection and the match option](images/selection.png)
+![Layout Studio with three preview objects, two modifiers and a shared influence source](images/selection.png)
+
+### Share influence layers
+
+Choose **Follow active layers** for a captured group and apply. For example, place a distance guide on the reference, then adjust its falloff to affect several walls. Each follower evaluates the source layers in its own placement frame. Editing the source updates followers. Pattern and size changes are one-time copies.
+
+The source needs local layers and a topmost Tecton Pattern modifier. Chained links and dependency cycles are unsupported. **Keep layer links** leaves existing relationships alone. **Restore local layers** disconnects the followers and recovers their previous stacks. You can also detach a single follower in its layer editor.
 
 ### Influence handles
 

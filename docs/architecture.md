@@ -18,7 +18,9 @@ Native placement cards draw into the control rectangle on the UI thread. They sh
 
 [ADR 044](decisions/044-viewport-authoring.md) describes the active viewport tool and the bounded target snapshot. Input changes the dialog draft. The Max adapter draws the handle and wire layers independently. Both the thumbnail and wire preview use the CPU conformance path on eligible mesh targets.
 
-[ADR 045](decisions/045-selection-and-handles.md) covers the captured layout group, working planes and heatmap sampling. The Max adapter validates and deduplicates modifier identities. The Qt editor controls the scope, and only the original layout supplies a draft mesh.
+[ADR 045](decisions/045-selection-and-handles.md) covers the captured layout group, working planes and heatmap sampling. The Max adapter validates and deduplicates modifier identities. The Qt editor controls the scope.
+
+[ADR 046](decisions/046-pattern-management.md) describes portable layout files, one-hop influence links, bounded viewport previews and the transform used to align coplanar outlines. The scene owns links. The standalone generator receives resolved values.
 
 ## Planar patterns
 
