@@ -223,7 +223,11 @@ enum Field {
     selfCount,
     cornerSamples,
     cornerFallbacks,
-    cornerError
+    cornerError,
+    backgroundChecks,
+    checkPending,
+    checkReuse,
+    markedEdges
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -413,6 +417,10 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     gapV,L"gapVMM",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     rowPercent,L"rowOffsetPercent",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     fitPanels,L"fitPanels",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
+    backgroundChecks,L"backgroundChecks",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,BG_CHECKS,p_end,
+    checkPending,L"checkPending",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    checkReuse,L"checkedPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    markedEdges,L"conflictEdgeCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     checkPanels,L"checkPanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,CHECK_PANELS,p_end,
     resolvePanels,L"resolvePanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,RESOLVE_PANELS,p_end,
     clearanceMM,L"panelClearanceMM",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000.f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,CLEAR_EDIT,CLEAR_SPIN,.1f,p_end,
@@ -1244,7 +1252,51 @@ class FloorMod final : public Modifier {
     std::atomic<std::shared_ptr<tectonkit::Refinement>> task;
     std::atomic<std::shared_ptr<tectonkit::nitrous::Counters>> display;
     std::atomic<int> stage{0};
+    std::atomic<std::shared_ptr<tectonkit::Refinement>> checking;
+    std::atomic<std::shared_ptr<const tectonkit::CollisionFrame>> checked;
+    void stopCheck() {
+        if (auto ticket = checking.exchange(nullptr))
+            ticket->cancel();
+    }
+    void pollCheck(std::weak_ptr<tectonkit::Refinement> weak) {
+        auto token = Animatable::GetHandleByAnim(this);
+        QTimer::singleShot(30, QCoreApplication::instance(), [weak, token] {
+            try {
+                if (closing)
+                    return;
+                auto ticket = weak.lock();
+                if (!ticket)
+                    return;
+                auto* anim = Animatable::GetAnimByHandle(token);
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != floor_id)
+                    return;
+                auto* mod = static_cast<FloorMod*>(anim);
+                if (mod->checking.load() != ticket)
+                    return;
+                if (!ticket->ready()) {
+                    mod->pollCheck(weak);
+                    return;
+                }
+                auto expected = ticket;
+                if (!mod->checking.compare_exchange_strong(expected, nullptr))
+                    return;
+                auto scene = mod->input.load();
+                if (!scene || mod->status.load() < 0)
+                    return;
+                auto frame = ticket->take_scan(
+                    {mod->revision.load(), scene->handle, GetCOREInterface()->GetTime()});
+                if (!frame)
+                    return;
+                mod->publish(*scene, frame->trace);
+                if (frame->complete)
+                    mod->checked.store(frame);
+                requestRedraw();
+            } catch (...) {
+            }
+        });
+    }
     void stopTask() {
+        stopCheck();
         if (auto job = task.exchange(nullptr))
             job->cancel();
         stage = 0;
@@ -1320,6 +1372,7 @@ class FloorMod final : public Modifier {
         }
     }
     void clearCacheData() {
+        checked.store(nullptr);
         converted.store(nullptr);
         meshCacheKB = 0;
         panels.store(nullptr);
@@ -1335,7 +1388,7 @@ class FloorMod final : public Modifier {
     };
     struct Overlay {
         unsigned handle;
-        int pairs, self;
+        int pairs, self, reused, edges;
         std::vector<Stroke> lines;
     };
     std::atomic<std::shared_ptr<const Overlay>> overlay;
@@ -1379,6 +1432,8 @@ class FloorMod final : public Modifier {
         using namespace tectonkit;
         auto result = std::make_shared<Overlay>();
         result->handle = scene.handle;
+        result->reused = int(trace.reused_panels);
+        result->edges = int(trace.conflict_edges.size());
         result->self = trace.incomplete ? -2 : int(trace.self_intersections);
         result->pairs = trace.incomplete ? -2 : int(trace.pairs);
         auto point = [&](Point p) {
@@ -1388,6 +1443,8 @@ class FloorMod final : public Modifier {
                           v[(5 - scene.axis) % 3]);
         };
         Point3 gold(1.f, .72f, .24f);
+        for (auto& edge : trace.conflict_edges)
+            result->lines.push_back({point(edge.a), point(edge.b), Point3(1.f, .1f, .05f)});
         if (trace.layer)
             for (auto& ring : scene.rings)
                 for (std::size_t i = 0;
@@ -1401,6 +1458,17 @@ class FloorMod final : public Modifier {
             result->lines.push_back({point(line.a), point(line.b), Point3(.3f, 1.f, .9f)});
         double size = .08 * std::min(scene.options.width_mm, scene.options.depth_mm);
         if (auto report = projection.load()) {
+            for (auto p : report->problem_folds) {
+                if (result->lines.size() + 3 > 8192)
+                    break;
+                Point3 amber(1.f, .55f, .05f);
+                result->lines.push_back(
+                    {point({p.x - size, p.y, p.z}), point({p.x + size, p.y, p.z}), amber});
+                result->lines.push_back(
+                    {point({p.x, p.y - size, p.z}), point({p.x, p.y + size, p.z}), amber});
+                result->lines.push_back(
+                    {point({p.x, p.y, p.z - size}), point({p.x, p.y, p.z + size}), amber});
+            }
             for (auto& mark : report->marks) {
                 if (result->lines.size() + 3 > 8192)
                     break;
@@ -1511,6 +1579,7 @@ class FloorMod final : public Modifier {
         detailMode = 0;
         projection.store(nullptr);
         overlay.store(nullptr);
+        stopCheck();
         input.store(nullptr);
         layerIssue = 0;
         status = evaluate(t, os, context, node);
@@ -1528,6 +1597,8 @@ class FloorMod final : public Modifier {
             return cancel_error;
         const bool resolve = block->GetInt(resolvePanels, t) != 0;
         const bool check = resolve || block->GetInt(checkPanels, t);
+        if (!check)
+            checked.store(nullptr);
         int quality = interactive && !check ? block->GetInt(viewportQuality, t) : 0;
         auto version = revision.load();
         auto* app = QCoreApplication::instance();
@@ -1780,13 +1851,56 @@ class FloorMod final : public Modifier {
             progressive = false;
             detailMode = draft ? 1 : 0;
         }
+        bool deferred = false;
         if (check || showProjection ||
             (trace.layer &&
              (data || (std::get_if<tectonkit::FloorError>(&result) &&
                        std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty)))) {
             if (data && check) {
-                trace.analyze(*data, 32000000, block->GetFloat(clearanceMM, t),
-                              1000. * block->GetFloat(minVolume, t), resolve, true);
+                const double gap = block->GetFloat(clearanceMM, t),
+                             minimum = 1000. * block->GetFloat(minVolume, t);
+                auto prior = checked.exchange(nullptr);
+                auto bytes = data->mesh.vertices.size() * sizeof(tectonkit::Point) +
+                             data->mesh.triangles.size() * sizeof(tectonkit::Triangle) +
+                             trace.probes.size() * sizeof(tectonkit::Probe) +
+                             trace.guides.size() * sizeof(tectonkit::GuideLine);
+                bool retainCheck = interactive && !resolve &&
+                                   bytes <= std::min<size_t>(run.cache_limit, 64u << 20);
+                if (retainCheck && stamp.owner && block->GetInt(backgroundChecks, t) && app &&
+                    QThread::currentThread() == app->thread() &&
+                    GetCOREInterface()->GetTime() == t) {
+                    try {
+                        tectonkit::CollisionFrame frame;
+                        frame.floor.mesh = data->mesh;
+                        frame.trace.probes = trace.probes;
+                        frame.trace.guides = trace.guides;
+                        frame.gap = gap;
+                        frame.minimum = minimum;
+                        if (auto job = tectonkit::start_scan(stamp, std::move(frame), prior)) {
+                            checking.store(job);
+                            pollCheck(job);
+                            deferred = true;
+                        }
+                    } catch (...) {
+                        stopCheck();
+                    }
+                }
+                if (!deferred) {
+                    trace.analyze(*data, 32000000, gap, minimum, resolve, true, 16u << 20,
+                                  prior.get());
+                    if (retainCheck && !trace.incomplete) {
+                        try {
+                            auto frame = std::make_shared<tectonkit::CollisionFrame>();
+                            frame->floor.mesh = data->mesh;
+                            frame->trace.probes = trace.probes;
+                            frame->gap = gap;
+                            frame->minimum = minimum;
+                            frame->complete = true;
+                            checked.store(frame);
+                        } catch (const std::bad_alloc&) {
+                        }
+                    }
+                }
                 if (resolve && !trace.compact(*data)) {
                     publish(*snapshot, trace);
                     return run.cancelled() ? cancel_error : size_limit;
@@ -1797,7 +1911,8 @@ class FloorMod final : public Modifier {
                 }
             } else if (data && trace.layer)
                 trace.analyze(*data);
-            publish(*snapshot, trace);
+            if (!deferred)
+                publish(*snapshot, trace);
         }
         if (!data) {
             auto* error = std::get_if<tectonkit::FloorError>(&result);
@@ -2007,7 +2122,12 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                     : 0;
     } else if (id == guideCacheHits)
         value.i = mod ? mod->hits.load() : 0;
-    else if (id == guideLines || id == overlapPairs || id == selfCount) {
+    else if (id == checkPending)
+        value.i = mod && mod->checking.load() ? 1 : 0;
+    else if (id == checkReuse || id == markedEdges) {
+        auto s = mod ? mod->overlay.load() : nullptr;
+        value.i = s ? (id == checkReuse ? s->reused : s->edges) : 0;
+    } else if (id == guideLines || id == overlapPairs || id == selfCount) {
         auto snapshot = mod ? mod->overlay.load() : nullptr;
         if (id == guideLines)
             value.i = snapshot ? int(snapshot->lines.size()) : 0;

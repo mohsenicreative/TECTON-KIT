@@ -31,6 +31,7 @@
     pat.guideSlot=0
     pat.checkPanels=true
     if (snapshotAsMesh room).numfaces!=192 or pat.overlapPairs!=12 or pat.selfIntersectingPanels!=0 do throw "Independent check"
+    if pat.conflictEdgeCount<3 do throw "Missing face edges"
     pat.resolvePanels=true
     if (snapshotAsMesh room).numfaces!=96 do throw "Resolve overlaps"
     pat.layerScale[1]=[0,0,0]

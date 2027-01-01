@@ -140,3 +140,4 @@
 #define CLEAR_SPIN 408
 #define VOLUME_EDIT 409
 #define VOLUME_SPIN 410
+#define BG_CHECKS 411

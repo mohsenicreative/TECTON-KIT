@@ -15,6 +15,39 @@
         fileIn ((getFilenamePath (getSourceFileName()))+"..\\..\\scripts\\load-max2027.ms")
         local mm=units.decodeValue "1mm"
         local makePattern=globalVars.get #TectonFloor
+        local checkBoard=rectangle width:(1000*mm) length:(800*mm)
+        local scanMod=makePattern widthMM:95 depthMM:95 gapMM:5 checkPanels:true backgroundChecks:true
+        addModifier checkBoard scanMod
+        local initialScan=snapshotAsMesh checkBoard
+        if scanMod.checkPending!=1 do throw "Background inspection not started"
+        local scanLimit=timeStamp()+10000
+        while scanMod.checkPending==1 and timeStamp()<scanLimit do (
+            sleep 0.02
+            windows.processPostedMessages()
+        )
+        if scanMod.overlapPairs!=0 do throw "Background scan failed"
+        scanMod.minimumVolumeCM3=0.01
+        local repeatedScan=snapshotAsMesh checkBoard
+        scanLimit=timeStamp()+10000
+        while scanMod.checkPending==1 and timeStamp()<scanLimit do (
+            sleep 0.02
+            windows.processPostedMessages()
+        )
+        format "Inspection reused % pairs %\n" scanMod.checkedPanelsReused scanMod.overlapPairs to:output
+        if scanMod.checkedPanelsReused!=80 or scanMod.overlapPairs!=0 do throw "Incremental check"
+        scanMod.panelClearanceMM=6
+        local supersededScan=snapshotAsMesh checkBoard
+        scanMod.panelClearanceMM=7
+        local finalScan=snapshotAsMesh checkBoard
+        scanLimit=timeStamp()+10000
+        while scanMod.checkPending==1 and timeStamp()<scanLimit do (
+            sleep 0.02
+            windows.processPostedMessages()
+        )
+        if scanMod.overlapPairs!=142 or scanMod.conflictEdgeCount==0 do throw "Superseded check"
+        scanMod.resolvePanels=true
+        if (snapshotAsMesh checkBoard).numfaces>=initialScan.numfaces or scanMod.checkPending!=0 do throw "Blocking cleanup"
+        delete checkBoard
         -- Queue simultaneous edits, supersede every draft and delete one pending source.
         local burstNodes=#()
         local req0=0
