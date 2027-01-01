@@ -382,6 +382,29 @@ int main(int argc, char** argv) {
     if (designer::edit(design, {}, capture, 7) || designer::encode(design) != json || json.empty())
         return 41;
     QTemporaryDir tmp;
+    {
+        auto file = tmp.filePath("board.layout.json");
+        auto conf = file.toStdWString();
+        PanelPattern layoutPreset, loadedConfig;
+        layoutPreset.distribution.pattern = PatternId::motif;
+        layoutPreset.motif = design.motif;
+        layoutPreset.angle_degrees = 41;
+        layoutPreset.repeat.count = 2;
+        layoutPreset.repeat.extra[1] = {15, 2, -7};
+        loadedConfig.path.enabled = true;
+        if (!editor::save_configuration(conf, layoutPreset) ||
+            !editor::load_configuration(conf, loadedConfig) || loadedConfig.angle_degrees != 41 ||
+            loadedConfig.repeat != layoutPreset.repeat || !loadedConfig.path.enabled ||
+            designer::encode({design.name, loadedConfig.motif}) != json)
+            return 101;
+        QFile invalid(file);
+        if (!invalid.open(QIODevice::WriteOnly))
+            return 102;
+        invalid.write("{}");
+        invalid.close();
+        if (editor::load_configuration(conf, loadedConfig) || loadedConfig.angle_degrees != 41)
+            return 103;
+    }
     const auto path = tmp.filePath(QStringLiteral("\u03b1.tecton.json")).toStdWString();
     designer::Design loaded;
     if (!tmp.isValid() || !designer::save(path, design) || designer::save(path, {}) ||

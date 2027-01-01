@@ -59,9 +59,16 @@ struct HandleTool {
 struct HeatStroke {
     Point a, b, rgb;
 };
+bool save_configuration(const std::wstring&, const PanelPattern&);
+bool load_configuration(const std::wstring&, PanelPattern&);
+struct LayoutOptions {
+    int mode = 0;
+    bool loaded = false, pattern = false, size = false, distribution = false;
+    int layers = 0;
+};
 struct Scene {
     std::function<std::wstring(bool)> captureSelection;
-    std::function<std::wstring(const PanelPattern&, bool)> validateLayout;
+    std::function<std::wstring(const PanelPattern&, LayoutOptions)> validateLayout;
     std::function<void(const std::vector<HeatStroke>&)> heatmap;
     std::function<std::shared_ptr<HandleTool>(std::function<void(Handle)>)> arm;
     std::function<bool(unsigned, planar::Ring&)> profile;

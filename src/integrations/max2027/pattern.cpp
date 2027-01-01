@@ -2381,6 +2381,45 @@ struct Target {
         return pb && Animatable::GetHandleByAnim(pb) == block ? pb : nullptr;
     }
 };
+bool write_repeat(IParamBlock2* pb, TimeValue t, const tectonkit::Repeat& repeat, bool clip) {
+    if (!pb->SetValue(gapV, t, float(repeat.gap_v_mm)) ||
+        !pb->SetValue(rowPercent, t, float(repeat.row_percent)) ||
+        !pb->SetValue(fitPanels, t, int(repeat.fit)) ||
+        !pb->SetValue(repeatCount, t, repeat.count) ||
+        !pb->SetValue(repeatAxis, t, int(repeat.by)) ||
+        !pb->SetValue(repeatPhase, t, repeat.phase) ||
+        !pb->SetValue(repeatStepMM, t, max_vector(repeat.step)) ||
+        !pb->SetValue(clipAfter, t, int(clip)))
+        return false;
+    for (int i = 0; i < repeat.capacity; ++i)
+        if (!pb->SetValue(repeatExtraMM, t, max_vector(repeat.extra[i]), i) ||
+            !pb->SetValue(repeatOmit, t, int(repeat.omit[i]), i))
+            return false;
+    return true;
+}
+bool write_configuration(IParamBlock2* pb, TimeValue t, const tectonkit::PanelPattern& g,
+                         bool pattern, bool size, bool distribution) {
+    const auto& dist = g.distribution;
+    if (pattern) {
+        auto id = dist.resolve(g.stagger);
+        if (id == tectonkit::PatternId::motif) {
+            auto text = tectonkit::designer::encode({L"Layout", g.motif});
+            if (text.empty() || !pb->SetValue(motifData, t, text.c_str()))
+                return false;
+        }
+        if (!pb->SetValue(pattern_id, t, int(id)) || !write_repeat(pb, t, g.repeat, g.clip_after))
+            return false;
+    }
+    if (size &&
+        (!pb->SetValue(width, t, float(g.width_mm)) || !pb->SetValue(depth, t, float(g.depth_mm)) ||
+         !pb->SetValue(thickness, t, float(g.thickness_mm)) ||
+         !pb->SetValue(gap, t, float(g.gap_mm)) ||
+         !pb->SetValue(min_cut, t, float(g.minimum_cut_mm))))
+        return false;
+    return !distribution || (pb->SetValue(seed_id, t, dist.seed) &&
+                             pb->SetValue(density_id, t, dist.density_percent) &&
+                             pb->SetValue(variation_id, t, dist.height_variation_percent));
+}
 // Store identities and values only while the modeless editor pumps Max messages.
 struct LayoutGroup {
     struct Member {
@@ -2389,7 +2428,7 @@ struct LayoutGroup {
     };
     std::vector<Member> members;
     std::vector<std::pair<unsigned, AnimHandle>> bindings;
-    bool relative = false;
+    tectonkit::editor::LayoutOptions settings;
     static PatternMod* top(INode* node) {
         auto* obj = node ? node->GetObjectRef() : nullptr;
         if (!obj || obj->SuperClassID() != GEN_DERIVOB_CLASS_ID)
@@ -2438,7 +2477,7 @@ struct LayoutGroup {
     Member values(const Member& m, const tectonkit::PanelPattern& g) const {
         const auto& first = members.front();
         auto adjust = [&](double x, float current, float active) {
-            return float(relative ? double(current) + (x - active) : x);
+            return float(settings.mode == 2 ? double(current) + (x - active) : x);
         };
         return {m.target, adjust(g.origin_u_mm, m.u, first.u), adjust(g.origin_v_mm, m.v, first.v),
                 adjust(g.angle_degrees, m.angle, first.angle)};
@@ -2471,6 +2510,15 @@ struct LayoutGroup {
                 auto* pb = m.target.get();
                 if (!pb)
                     return false;
+                const bool active = &m == &members.front();
+                const bool pattern = active ? settings.loaded : settings.pattern;
+                const bool size = active ? settings.loaded : settings.size;
+                const bool distribution = active ? settings.loaded : settings.distribution;
+                if (pattern || size || distribution) {
+                    if (!write_configuration(pb, t, g, pattern, size, distribution))
+                        return false;
+                    changed = true;
+                }
                 auto next = values(m, g);
                 auto set = [&](ParamID id, float old, float value) {
                     if (old == value)
@@ -2949,6 +2997,20 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
         if (button == EDIT_LAYOUT) {
             auto scene = preview_scene(target, *pb, t);
             auto draft = scene.options;
+            draft.width_mm = pb->GetFloat(width, t);
+            draft.depth_mm = pb->GetFloat(depth, t);
+            draft.thickness_mm = pb->GetFloat(thickness, t);
+            draft.gap_mm = pb->GetFloat(gap, t);
+            draft.minimum_cut_mm = pb->GetFloat(min_cut, t);
+            draft.distribution = {current_pattern(*pb), pb->GetInt(seed_id, t),
+                                  pb->GetInt(density_id, t), pb->GetInt(variation_id, t)};
+            draft.repeat = read_repeat(*pb, t);
+            draft.clip_after = pb->GetInt(clipAfter, t) != 0;
+            if (draft.distribution.pattern == tectonkit::PatternId::motif) {
+                tectonkit::designer::Design design;
+                if (tectonkit::designer::decode(pb->GetStr(motifData, t), design))
+                    draft.motif = std::move(design.motif);
+            }
             auto u = pb->GetFloat(origin_u, t), v = pb->GetFloat(origin_v, t),
                  a = pb->GetFloat(rotation_id, t);
             draft.origin_u_mm = u;
@@ -2957,8 +3019,9 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
             LayoutGroup group;
             group.members.push_back({target, u, v, a});
             scene.captureSelection = [&](bool include) { return group.capture(include); };
-            scene.validateLayout = [&](const tectonkit::PanelPattern& g, bool relative) {
-                group.relative = relative;
+            scene.validateLayout = [&](const tectonkit::PanelPattern& g,
+                                       tectonkit::editor::LayoutOptions options) {
+                group.settings = options;
                 return group.validate(g);
             };
             if (tectonkit::editor::edit_layout(draft, scene))
@@ -3099,22 +3162,8 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
                                                 custom ? &draft.motif : nullptr,
                                                 preview_scene(target, *pb, t)) &&
                 target.get() && !theHold.Holding()) {
-                edit_control(t, L"Edit pattern repeat", [&] {
-                    if (!pb->SetValue(gapV, t, float(repeat.gap_v_mm)) ||
-                        !pb->SetValue(rowPercent, t, float(repeat.row_percent)) ||
-                        !pb->SetValue(fitPanels, t, int(repeat.fit)) ||
-                        !pb->SetValue(repeatCount, t, repeat.count) ||
-                        !pb->SetValue(repeatAxis, t, int(repeat.by)) ||
-                        !pb->SetValue(repeatPhase, t, repeat.phase) ||
-                        !pb->SetValue(repeatStepMM, t, max_vector(repeat.step)) ||
-                        !pb->SetValue(clipAfter, t, int(clip)))
-                        return false;
-                    for (int i = 0; i < repeat.capacity; ++i)
-                        if (!pb->SetValue(repeatExtraMM, t, max_vector(repeat.extra[i]), i) ||
-                            !pb->SetValue(repeatOmit, t, int(repeat.omit[i]), i))
-                            return false;
-                    return true;
-                });
+                edit_control(t, L"Edit pattern repeat",
+                             [&] { return write_repeat(pb, t, repeat, clip); });
             }
             return TRUE;
         }

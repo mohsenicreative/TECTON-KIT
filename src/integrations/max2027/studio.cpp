@@ -3,12 +3,15 @@
 
 #include "preview.hpp"
 #include "window.hpp"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QSignalBlocker>
 #include <cmath>
 #include <numbers>
 
@@ -226,6 +229,52 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
                             : "Edit in active viewport");
         });
     }
+    LayoutOptions settings;
+    auto* files = new QHBoxLayout;
+    auto* load = new QPushButton("Load layout…");
+    auto* save = new QPushButton("Save layout…");
+    load->setObjectName("loadLayout");
+    save->setObjectName("saveLayout");
+    auto* fileStatus = new QLabel("Presets exclude scene links and layers.");
+    fileStatus->setWordWrap(true);
+    files->addWidget(load);
+    files->addWidget(save);
+    files->addWidget(fileStatus, 1);
+    root->addLayout(files);
+    auto choose = [&](bool saving) {
+        QFileDialog picker(&d, saving ? "Save layout" : "Load layout");
+        picker.setOption(QFileDialog::DontUseNativeDialog);
+        picker.setAcceptMode(saving ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
+        picker.setFileMode(saving ? QFileDialog::AnyFile : QFileDialog::ExistingFile);
+        picker.setNameFilter("TECTON layout (*.layout.json)");
+        picker.setDefaultSuffix("layout.json");
+        if (run(picker) != QDialog::Accepted)
+            return;
+        auto path = picker.selectedFiles().value(0);
+        if (path.isEmpty())
+            return;
+        if (saving) {
+            fileStatus->setText(save_configuration(path.toStdWString(), g)
+                                    ? "Saved layout."
+                                    : "Could not save this layout.");
+            return;
+        }
+        if (!load_configuration(path.toStdWString(), g)) {
+            fileStatus->setText("Invalid or unreadable layout. Draft unchanged.");
+            return;
+        }
+        settings.loaded = true;
+        QSignalBlocker u(dial->u), v(dial->v), a(dial->a);
+        dial->u->setValue(g.origin_u_mm);
+        dial->v->setValue(g.origin_v_mm);
+        dial->a->setValue(g.angle_degrees);
+        dial->pitch = g.width_mm + g.gap_mm;
+        fileStatus->setText("Loaded " + QFileInfo(path).fileName() +
+                            ". Apply to update the active layout.");
+        refresh();
+    };
+    QObject::connect(load, &QPushButton::clicked, &d, [&] { choose(false); });
+    QObject::connect(save, &QPushButton::clicked, &d, [&] { choose(true); });
     auto* scope = new QComboBox;
     auto* report = new QLabel;
     scope->setObjectName("layoutScope");
@@ -243,6 +292,20 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     group->addWidget(scope, 1);
     group->addWidget(capture);
     root->addLayout(group);
+    auto* sync = new QWidget;
+    auto* choices = new QHBoxLayout(sync);
+    choices->setContentsMargins(0, 0, 0, 0);
+    auto* pattern = new QCheckBox("Pattern and repeat");
+    auto* dimensions = new QCheckBox("Size and joints");
+    auto* distribution = new QCheckBox("Distribution");
+    pattern->setObjectName("syncPattern");
+    dimensions->setObjectName("syncSize");
+    distribution->setObjectName("syncDistribution");
+    choices->addWidget(new QLabel("Also match"));
+    for (auto* box : {pattern, dimensions, distribution})
+        choices->addWidget(box);
+    root->addWidget(sync);
+    sync->hide();
     root->addWidget(report);
     bool captured = false;
     scope->setVisible(bool(scene.captureSelection));
@@ -252,6 +315,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     QObject::connect(scope, &QComboBox::currentIndexChanged, &d, [&](int mode) {
         captured = false;
         capture->setEnabled(mode != 0);
+        sync->setVisible(mode != 0);
         scene.captureSelection(false);
         report->setVisible(mode != 0);
         report->setText("Select other objects in Max and capture them. The active modifier is "
@@ -272,7 +336,11 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
             return;
         }
         if (scene.validateLayout) {
-            auto error = scene.validateLayout(g, scope->currentIndex() == 2);
+            settings.mode = scope->currentIndex();
+            settings.pattern = settings.mode && pattern->isChecked();
+            settings.size = settings.mode && dimensions->isChecked();
+            settings.distribution = settings.mode && distribution->isChecked();
+            auto error = scene.validateLayout(g, settings);
             if (!error.empty()) {
                 report->setText(QString::fromStdWString(error));
                 report->show();
