@@ -208,7 +208,9 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
         return generate_path(input, g, budget, inspect);
     planar::Boundary trimmed;
     if (g.openings.active()) {
-        auto result = cut_openings(input, g.openings);
+        auto result =
+            cut_openings(input, g.openings,
+                         g.stack.route && g.stack.route->closed ? g.stack.route->seam_gap : 0);
         if (auto* err = std::get_if<planar::Error>(&result))
             return *err == planar::Error::allocation ? FloorError::allocation
                                                      : FloorError::invalid_openings;

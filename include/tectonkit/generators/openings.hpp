@@ -21,6 +21,6 @@ struct Openings {
     bool active() const noexcept { return border != 0 || clearance != 0 || !cuts.empty(); }
 };
 // Distances from the untrimmed lower left of the developed surface.
-[[nodiscard]] std::variant<planar::Boundary, planar::Error> cut_openings(const planar::Boundary&,
-                                                                         const Openings&);
+[[nodiscard]] std::variant<planar::Boundary, planar::Error>
+cut_openings(const planar::Boundary&, const Openings&, double seam_gap = 0);
 } // namespace tectonkit
