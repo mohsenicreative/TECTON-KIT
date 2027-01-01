@@ -15,6 +15,56 @@
         fileIn ((getFilenamePath (getSourceFileName()))+"..\\..\\scripts\\load-max2027.ms")
         local mm=units.decodeValue "1mm"
         local makePattern=globalVars.get #TectonFloor
+        -- Queue simultaneous edits, supersede every draft and delete one pending source.
+        local burstNodes=#()
+        local req0=0
+        local draw0=0
+        with redraw off (
+            for slot=1 to 7 do (
+                local piece=rectangle width:(3200*mm) length:(3000*mm)
+                local fx=makePattern widthMM:95 depthMM:95 gapMM:5 edgeProfile:1 proxyLimit:96 viewportQuality:3
+                addModifier piece fx
+                append burstNodes piece
+            )
+            req0=burstNodes[1].modifiers[1].autoRefineRequests
+            draw0=burstNodes[1].modifiers[1].autoRefineRedraws
+            for edit=1 to 3 do for slot=1 to 7 do (
+                local fx=burstNodes[slot].modifiers[1]
+                fx.thicknessMM=edit*10+slot
+                local draft=snapshotAsMesh burstNodes[slot]
+                if fx.lastPreviewDetail!=3 or draft.numfaces<12 do throw "Missing burst draft"
+            )
+            delete burstNodes[7]
+            if isValidNode burstNodes[7] do throw "Pending source still in scene"
+        )
+        local deadline=timeStamp()+10000
+        local meter=burstNodes[1].modifiers[1]
+        while timeStamp()<deadline and (meter.autoRefineRequests-req0<6 or meter.autoRefineRedraws==draw0) do (
+            sleep 0.025
+            windows.processPostedMessages()
+        )
+        sleep 0.05
+        windows.processPostedMessages()
+        local requests=meter.autoRefineRequests-req0
+        local draws=meter.autoRefineRedraws-draw0
+        format "Burst requests % redraws %\n" requests draws to:output
+        flush output
+        -- A deleted node can leave its modifier alive (for example through undo).
+        -- Require at most one request per modifier and at least one shared redraw.
+        if requests<6 or requests>7 or draws<1 or draws>=requests do throw "Unexpected refinement count"
+        for slot=1 to 6 do (
+            local piece=burstNodes[slot]
+            local fx=piece.modifiers[1]
+            local finalMesh=snapshotAsMesh piece
+            if fx.lastPreviewDetail!=0 or abs(piece.max.z/mm-(30+slot))>0.02 do throw "Stale refinement"
+            fx.viewportQuality=0
+            fx.panelCacheMB=0
+            local expectedMesh=snapshotAsMesh piece
+            if finalMesh.numfaces!=expectedMesh.numfaces or finalMesh.numverts!=expectedMesh.numverts do throw "Burst topology"
+            for v=1 to finalMesh.numverts do if (getVert finalMesh v)!=(getVert expectedMesh v) do throw "Burst position"
+            for f=1 to finalMesh.numfaces do if (getFace finalMesh f)!=(getFace expectedMesh f) do throw "Burst index"
+            delete piece
+        )
         local board=rectangle width:(3200*mm) length:(3000*mm)
         local pat=makePattern widthMM:95 depthMM:95 gapMM:5 edgeProfile:1 proxyLimit:96 viewportQuality:4 lodPixels:320
         addModifier board pat
@@ -294,6 +344,22 @@
         timedCamera board pat cam 0 (mm*100) output
         timedCamera board pat cam 4 (mm*100) output
         if pat.previewLOD!=3 or pat.detailBufferInstances!=100000 do throw "Detail reentry"
+        -- Stationary control uses the same camera and message loop without a camera edit.
+        local stationaryClock=(dotNetClass "System.Diagnostics.Stopwatch").StartNew()
+        local stillDraw=#()
+        local stillPump=#()
+        for step=1 to 36 do (
+            local t0=stationaryClock.Elapsed.TotalMilliseconds
+            completeRedraw()
+            local t1=stationaryClock.Elapsed.TotalMilliseconds
+            windows.processPostedMessages()
+            local t2=stationaryClock.Elapsed.TotalMilliseconds
+            append stillDraw (t1-t0)
+            append stillPump (t2-t1)
+        )
+        sort stillDraw
+        sort stillPump
+        format "Stationary redraw % messages % ms\n" ((stillDraw[18]+stillDraw[19])/2.0) ((stillPump[18]+stillPump[19])/2.0) to:output
         pat.viewportQuality=4
         pat.panelCacheMB=0
         local cold=snapshotAsMesh board
