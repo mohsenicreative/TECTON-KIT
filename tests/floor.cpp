@@ -759,6 +759,55 @@ void bending() {
     g.path.bend = Bend::rigid;
     CHECK(std::get<FloorError>(generate_floor(elbow, g, 1)) == FloorError::budget);
 }
+// Scrub a closed, non-circular wall through the seam in both directions. Keep
+// the same execution object so stale swept pieces or UV charts are observable.
+void seam_edits() {
+    Boundary loop(1);
+    for (int i = 0; i < 48; ++i) {
+        double a = i * std::acos(-1.) / 24;
+        loop.front().push_back({420 * std::cos(a), 285 * std::sin(a)});
+    }
+    auto g = single;
+    g.path.enabled = g.path.closed = true;
+    g.path.height = 160;
+    g.edges.smooth = g.edges.explicit_normals = true;
+    g.surface.maps[0].mode = Mapping::continuous;
+    g.surface.maps[3].mode = Mapping::panel;
+    g.openings.cuts = {{CutKind::window, 170, 30, 125, 95, {}}};
+    Inspection trace;
+    Execution run;
+    trace.execution = &run;
+    run.workers = 3;
+    for (auto bend : {Bend::flexible, Bend::rigid, Bend::chord}) {
+        g.path.bend = bend;
+        for (bool reverse : {false, true}) {
+            g.path.reverse = reverse;
+            Mesh first;
+            for (double seam : {0., .01, 24.999, 25., 25.001, 79.25, 99.99, 100., 0.}) {
+                g.path.seam = seam;
+                auto warm = generate_floor(loop, g, 64u << 20, &trace);
+                auto cold = generate_floor(loop, g);
+                CHECK(std::holds_alternative<Floor>(warm) && std::holds_alternative<Floor>(cold));
+                auto& a = std::get<Floor>(warm);
+                auto& b = std::get<Floor>(cold);
+                CHECK(solid(a) > 0 && a.mesh == b.mesh && a.visible == b.visible &&
+                      a.normals == b.normals && a.smoothing == b.smoothing &&
+                      a.surfaces == b.surfaces && !a.surfaces.empty());
+                for (size_t i = 0; i < a.surfaces.size(); ++i)
+                    CHECK(a.surfaces[i].first_face == b.surfaces[i].first_face);
+                if (first.vertices.empty())
+                    first = a.mesh;
+                else if (seam == 100 || seam == 0)
+                    CHECK(first == a.mesh);
+            }
+        }
+    }
+    g.openings.cuts.front().u = -10;
+    CHECK(std::holds_alternative<FloorError>(generate_floor(loop, g, 64u << 20, &trace)));
+    g.openings.cuts.front().u = 170;
+    CHECK(std::get<Floor>(generate_floor(loop, g, 64u << 20, &trace)).mesh ==
+          std::get<Floor>(generate_floor(loop, g)).mesh);
+}
 void paths() {
     auto g = single;
     g.path.enabled = true;
@@ -2588,6 +2637,8 @@ int main(int argc, char** argv) {
         direct_tests();
     else if (suite == "conform")
         projection_tests();
+    else if (suite == "seam_edits")
+        seam_edits();
     else if (suite == "bending")
         bending();
     else if (suite == "path")
