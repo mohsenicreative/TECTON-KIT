@@ -128,9 +128,13 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     dial->u = field("layoutU", "Origin U (mm)", draft.origin_u_mm, 100000);
     dial->v = field("layoutV", "Origin V (mm)", draft.origin_v_mm, 100000);
     dial->a = field("layoutAngle", "Rotation (°)", draft.angle_degrees, 360000);
+    std::shared_ptr<HandleTool> tool;
     auto g = draft;
     auto refresh = [&] {
         dial->update();
+        if (tool)
+            tool->sync(
+                {{g.origin_u_mm, g.origin_v_mm, 0}, dial->pitch * .6, g.angle_degrees, false});
         preview->request([&] { preview->draw(g); });
     };
     auto bind = [&](QDoubleSpinBox* box, double& value) {
@@ -161,6 +165,33 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
         scene.viewport
             ? "Cyan wires preview the draft over the original mesh. Apply to update geometry."
             : "Source preview only. Evaluate the modifier or simplify the target mesh."));
+    if (scene.arm) {
+        auto* arm = new QPushButton("Edit in active viewport");
+        arm->setObjectName("armLayout");
+        arm->setCheckable(true);
+        arm->setAutoDefault(false);
+        arm->setToolTip("Drag the cyan cross to move or the gold circle to rotate in the source "
+                        "plane. Right-click during a drag to restore it.");
+        root->addWidget(arm);
+        QObject::connect(arm, &QPushButton::toggled, &d, [&, arm](bool on) {
+            tool.reset();
+            if (on) {
+                tool = scene.arm([dial](Handle h) {
+                    dial->u->setValue(h.center.x);
+                    dial->v->setValue(h.center.y);
+                    dial->a->setValue(h.angle);
+                });
+                if (!tool) {
+                    arm->setChecked(false);
+                    arm->setText("Activate a viewport and retry");
+                    return;
+                }
+                refresh();
+            }
+            arm->setText(on ? "Drag cross or ring in viewport • Click here to finish"
+                            : "Edit in active viewport");
+        });
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("Apply Layout");
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);

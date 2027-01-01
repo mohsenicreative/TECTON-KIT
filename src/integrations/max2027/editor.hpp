@@ -29,7 +29,17 @@ struct CutDraft {
     std::vector<Node> nodes;
 };
 bool edit_cuts(CutDraft&, const struct Scene&);
+struct Handle {
+    Point center{};
+    double radius = 1, angle = 0;
+    bool influence = false;
+};
+struct HandleTool {
+    virtual ~HandleTool() = default;
+    virtual void sync(const Handle&) = 0;
+};
 struct Scene {
+    std::function<std::shared_ptr<HandleTool>(std::function<void(Handle)>)> arm;
     std::function<bool(unsigned, planar::Ring&)> profile;
     Pick pick;
     std::function<void()> reloadLayers;

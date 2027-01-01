@@ -24,7 +24,7 @@ function(tecton_max_plugin target source suffix)
 endfunction()
 tecton_max_plugin(TectonPanelGrid panel_grid .dlo)
 tecton_max_plugin(TectonPattern pattern .dlm)
-target_sources(TectonPattern PRIVATE nitrous.cpp)
+target_sources(TectonPattern PRIVATE nitrous.cpp handles.cpp)
 target_link_libraries(TectonPattern PRIVATE "${MAX2027_SDK}/lib/x64/Release/GraphicsDriver.lib")
 target_link_libraries(TectonPattern PRIVATE "${MAX2027_SDK}/lib/x64/Release/GraphicsUtility.lib"
 "${MAX2027_SDK}/lib/x64/Release/MaxGraphicsObjects.lib"
@@ -36,7 +36,7 @@ find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Widgets PATHS "${TECTON_QT_ROOT
 add_library(tecton_gallery STATIC visual.cpp studio.cpp gallery.cpp editor.cpp repeat.cpp preview.cpp opening_editor.cpp path_editor.cpp surface_editor.cpp designer.cpp preset.cpp)
 tecton_defaults(tecton_gallery)
 target_link_libraries(tecton_gallery PUBLIC tecton_generators Qt6::Widgets)
-target_link_libraries(TectonPattern PRIVATE tecton_gallery)
+target_link_libraries(TectonPattern PRIVATE tecton_gallery comctl32)
 target_compile_definitions(TectonPattern PRIVATE QT_NO_KEYWORDS)
 
 if(BUILD_TESTING)

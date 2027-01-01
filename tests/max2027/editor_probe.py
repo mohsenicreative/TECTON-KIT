@@ -159,6 +159,22 @@ def probe(log):
     initial = (mod.originUMM, mod.originVMM, mod.patternAngle)
     rt.completeRedraw()
 
+    rt.execute("viewport.setType #view_top; max zoomext sel; completeRedraw()")
+
+    def viewport_drag(start, finish, cancel=False):
+        hwnd = rt.execute("viewport.getHWnd()")
+
+        def pixel(pt):
+            xy = rt.execute(f'(gw.setTransform (matrix3 1); gw.wTransPoint ([{pt[0]},{pt[1]},0]*(units.decodeValue "1mm")))')
+            # MAXScript returns logical coordinates. Win32 messages carry client pixels.
+            scale = ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(hwnd)) / 96
+            return (round(xy.x * scale) & 65535) | ((round(xy.y * scale) & 65535) << 16)
+
+        first, last = pixel(start), pixel(finish)
+        rt.windows.sendMessage(hwnd, 0x201, 1, first)
+        rt.windows.sendMessage(hwnd, 0x200, 5, last)
+        rt.windows.sendMessage(hwnd, 0x204 if cancel else 0x202, 0, last)
+
     def studio(action):
         dialogs = [w for w in app.topLevelWidgets()
                    if w.isVisible() and w.windowTitle().endswith("Layout Studio")]
@@ -177,6 +193,18 @@ def probe(log):
                 d.reject()
                 steps.append(action)
                 return
+            if action == "cancel":
+                arm = d.findChild(QtWidgets.QPushButton, "armLayout")
+                arm.click()
+                assert arm.isChecked()
+                viewport_drag((0, 0), (30, -20))
+                assert (u.value(), v.value()) == (30, -20), (u.value(), v.value())
+                viewport_drag((90, -20), (30, 40))
+                assert a.value() == 90, a.value()
+                viewport_drag((30, -20), (10, 10), True)
+                assert (u.value(), v.value()) == (30, -20)
+                arm.click()
+                print("Viewport origin, rotation and rollback passed", file=log)
             u.setValue(24)
             v.setValue(-15)
             a.setValue(30)
@@ -335,7 +363,7 @@ def probe(log):
             return
         d = dialogs[0]
         try:
-            print("Projection", direct, mod.lastEvaluation, mod.followSpline, mod.conformTarget, file=log)
+            assert mod.lastEvaluation >= 0, (direct, mod.lastEvaluation)
             assert any(label.text() == "Mesh Projection" for label in d.findChildren(QtWidgets.QLabel))
             d.findChild(QtWidgets.QDoubleSpinBox, "layoutAngle").setValue(12)
             wait_for(lambda: mod.draftLineCount > 0, "projected draft")

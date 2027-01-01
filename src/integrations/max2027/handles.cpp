@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2027 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+
+#include "handles.hpp"
+#include <cmath>
+#include <max.h>
+
+#include <commctrl.h>
+#include <numbers>
+#include <windowsx.h>
+
+namespace tectonkit::editor {
+namespace {
+class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> {
+    HWND window{};
+    unsigned node;
+    TimeValue frame;
+    double scale, z;
+    int axis;
+    std::function<bool(const Handle*)> draw;
+    std::function<void(Handle)> update;
+    Handle state{}, base{};
+    int mode = 0;
+    Point start{};
+    double previous = 0, delta = 0;
+    static constexpr double rad = std::numbers::pi / 180.;
+    bool point(LPARAM l, Point& p) {
+        auto* ip = GetCOREInterface();
+        if (ip->GetTime() != frame)
+            return false;
+        auto& view = ip->GetActiveViewExp();
+        if (!view.IsAlive() || view.GetHWnd() != window)
+            return false;
+        auto* owner = ip->GetINodeByHandle(node);
+        if (!owner)
+            return false;
+        Ray ray;
+        view.MapScreenToWorldRay(float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l)), ray);
+        auto tm = Inverse(owner->GetObjTMBeforeWSM(frame));
+        auto a = ray.p * tm, b = VectorTransform(tm, ray.dir);
+        auto n = (axis + 2) % 3;
+        if (std::abs(b[n]) < 1.e-6f)
+            return false;
+        auto hit = a + b * float(((z + state.center.z) / scale - a[n]) / b[n]);
+        p = {hit[axis] * scale, hit[(axis + 1) % 3] * scale, state.center.z};
+        return std::isfinite(p.x) && std::isfinite(p.y);
+    }
+    void end() {
+        mode = 0;
+        if (window && GetCapture() == window)
+            ReleaseCapture();
+    }
+    bool mouse(UINT msg, WPARAM w, LPARAM l) {
+        if (msg == WM_CAPTURECHANGED) {
+            mode = 0;
+            return false;
+        }
+        if (msg == WM_NCDESTROY) {
+            window = nullptr;
+            mode = 0;
+            return false;
+        }
+        if (mode && (msg == WM_RBUTTONDOWN || msg == WM_CANCELMODE ||
+                     (msg == WM_KEYDOWN && w == VK_ESCAPE))) {
+            end();
+            update(base);
+            return true;
+        }
+        if (mode && msg == WM_LBUTTONUP) {
+            end();
+            return true;
+        }
+        if (msg != WM_LBUTTONDOWN && !(mode && msg == WM_MOUSEMOVE))
+            return false;
+        Point p;
+        if (!point(l, p))
+            return mode != 0;
+        if (!mode) {
+            base = state;
+            start = p;
+            auto r = std::hypot(p.x - base.center.x, p.y - base.center.y);
+            if (std::abs(r - base.radius) <= base.radius * .18)
+                mode = state.influence ? 3 : 2;
+            else if (!state.influence && r < base.radius * .4)
+                mode = 1;
+            else
+                return false;
+            if (!draw(&state)) {
+                mode = 0;
+                return false;
+            }
+            previous = std::atan2(p.y - base.center.y, p.x - base.center.x) / rad;
+            delta = 0;
+            SetCapture(window);
+            return true;
+        }
+        auto snap = [w](double v, double step) {
+            return (w & MK_SHIFT) ? std::round(v / step) * step : v;
+        };
+        Handle next = base;
+        if (mode == 1) {
+            next.center.x = snap(base.center.x + p.x - start.x, 10);
+            next.center.y = snap(base.center.y + p.y - start.y, 10);
+        } else if (mode == 2) {
+            auto angle = std::atan2(p.y - base.center.y, p.x - base.center.x) / rad;
+            delta += std::remainder(angle - previous, 360.);
+            previous = angle;
+            next.angle = snap(base.angle + delta, 15);
+        } else
+            next.radius = snap(std::hypot(p.x - base.center.x, p.y - base.center.y), 10);
+        update(next);
+        return true;
+    }
+    static LRESULT CALLBACK dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR,
+                                     DWORD_PTR data) {
+        try {
+            auto self = reinterpret_cast<Tool*>(data)->shared_from_this();
+            if (self->mouse(msg, w, l))
+                return 0;
+        } catch (...) {
+        }
+        return DefSubclassProc(hwnd, msg, w, l);
+    }
+
+  public:
+    Tool(unsigned id, TimeValue t, double mm, double height, int plane,
+         std::function<bool(const Handle*)> show, std::function<void(Handle)> fn)
+        : node(id), frame(t), scale(mm), z(height), axis(plane), draw(std::move(show)),
+          update(std::move(fn)) {}
+    bool attach() {
+        auto& view = GetCOREInterface()->GetActiveViewExp();
+        if (!view.IsAlive())
+            return false;
+        window = view.GetHWnd();
+        return window && SetWindowSubclass(window, dispatch, reinterpret_cast<UINT_PTR>(this),
+                                           reinterpret_cast<DWORD_PTR>(this));
+    }
+    void sync(const Handle& h) override {
+        state = h;
+        draw(&state);
+    }
+    ~Tool() override {
+        if (window)
+            RemoveWindowSubclass(window, dispatch, reinterpret_cast<UINT_PTR>(this));
+        if (mode)
+            end();
+        try {
+            draw(nullptr);
+        } catch (...) {
+        }
+    }
+};
+} // namespace
+std::shared_ptr<HandleTool> arm(unsigned id, int frame, double scale, double z, int axis,
+                                std::function<bool(const Handle*)> draw,
+                                std::function<void(Handle)> update) {
+    auto tool =
+        std::make_shared<Tool>(id, frame, scale, z, axis, std::move(draw), std::move(update));
+    return tool->attach() ? tool : nullptr;
+}
+} // namespace tectonkit::editor

@@ -6,6 +6,7 @@
 #include "designer.hpp"
 #include "editor.hpp"
 #include "gallery.hpp"
+#include "handles.hpp"
 #include "nitrous.hpp"
 #include "resource.h"
 #include "window.hpp"
@@ -1319,6 +1320,7 @@ class PatternMod final : public Modifier {
     void invalidatePreview() {
         ++revision;
         wire.store(nullptr);
+        gizmo.store(nullptr);
         stopTask();
     }
     ~PatternMod() override { stopTask(); }
@@ -1409,12 +1411,36 @@ class PatternMod final : public Modifier {
         int pairs, self, reused, edges;
         std::vector<Stroke> lines;
     };
-    std::atomic<std::shared_ptr<const Overlay>> overlay, wire;
+    std::atomic<std::shared_ptr<const Overlay>> overlay, wire, gizmo;
     std::atomic<int> wireDraws{0};
     static Point3 localPoint(const Input& scene, tectonkit::Point p) {
         Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
                  float((p.z + scene.z) / scene.scale));
         return Point3(v[(3 - scene.axis) % 3], v[(4 - scene.axis) % 3], v[(5 - scene.axis) % 3]);
+    }
+    void drawTool(const Input& scene, TimeValue t, const tectonkit::editor::Handle* h) {
+        if (!h)
+            gizmo.store(nullptr);
+        else {
+            auto shape = std::make_shared<Overlay>();
+            shape->handle = scene.handle;
+            shape->frame = t;
+            auto pos = [&](double a, double r) {
+                return localPoint(scene, {h->center.x + r * std::cos(a),
+                                          h->center.y + r * std::sin(a), h->center.z});
+            };
+            constexpr double rad = 3.141592653589793 / 180;
+            Point3 gold(1.f, .65f, .2f), cyan(.1f, 1.f, .85f);
+            for (int i = 0; i < 72; ++i)
+                shape->lines.push_back(
+                    {pos(5 * i * rad, h->radius), pos(5 * (i + 1) * rad, h->radius), gold});
+            for (int i = 0; i < 2; ++i)
+                shape->lines.push_back({pos(i * 90 * rad, -.35 * h->radius),
+                                        pos(i * 90 * rad, .35 * h->radius), cyan});
+            shape->lines.push_back({pos(0, 0), pos(h->angle * rad, h->radius), gold});
+            gizmo.store(shape);
+        }
+        GetCOREInterface()->RedrawViews(GetCOREInterface()->GetTime());
     }
     void clearDraft() {
         if (wire.exchange(nullptr))
@@ -1452,8 +1478,8 @@ class PatternMod final : public Modifier {
         auto snapshot = draft && draft->frame == t && node && node->GetHandle() == draft->handle
                             ? draft
                             : overlay.load();
-        if (!snapshot || !node || snapshot->handle != node->GetHandle() || !view ||
-            !view->IsAlive())
+        auto tool = gizmo.load();
+        if (!node || !view || !view->IsAlive())
             return 0;
         auto* gw = view->getGW();
         if (!gw)
@@ -1461,30 +1487,40 @@ class PatternMod final : public Modifier {
         auto saved = gw->getRndLimits();
         gw->setTransform(node->GetObjTMBeforeWSM(t));
         gw->setRndLimits(saved & ~(GW_ILLUM | GW_Z_BUFFER));
-        for (auto& line : snapshot->lines) {
-            gw->setColor(LINE_COLOR, line.color.x, line.color.y, line.color.z);
-            Point3 points[3]{line.a, line.b, line.a};
-            gw->polyline(2, points, nullptr, FALSE, nullptr);
+        bool drew = false;
+        for (auto& part : {snapshot, tool}) {
+            if (!part || part->handle != node->GetHandle() || (part == tool && part->frame != t))
+                continue;
+            for (auto& line : part->lines) {
+                gw->setColor(LINE_COLOR, line.color.x, line.color.y, line.color.z);
+                Point3 points[3]{line.a, line.b, line.a};
+                gw->polyline(2, points, nullptr, FALSE, nullptr);
+            }
+            if (part == draft)
+                ++wireDraws;
+            drew = true;
         }
         gw->setRndLimits(saved);
-        if (snapshot == draft)
-            ++wireDraws;
-        return 1;
+        return drew;
     } catch (...) {
         return 0;
     }
     void GetWorldBoundBox(TimeValue t, INode* node, ViewExp*, Box3& box, ModContext*) override try {
         box.Init();
-        auto draft = wire.load();
-        auto snapshot = draft && draft->frame == t && node && node->GetHandle() == draft->handle
-                            ? draft
-                            : overlay.load();
-        if (!snapshot || !node || snapshot->handle != node->GetHandle())
+        if (!node)
             return;
         auto tm = node->GetObjTMBeforeWSM(t);
-        for (auto& line : snapshot->lines) {
-            box += line.a * tm;
-            box += line.b * tm;
+        auto draft = wire.load(), tool = gizmo.load();
+        auto snapshot = draft && draft->frame == t && draft->handle == node->GetHandle()
+                            ? draft
+                            : overlay.load();
+        for (auto& part : {snapshot, tool}) {
+            if (!part || part->handle != node->GetHandle() || (part == tool && part->frame != t))
+                continue;
+            for (auto& line : part->lines) {
+                box += line.a * tm;
+                box += line.b * tm;
+            }
         }
     } catch (...) {
         box.Init();
@@ -2678,6 +2714,22 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
                     static_cast<PatternMod*>(current->GetOwner())->showDraft(*cache, t, f);
             } catch (...) {
             }
+        };
+    }
+    if (cache->handle && (!scene.projected || scene.target)) {
+        scene.arm = [target, t, cache](std::function<void(tectonkit::editor::Handle)> update) {
+            auto show = [target, t, cache](const tectonkit::editor::Handle* state) {
+                auto* current = state ? target.get() : Target{target.owner, target.block}.get();
+                if (!current || (state && GetCOREInterface()->GetTime() != t))
+                    return false;
+                auto* mod = static_cast<PatternMod*>(current->GetOwner());
+                if (state && !mod->TestAFlag(A_MOD_BEING_EDITED))
+                    return false;
+                mod->drawTool(*cache, t, state);
+                return true;
+            };
+            return tectonkit::editor::arm(cache->handle, t, cache->scale, cache->z, cache->axis,
+                                          show, std::move(update));
         };
     }
     scene.options = cache->options;
