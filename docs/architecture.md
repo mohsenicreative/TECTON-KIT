@@ -89,3 +89,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 032](decisions/032-retention-and-shutdown.md) distributes partial retention across the layout, defers per-chunk wire handles until visibility is known and drains CPU workers when Max begins shutdown.
 
 [ADR 033](decisions/033-edit-history.md) explains how verified hits influence partial retention, how equal-size GPU groups share sequential indices and how Batch observes shutdown phases.
+
+[ADR 034](decisions/034-mixed-memory.md) describes storage-aware partial caching, additional shutdown observations and standalone sanitizer coverage.

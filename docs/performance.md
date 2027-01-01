@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v29. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v30. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -46,7 +46,7 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
 - Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. All live modifiers together can reserve up to 256 MiB for conversion arrays. If a check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
 - **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
-- If a full evaluation exceeds the panel allowance, v29 prioritizes verified hits from the last evaluation. It searches uncached slots across up to 64 layout ranges before retaining recently changed pieces. The search rotates within ranges as editing continues. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
+- If a full evaluation exceeds the panel allowance, v30 uses each panel’s estimated storage and prioritizes verified hits within each size pass. It searches uncached slots across up to 64 layout ranges before retaining recently changed pieces. The search rotates within ranges as editing continues. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
@@ -283,3 +283,37 @@ An exact hit now has priority over a recently changed panel. If the set of chang
 Both modes varied together across sessions. Reversing the order did not explain the difference. These wall-clock times include host work and cannot isolate GPU execution. The local edit took 74 and 71 ms respectively. Both runs reused 99,976 panels and 382 assembly pages, and matched every position and triangle index in a cache-disabled rebuild.
 
 On the 960-panel two-material fixture, the two equal-size groups shared one sequential index buffer. The counters recorded nine writes and one hit. Updating one UV channel then replaced just that channel in each group. The test also checks the rendered checker against a native reference, detail budget fallback and cache rebuilding. Driver residency and release timing remain unmeasured.
+
+### v30 mixed panel pressure
+
+The standalone test moves a pivot across a 16 × 10 pattern. Each cell pairs a rounded panel with a custom tetrahedron. It uses UV channels 1 and 4 and explicit normals. Every 24 edits the allowance cycles through 256 KiB for eight edits, 512 KiB for eight, 128 KiB for seven and zero for one. At zero the test requires an empty cache and no hits. At every step the retained estimate must fit the allowance. Mesh, edge visibility, normals, smoothing and surface attributes must equal a fresh serial result.
+
+Over 1,200 edits, MSVC recorded 51,530 cumulative hits on the v29 generator and 110,677 on v30. The baseline used the same fixture without the v30 minimum hit target. More hits can still leave costly pieces to regenerate. See [ADR 034](decisions/034-mixed-memory.md) for the tradeoff.
+
+The [pressure script](../scripts/test-pressure.ps1) sampled each standalone process through 500 eviction cycles. Figures are in MiB. Private bytes are snapshots at the indicated edits. Peak working set includes the serial reference build.
+
+| Compiler | Hits over 12,000 edits | Private at 1,200 | Private at 6,000 | Private at 12,000 | Peak working set |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MSVC | 1,107,166 | 12.71 | 13.85 | 13.79 | 16.09 |
+| GCC | 1,003,194 | 11.43 | 12.34 | 12.14 | 14.73 |
+
+Both processes finished below their midpoint private memory samples. These measurements cover this workload only. They cannot rule out leaks or establish Max or GPU memory limits.
+
+### v30 camera timing
+
+Two separate 3ds Max 2027.1 processes ran the same 100,000-panel scene. Each block measured 36 camera moves. Detail displayed 100,000 instances in 32 chunks. Native displayed the same 1.2 million triangles. Values are milliseconds, with medians calculated independently for each phase and for whole frames.
+
+| Session | Display order | Move | Redraw | Posted messages | Frame median | Frame p95 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Detail | 0.20 | 1.52 | 29.72 | 31.47 | 32.37 |
+| 1 | Native | 0.21 | 1.42 | 30.02 | 31.60 | 32.31 |
+| 1 | Native | 0.21 | 1.51 | 29.81 | 31.63 | 32.93 |
+| 1 | Detail | 0.20 | 1.45 | 29.77 | 31.54 | 35.13 |
+| 2 | Detail | 0.16 | 1.42 | 30.21 | 31.78 | 32.43 |
+| 2 | Native | 0.16 | 1.47 | 30.02 | 31.63 | 33.84 |
+| 2 | Native | 0.17 | 1.44 | 30.07 | 31.73 | 33.63 |
+| 2 | Detail | 0.16 | 1.43 | 30.10 | 31.71 | 32.78 |
+
+Most elapsed time fell inside `windows.processPostedMessages()` after `completeRedraw()`. That call can include deferred work and waits. The timings do not establish GPU execution cost or a speed advantage for either mode. Compare with the [v29 session variation](#v29-cache-and-viewport) before generalizing to other systems.
+
+The local edits took 71 and 68 ms. Both reused 99,976 panels, changed 192 vertices and matched cache-disabled rebuilds. Both sessions passed image, buffer reuse and pressure checks. Three conversion caches were retained and three bypassed under the shared limit.
