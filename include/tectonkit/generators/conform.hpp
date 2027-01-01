@@ -30,6 +30,7 @@ struct ProjectionReport {
     std::size_t corner_samples = 0, corner_fallbacks = 0;
     double max_corner_error_mm = 0;
     std::vector<ProjectionMark> marks;
+    std::vector<Point> problem_folds;
     std::size_t refined = 0;
     bool reused = false;
     // One-based source face IDs. Zero means no chart collision was found.

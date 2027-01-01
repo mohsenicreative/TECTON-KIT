@@ -799,6 +799,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         size_t samples = 0, fallbacks = 0;
         double residual = 0;
+        auto mark_start = report.problem_folds.size();
         bool multiple = anchor.multiple;
         bool missing = anchor.id == SIZE_MAX, distant = !missing && std::abs(anchor.z) > p.distance;
         int levels = 0;
@@ -899,12 +900,16 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                     if (hit.incident >= 2) {
                         ++samples;
                         fallbacks += fallback;
+                        bool problem = fallback;
                         auto delta = sub(placed, basis.place({v.x, v.y, hit.z}, hit.id));
                         for (size_t j = 0; j < hit.incident; ++j) {
                             auto error =
                                 dot(delta, basis.frames[hit.planes[j]].z) - (v.z + p.offset);
                             residual = std::max(residual, std::abs(error));
+                            problem |= std::abs(error) > .001;
                         }
+                        if (problem && p.diagnostics && report.problem_folds.size() < 512)
+                            report.problem_folds.push_back(placed);
                     }
                     v = placed;
                 } else {
@@ -926,6 +931,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         report.multiple += multiple;
         if (missing || distant) {
+            report.problem_folds.resize(mark_start);
             report.missed += missing;
             report.distant += distant;
             continue;
