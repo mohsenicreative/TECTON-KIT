@@ -10,7 +10,7 @@ struct Probe {
     Point center;
     Reading reading;
     std::size_t first = 0, end = 0;
-    bool conflict = false;
+    bool conflict = false, excluded = false;
 };
 struct GuideLine {
     Point a, b;
@@ -27,6 +27,10 @@ struct Inspection {
     bool incomplete = false;
     void reset();
     void prepare(const LayerStack&);
-    void analyze(const Floor&, std::size_t work = 8000000);
+    // Inspect complete generated panels. Resolve in increasing minimum X order.
+    void analyze(const Floor&, std::size_t work = 8000000, double clearance = 0,
+                 double minimum_mm3 = 0, bool resolve = false);
+    // Requires the matching generated floor and ordered probes. No edits on incomplete scans.
+    bool compact(Floor&);
 };
 } // namespace tectonkit

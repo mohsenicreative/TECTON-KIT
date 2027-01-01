@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tectonkit/generators/execution.hpp>
 #include <tectonkit/generators/inspection.hpp>
 
 namespace tectonkit {
@@ -29,10 +30,15 @@ constexpr double epsilon = 1e-7;
 } // namespace
 // Sweep in X, reject by Y/Z, then test face normals and edge cross products.
 // Each candidate is a single convex envelope. Concavities may produce warnings.
-void Inspection::analyze(const Floor& floor, std::size_t work) {
+void Inspection::analyze(const Floor& floor, std::size_t work, double clearance, double minimum_mm3,
+                         bool resolve) {
     const auto& mesh = floor.mesh;
     pairs = 0;
     incomplete = false;
+    if (!(clearance >= 0 && clearance <= 1e7 && minimum_mm3 >= 0 && minimum_mm3 <= 1e21)) {
+        incomplete = true;
+        return;
+    }
     std::vector<Box> sweep;
     auto each = [&](const Probe& p, auto fn) {
         for (auto i = p.first; i < p.end; ++i)
@@ -41,7 +47,11 @@ void Inspection::analyze(const Floor& floor, std::size_t work) {
     };
     for (std::size_t i = 0; i < probes.size(); ++i) {
         auto& p = probes[i];
-        p.conflict = false;
+        p.conflict = p.excluded = false;
+        if ((i % 256 == 0 && cancelled(this)) || p.end > mesh.triangles.size() || p.first > p.end) {
+            incomplete = true;
+            return;
+        }
         if (p.first >= p.end || p.end > mesh.triangles.size())
             continue;
         Box box{{1e30, 1e30, 1e30}, {-1e30, -1e30, -1e30}, i};
@@ -51,6 +61,21 @@ void Inspection::analyze(const Floor& floor, std::size_t work) {
             a = {std::min(q.x, a.x), std::min(q.y, a.y), std::min(q.z, a.z)};
             b = {std::max(q.x, b.x), std::max(q.y, b.y), std::max(q.z, b.z)};
         });
+        if (minimum_mm3 > 0) {
+            double volume = 0;
+            for (auto j = p.first; j < p.end; ++j) {
+                auto t = mesh.triangles[j];
+                volume += dot(diff(mesh.vertices[t[0]], a),
+                              cross(diff(mesh.vertices[t[1]], a), diff(mesh.vertices[t[2]], a)));
+            }
+            if (std::abs(volume) < 6 * minimum_mm3) {
+                p.conflict = true;
+                if (resolve) {
+                    p.excluded = true;
+                    continue;
+                }
+            }
+        }
         sweep.push_back(box);
     }
     std::stable_sort(sweep.begin(), sweep.end(),
@@ -58,7 +83,7 @@ void Inspection::analyze(const Floor& floor, std::size_t work) {
     auto intersect = [&](const Probe& a, const Probe& b) {
         auto separates = [&](Point axis) {
             auto cost = 3 * (a.end - a.first + b.end - b.first);
-            if (work < cost) {
+            if (work < cost || cancelled(this)) {
                 incomplete = true;
                 return true;
             }
@@ -76,7 +101,8 @@ void Inspection::analyze(const Floor& floor, std::size_t work) {
                 return std::pair{lo, hi};
             };
             auto x = span(a), y = span(b);
-            return std::min(x.second, y.second) - std::max(x.first, y.first) <= epsilon * len;
+            return std::min(x.second, y.second) - std::max(x.first, y.first) <=
+                   (epsilon - clearance) * len;
         };
         auto edge = [&](std::size_t i, int k) {
             auto t = mesh.triangles[i];
@@ -109,25 +135,114 @@ void Inspection::analyze(const Floor& floor, std::size_t work) {
     };
     for (std::size_t i = 0; i < sweep.size(); ++i) {
         auto& a = sweep[i];
-        for (auto j = i + 1; j < sweep.size() && sweep[j].low.x < a.high.x - epsilon; ++j) {
+        if (probes[a.index].excluded)
+            continue;
+        for (auto j = i + 1; j < sweep.size() && sweep[j].low.x < a.high.x + clearance - epsilon;
+             ++j) {
             if (!work) {
                 incomplete = true;
                 return;
             }
             --work;
             auto& b = sweep[j];
-            if (a.low.y >= b.high.y - epsilon || a.high.y <= b.low.y + epsilon ||
-                a.low.z >= b.high.z - epsilon || a.high.z <= b.low.z + epsilon)
+            if (probes[b.index].excluded || a.low.y >= b.high.y + clearance - epsilon ||
+                a.high.y + clearance <= b.low.y + epsilon ||
+                a.low.z >= b.high.z + clearance - epsilon ||
+                a.high.z + clearance <= b.low.z + epsilon)
                 continue;
             auto& u = probes[a.index];
             auto& v = probes[b.index];
             if (intersect(u, v)) {
                 u.conflict = v.conflict = true;
                 ++pairs;
+                if (resolve)
+                    v.excluded = true;
             }
             if (incomplete)
                 return;
         }
     }
+}
+bool Inspection::compact(Floor& f) {
+    if (incomplete || cancelled(this))
+        return false;
+    auto& m = f.mesh;
+    size_t cursor = 0, range = 0;
+    for (auto& p : probes) {
+        if (p.first == p.end)
+            continue;
+        if (p.first != cursor || p.end <= p.first || p.end > m.triangles.size())
+            return false;
+        if (range < f.surfaces.size() && f.surfaces[range].first_face == cursor)
+            ++range;
+        cursor = p.end;
+    }
+    if (cursor != m.triangles.size() || range != f.surfaces.size() || f.visible.size() != cursor ||
+        (!f.normals.empty() && f.normals.size() != cursor) ||
+        (!f.smoothing.empty() && f.smoothing.size() != cursor))
+        return false;
+    // Mark vertices before moving anything. Preserve vertex order and shared indices.
+    std::vector<unsigned> ids(m.vertices.size(), UINT32_MAX);
+    for (auto& p : probes)
+        if (!p.excluded)
+            for (auto j = p.first; j < p.end; ++j)
+                for (auto v : m.triangles[j]) {
+                    if (v >= ids.size())
+                        return false;
+                    ids[v] = 0;
+                }
+    unsigned vertices = 0;
+    for (size_t j = 0; j < ids.size(); ++j)
+        if (ids[j] == 0) {
+            ids[j] = vertices;
+            m.vertices[vertices++] = m.vertices[j];
+        }
+    m.vertices.resize(vertices);
+    range = cursor = 0;
+    size_t kept = 0;
+    for (auto& p : probes) {
+        auto start = p.first, end = p.end;
+        p.first = p.end = cursor;
+        if (start == end)
+            continue;
+        if (range < f.surfaces.size() && f.surfaces[range].first_face == start) {
+            if (!p.excluded) {
+                if (kept != range)
+                    f.surfaces[kept] = std::move(f.surfaces[range]);
+                f.surfaces[kept++].first_face = cursor;
+            }
+            ++range;
+        }
+        if (p.excluded) {
+            ++f.discarded_pieces;
+            if (f.occupied_tiles)
+                --f.occupied_tiles;
+            continue;
+        }
+        for (size_t j = start; j < end; ++j) {
+            auto t = m.triangles[j];
+            for (auto& v : t)
+                v = ids[v];
+            m.triangles[cursor] = t;
+            f.visible[cursor] = f.visible[j];
+            if (!f.normals.empty())
+                f.normals[cursor] = f.normals[j];
+            if (!f.smoothing.empty())
+                f.smoothing[cursor] = f.smoothing[j];
+            if (cursor < f.rim_chart.size())
+                f.rim_chart[cursor] = j < f.rim_chart.size() ? f.rim_chart[j] : 0;
+            ++cursor;
+        }
+        p.end = cursor;
+    }
+    f.surfaces.resize(kept);
+    m.triangles.resize(cursor);
+    f.visible.resize(cursor);
+    if (!f.normals.empty())
+        f.normals.resize(cursor);
+    if (!f.smoothing.empty())
+        f.smoothing.resize(cursor);
+    f.rim_chart.resize(std::min(cursor, f.rim_chart.size()));
+    return true;
 }
 } // namespace tectonkit
