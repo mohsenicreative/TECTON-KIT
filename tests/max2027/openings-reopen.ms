@@ -15,6 +15,7 @@
     local m=snapshotAsMesh wall
     if pat.openingNode[3]!=(getNodeByName "TK_Profile") or pat.openingClearanceMM!=10 or pat.boundaryClearanceMM!=20 do throw "References"
     if m.numfaces!=(getUserProp wall "fullFaces") or pat.lastEvaluation<0 do throw "Regeneration"
+    if pat.openingUMM[1]!=7200 do throw "Lost wrap coordinate"
     pat.openingType[1]=0
     if (snapshotAsMesh wall).numfaces==m.numfaces do throw "Remove door"
     format "TECTON_PASS openings-reopen faces=%\n" m.numfaces

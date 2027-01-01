@@ -45,6 +45,8 @@
     if abs ((topArea (snapshotAsMesh wall) mm)-(expected-520*520))>10 do throw "Spline edit"
     local arcWall=circle name:"TK_Bent" radius:(1200*mm)
     local bent=copy pat
+    -- The 900 mm door crosses the reserved joint on the 1,200 mm radius loop.
+    bent.openingUMM[1]=7200
     bent.followSpline=true
     bent.pathHeightMM=2600
     bent.widthMM=350
@@ -56,6 +58,15 @@
     local full=snapshotAsMesh arcWall
     format "Curved % status %\n" full.numfaces bent.lastEvaluation
     if bent.lastEvaluation<0 or full.numfaces<1000 or (meshop.getNumMapFaces full 1)!=full.numfaces do throw "Curved openings"
+    bent.openingUMM[2]=300
+    local conflict=arcWall.max
+    if bent.lastEvaluation!= -20 do throw "Wrapped opening collision"
+    bent.openingUMM[2]=1600
+    bent.pathSeamPercent=17
+    local shifted=snapshotAsMesh arcWall
+    if bent.lastEvaluation<0 or shifted.numfaces<1000 do throw "Seam shift"
+    bent.pathSeamPercent=0
+    if (snapshotAsMesh arcWall).numfaces!=full.numfaces do throw "Seam recovery"
     bent.viewportDraft=true
     local draft=snapshotAsMesh arcWall
     format "Draft % status %\n" draft.numfaces bent.lastEvaluation

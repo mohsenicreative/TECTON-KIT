@@ -94,5 +94,23 @@
     for i=1 to finished.numverts do if (getVert finished i)!=(getVert refinedMesh i) do throw "Refined positions"
     for ch in #(1,4) do if (meshop.getNumMapFaces refinedMesh ch)!=finished.numfaces do throw "Refined maps"
     format "Progressive sample % refined %\n" sampleMesh.numfaces refinedMesh.numfaces
+    local folded=mesh vertices:(for p in #([0,0,0],[0,50,0],[50,50,0],[50,100,0],[0,0,80],[0,50,80],[50,50,80],[50,100,80]) collect (p*mm)) faces:#([1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,4,8],[3,8,7])
+    local shared=makePattern widthMM:150 depthMM:80 thicknessMM:5 gapMM:2 preserveSurfaceJoints:true conformMode:1 projectionSteps:2
+    shared.uvMode[1]=2
+    shared.uvMode[4]=1
+    addModifier folded shared
+    local wrap=snapshotAsMesh folded
+    if shared.lastEvaluation<0 or shared.projectionPlaced!=1 do throw "Vertical multi-face sheet"
+    for ch in #(1,4) do if (meshop.getNumMapFaces wrap ch)!=wrap.numfaces do throw "Fold UV coverage"
+    local stacked=mesh vertices:(for p in #([0,0,0],[100,0,0],[0,100,0],[10,10,10],[20,10,10],[10,20,10]) collect (p*mm)) faces:#([1,2,3],[4,5,6])
+    setFaceSelection stacked #{1}
+    update stacked
+    local collision=makePattern widthMM:100 depthMM:100 preserveSurfaceJoints:true
+    addModifier stacked collision
+    local blocked=stacked.max
+    if collision.lastEvaluation!= -21 or collision.chartOverlapFaceA!=1 or collision.chartOverlapFaceB!=2 do throw "Unfolded overlap diagnostics"
+    collision.selectedFacesOnly=true
+    local fixedMesh=snapshotAsMesh stacked
+    if collision.lastEvaluation<0 or collision.chartOverlapFaceA!=0 or fixedMesh.numfaces<8 do throw "Selected chart recovery"
     format "TECTON_PASS direct area=% ridge=% coarse=% final=% lit=%\n" area ridge.numfaces coarse.numfaces finished.numfaces lit
 )

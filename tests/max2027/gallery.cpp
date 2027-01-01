@@ -132,6 +132,30 @@ int main(int argc, char** argv) {
     if (!editor::edit_cuts(draftCuts, wall) || draftCuts.settings.cuts.size() != 3 ||
         draftCuts.nodes.back().handle != 91)
         return 32;
+    editor::CutDraft loopCuts;
+    editor::Scene loopWall;
+    loopWall.rings = {{{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}}};
+    loopWall.options.path.enabled = loopWall.options.path.closed = true;
+    loopWall.options.path.height = 2600;
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        auto* ok = d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        d->findChild<QPushButton*>("Door")->click();
+        auto* u = d->findChild<QDoubleSpinBox*>("Left / U");
+        u->setValue(3700);
+        if (!ok->isEnabled())
+            std::abort();
+        d->findChild<QPushButton*>("Window")->click();
+        if (ok->isEnabled())
+            std::abort();
+        u->setValue(1000);
+        if (!ok->isEnabled())
+            std::abort();
+        ok->click();
+    });
+    if (!editor::edit_cuts(loopCuts, loopWall) || loopCuts.settings.cuts.size() != 2 ||
+        loopCuts.settings.cuts.front().u != 3700)
+        return 33;
     SurfaceSettings settings;
     QTimer::singleShot(0, [] {
         auto* d = editor::current.data();
