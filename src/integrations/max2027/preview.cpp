@@ -23,6 +23,20 @@
 #include <numbers>
 
 namespace tectonkit::editor {
+namespace {
+PatternResult preview_result(const Scene& scene, const planar::Boundary& rings,
+                             const PanelPattern& g, Inspection& trace) {
+    constexpr std::size_t limit = 16 * 1024 * 1024;
+    if (!scene.target)
+        return generate_pattern(rings, g, limit, &trace);
+    ProjectionReport report;
+    auto cfg = scene.projection;
+    cfg.diagnostics = false;
+    trace.capture = true;
+    return conform(scene.direct ? planar::Boundary{} : rings, g, *scene.target, cfg, report, limit,
+                   &trace);
+}
+} // namespace
 // Editors with their own canvas only need a coalesced, bounded geometry pass.
 std::function<void()> wire_preview(QDialogButtonBox* buttons, const Scene& scene,
                                    std::function<bool(PanelPattern&)> setup) {
@@ -33,7 +47,7 @@ std::function<void()> wire_preview(QDialogButtonBox* buttons, const Scene& scene
     wire->setAutoDefault(false);
     wire->setCheckable(true);
     wire->setChecked(true);
-    wire->setToolTip("Show sampled cyan edges on the evaluated spline.");
+    wire->setToolTip("Show sampled cyan edges on the evaluated layout.");
     auto* timer = new QTimer(wire);
     timer->setSingleShot(true);
     QObject::connect(timer, &QTimer::timeout, wire, [&scene, setup = std::move(setup)]() {
@@ -49,7 +63,7 @@ std::function<void()> wire_preview(QDialogButtonBox* buttons, const Scene& scene
             run.cache_limit = 4 * 1024 * 1024;
             Inspection trace;
             trace.execution = &run;
-            auto result = generate_pattern(scene.rings, g, 16 * 1024 * 1024, &trace);
+            auto result = preview_result(scene, scene.rings, g, trace);
             scene.viewport(std::get_if<PatternGeometry>(&result));
         } catch (...) {
             scene.viewport(nullptr);
@@ -73,7 +87,10 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
     layout->setContentsMargins(0, 0, 0, 0);
     auto* header = new QHBoxLayout;
     layout->addLayout(header);
-    header->addWidget(new QLabel(scene.rings.empty() ? "Sample Layout" : "Last Evaluated Layout"));
+    header->addWidget(new QLabel(scene.target          ? "Mesh Projection"
+                                 : scene.projected     ? "Source Only (large mesh)"
+                                 : scene.rings.empty() ? "Sample Layout"
+                                                       : "Last Evaluated Layout"));
     header->addStretch();
     if (scene.viewport) {
         auto* wire = new QCheckBox("Viewport");
@@ -408,7 +425,7 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         g.surface = {};
         g.path.tolerance = std::max(g.path.tolerance, 2.);
     }
-    auto result = generate_pattern(rings, g, 16 * 1024 * 1024, &inspection);
+    auto result = preview_result(scene, rings, g, inspection);
     if (auto* error = std::get_if<PatternError>(&result);
         error && *error == PatternError::empty && weights && !inspection.probes.empty())
         result = PatternGeometry{};
@@ -423,6 +440,9 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
                          "fold back on itself.");
         if (error && *error == PatternError::empty)
             return clear("No panels remain. Check skips, cuts or presence.");
+        if (scene.target)
+            return clear(
+                "Projection unavailable. Check selected faces, reach and preview complexity.");
         return clear("Cannot preview this layout. Check dimensions or simplify the pattern.");
     }
     if (f->mesh.triangles.size() > 100000)

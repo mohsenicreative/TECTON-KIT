@@ -6,6 +6,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <tectonkit/generators/conform.hpp>
 #include <tectonkit/generators/layers.hpp>
 #include <tectonkit/generators/pattern.hpp>
 #include <tectonkit/generators/surface.hpp>
@@ -37,6 +38,9 @@ struct Scene {
     PanelPattern options;
     std::function<bool(const std::vector<Row>&, LayerStack&)> resolve;
     std::function<void(const PatternGeometry*)> viewport;
+    std::shared_ptr<const TargetMesh> target;
+    ConformSettings projection;
+    bool direct = false, projected = false;
     bool available = true;
 };
 bool edit_layout(PanelPattern&, const Scene&);

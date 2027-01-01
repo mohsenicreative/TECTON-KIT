@@ -323,6 +323,57 @@ def probe(log):
              and not shown("Follow Path"), "direct mesh")
     assert rt.execute("$.modifiers[1].lastEvaluation >= 0 and (snapshotAsMesh $).numfaces > 2")
     print("Direct mesh placement passed", file=log)
+
+    def mesh_preview():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle().endswith("Layout Studio")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, mesh_preview)
+            else:
+                errors.append("Mesh preview did not open")
+            return
+        d = dialogs[0]
+        try:
+            print("Projection", direct, mod.lastEvaluation, mod.followSpline, mod.conformTarget, file=log)
+            assert any(label.text() == "Mesh Projection" for label in d.findChildren(QtWidgets.QLabel))
+            d.findChild(QtWidgets.QDoubleSpinBox, "layoutAngle").setValue(12)
+            wait_for(lambda: mod.draftLineCount > 0, "projected draft")
+            rt.completeRedraw()
+            assert mod.draftDrawCount > 0
+            steps.append("wire")
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    for direct in (True, False):
+        if not direct:
+            rt.execute("""(
+                local surface = mesh vertices:#([-75,-75,0],[75,-75,0],[75,75,0],[-75,75,0]) faces:#([1,2,3],[1,3,4])
+                rotate surface (angleaxis 15 [1,0,0])
+                local boundary = convertToSplineShape (rectangle width:100 length:100)
+                local cover = TectonPattern()
+                addModifier boundary cover
+                cover.followSpline = false
+                cover.conformMesh = true
+                local initial = boundary.max
+                cover.conformTarget = surface
+                cover.smoothTargetNormals = false
+                if (snapshotAsMesh boundary).numfaces < 1 do throw "Expected projection"
+                select boundary
+                modPanel.setCurrentObject cover
+                completeRedraw()
+            )""")
+        mod = rt.execute("$.modifiers[1]")
+        steps.clear()
+        deadline = time.monotonic() + 12
+        QtCore.QTimer.singleShot(150, mesh_preview)
+        rt.windows.sendMessage(controls("Layout Studio...")[0], 0x00F5, 0, 0)
+        wait_for(lambda: errors or steps, "mesh draft")
+        if errors:
+            raise RuntimeError(errors)
+        assert mod.draftLineCount == 0 and mod.patternAngle == 0
+    print("Direct and tilted target previews passed", file=log)
     print("TECTON_PASS editor", file=log)
 
 

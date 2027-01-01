@@ -1255,6 +1255,9 @@ class PatternMod final : public Modifier {
         unsigned handle;
         int axis;
         double z, scale;
+        std::shared_ptr<const tectonkit::TargetMesh> surface;
+        tectonkit::ConformSettings config;
+        bool direct = false, projected = false;
     };
     std::atomic<std::shared_ptr<const Input>> input;
     std::atomic<int> status{waiting}, layerIssue{0};
@@ -1771,7 +1774,10 @@ class PatternMod final : public Modifier {
             node = GetNodeFromModContext(&context, index);
         auto snapshot = std::make_shared<Input>(
             Input{rings, options, node ? node->GetHandle() : 0u, axis, z, scale});
-        input.store(snapshot);
+        snapshot->direct = direct;
+        snapshot->projected = project;
+        if (!project)
+            input.store(snapshot);
         if (!rows.empty()) {
             int issue = 0;
             if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack, false,
@@ -1887,6 +1893,13 @@ class PatternMod final : public Modifier {
             cfg.distance = block->GetFloat(projectReach, t);
             cfg.offset = block->GetFloat(projectOffset, t);
             cfg.subdivisions = block->GetInt(projectSteps, t);
+            snapshot->config = cfg;
+            // Retain a bounded immutable input for the UI. Large targets stay evaluation-only.
+            if (target.mesh.vertices.size() <= 250000 && target.mesh.triangles.size() <= 250000) {
+                snapshot->surface = std::make_shared<tectonkit::TargetMesh>(std::move(target));
+                projectionTarget = snapshot->surface.get();
+            }
+            input.store(snapshot);
             if (draft)
                 cfg.subdivisions = 0;
             auto report = std::make_shared<tectonkit::ProjectionReport>();
@@ -1894,8 +1907,8 @@ class PatternMod final : public Modifier {
             if (direct)
                 rings.clear();
             if (!accept(report.get()))
-                result = tectonkit::conform(rings, options, target, cfg, *report, 64 * 1024 * 1024,
-                                            inspection, &cache);
+                result = tectonkit::conform(rings, options, *projectionTarget, cfg, *report,
+                                            64 * 1024 * 1024, inspection, &cache);
             if (run.cache_limit)
                 projectionCache.store(std::move(cache));
             projection.store(report);
@@ -2654,8 +2667,11 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     auto cache = static_cast<PatternMod*>(owner)->input.load();
     if (!cache)
         return scene;
-    if (target.stamp && !pb.GetInt(projectOn, t) &&
-        !static_cast<PatternMod*>(owner)->directInput.load()) {
+    scene.direct = cache->direct;
+    scene.projected = cache->projected;
+    scene.target = cache->surface;
+    scene.projection = cache->config;
+    if (target.stamp && (!scene.projected || scene.target)) {
         scene.viewport = [target, t, cache](const tectonkit::PatternGeometry* f) noexcept {
             try {
                 if (auto* current = target.get())

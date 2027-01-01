@@ -160,7 +160,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     root->addWidget(new QLabel(
         scene.viewport
             ? "Cyan wires preview the draft over the original mesh. Apply to update geometry."
-            : "Source layout only. Viewport wires require an evaluated outline or spline path."));
+            : "Source preview only. Evaluate the modifier or simplify the target mesh."));
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("Apply Layout");
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
