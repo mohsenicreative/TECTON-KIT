@@ -25,5 +25,7 @@
     if accent<5 or accent>40 do throw "Weighted selection"
     format "Accent count %\n" accent
     if room.material.numsubs!=2 do throw "Material reload"
+    resetMaxFile #noPrompt
+    if objects.count!=0 do throw "Scene teardown"
     format "TECTON_PASS variants-reopen accent=%\n" accent
 )

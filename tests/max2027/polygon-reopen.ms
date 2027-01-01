@@ -21,5 +21,7 @@
         if basket.modifiers[1].patternAngle != 0 or (snapshotAsMesh basket).numfaces != 672 do throw "v4 defaults"
         format "Legacy v4 passed\n"
     )
+    resetMaxFile #noPrompt
+    if objects.count!=0 do throw "Scene teardown"
     format "TECTON_PASS polygon-reopen faces=%\n" count
 )

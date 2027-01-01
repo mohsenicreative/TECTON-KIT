@@ -16,5 +16,10 @@
     local output=snapshotAsMesh board
     if pat.viewportQuality!=4 or pat.lodPixels!=480 or pat.detailCacheMB!=7 or not pat.backgroundRefinement do throw "Settings"
     if pat.previewSegments!=1152 or output.numfaces!=19200 or abs(board.max.z/mm-45)>0.01 do throw "Geometry"
-    format "TECTON_PASS viewport-reopen faces=% segments=%\n" output.numfaces pat.previewSegments
+    local segments=pat.previewSegments
+    local faces=output.numfaces
+    -- Release the disposable preview before the host starts unloading plug-ins.
+    resetMaxFile #noPrompt
+    if objects.count!=0 do throw "Viewport teardown"
+    format "TECTON_PASS viewport-reopen faces=% segments=%\n" faces segments
 )

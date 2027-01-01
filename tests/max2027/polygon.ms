@@ -61,5 +61,7 @@
     local img = render camera:cam outputSize:[1080,810] outputFile:(folder+"\\polygon.png") vfb:false quiet:true
     if img == undefined do throw "Render"
     close img
+    resetMaxFile #noPrompt
+    if objects.count!=0 do throw "Polygon teardown"
     format "TECTON_PASS polygon area=% faces=%\n" area count
 )
