@@ -203,6 +203,14 @@ def probe(log):
                 assert a.value() == 90, a.value()
                 viewport_drag((30, -20), (10, 10), True)
                 assert (u.value(), v.value()) == (30, -20)
+                rt.completeRedraw()
+                assert d.grab().save(str(folder / "authoring.png"))
+                rt.execute("""(
+                    local img = gw.getViewportDib()
+                    img.filename = (dotNetClass "System.IO.Path").Combine ((dotNetClass "System.Environment").GetEnvironmentVariable "TK_NITROUS_DIR") "viewport.png"
+                    save img
+                    close img
+                )""")
                 arm.click()
                 print("Viewport origin, rotation and rollback passed", file=log)
             u.setValue(24)

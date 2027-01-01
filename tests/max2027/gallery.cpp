@@ -6,6 +6,7 @@
 #include "gallery.hpp"
 #include "designer.hpp"
 #include "editor.hpp"
+#include "preview.hpp"
 #include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
@@ -39,6 +40,46 @@ int main(int argc, char** argv) {
         qEnvironmentVariableIsSet("TK_PATH_CAPTURE") ||
         qEnvironmentVariableIsSet("TK_OPENINGS_CAPTURE"))
         app.setFont(QFont("Segoe UI", 9));
+    // Observe the actual draft sent to Max, independently of the thumbnail.
+    editor::Scene slope;
+    slope.projected = true;
+    slope.rings = {{{0, 0}, {100, 0}, {100, 80}, {0, 80}}};
+    auto roof = std::make_shared<TargetMesh>();
+    roof->mesh.vertices = {{0, 0, 200}, {100, 0, 250}, {100, 80, 250}, {0, 80, 200}};
+    roof->mesh.triangles = {{0, 1, 2}, {0, 2, 3}};
+    roof->selected = {0, 0};
+    slope.target = roof;
+    slope.options.width_mm = 20;
+    slope.options.depth_mm = 20;
+    slope.options.gap_mm = 1;
+    slope.options.thickness_mm = 2;
+    bool projected = false, cleared = false;
+    slope.viewport = [&](const PatternGeometry* f) {
+        if (!f) {
+            cleared = true;
+            return;
+        }
+        double lo = 1.e9, hi = -1.e9;
+        for (auto p : f->mesh.vertices) {
+            lo = std::min(lo, p.z);
+            hi = std::max(hi, p.z);
+        }
+        projected = lo > 180 && hi - lo > 35;
+    };
+    for (bool direct : {false, true}) {
+        slope.direct = direct;
+        slope.projection.exact = direct;
+        slope.projection.selected = false;
+        projected = cleared = false;
+        editor::Preview preview(slope);
+        preview.draw(slope.options);
+        if (!projected || cleared)
+            return 93;
+        slope.projection.selected = true;
+        preview.draw(slope.options);
+        if (!cleared)
+            return 94;
+    }
     PanelPattern layout;
     layout.width_mm = 97;
     layout.gap_mm = 3;
