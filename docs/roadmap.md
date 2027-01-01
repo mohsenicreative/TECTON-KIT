@@ -1,10 +1,10 @@
 # Roadmap
 
-**v40 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v41 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v40
+## Milestone status through v41
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
@@ -19,6 +19,16 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 
 ## Verification
 
+| v41 check | Result | Scope |
+| --- | --- | --- |
+| Standalone | 30/30 each | MSVC, GCC and MSVC AddressSanitizer. |
+| [Native build](max2027.md) | 32/32 | Both Qt scales passed five repeats, including sloped draft geometry and empty face selections. The official sample built and loaded in Max Batch. |
+| [Isolated Max editor](pattern.md#edit-in-the-viewport) | Passed | Simulated viewport drags, snapping, cancel and rollback, helper and spline radii, grid spacing, direct mesh and tilted target drafts, 60 consecutive layer updates and stale edit checks. |
+| [Nitrous](performance.md) | Passed | 100,000 instances on one modifier. Verified 192 changed vertices against a cold rebuild. This benchmark measures committed geometry. |
+| [Max Batch](max2027.md) | 19 workflows and two controls passed | All 38 processes exited successfully with markers, including 17 fresh-process reopens. All 37 registered sessions reported worker drain and cleanup. |
+
+### Previous verification
+
 | v40 check | Result | Scope |
 | --- | --- | --- |
 | Standalone | 30/30 each | MSVC, GCC and MSVC AddressSanitizer. The generator is unchanged. |
@@ -26,8 +36,6 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | [Full Max editor](pattern.md#layout-studio) | Passed | Built-in and custom wire previews, 384 Layout Studio lines submitted in a display call, viewport toggle, cancel, apply, one undo and reload after an external edit. The layer editor passed 60 updates plus undo and timeline conflict checks. |
 | [Batch workflows](max2027.md) | 19/19 and both controls | All 38 processes exited successfully with markers, including 17 fresh-process reopens. All 37 registered processes signaled worker drain and cleanup. |
 | [Nitrous](performance.md) | Passed | A 100,000-instance viewport test and parity for 192 updated vertices against a cold rebuild. These measurements cover the committed mesh. |
-
-### Previous verification
 
 | v39 check | Result | Scope |
 | --- | --- | --- |
@@ -62,7 +70,7 @@ The full Batch matrix and Nitrous run used the first v39 build. A final editor-o
 | [Max Batch](max2027.md) | 19/19 on the usual profile | All 36 stages reached their success markers and exited cleanly, including 17 fresh-process reloads. The two additional control workflows exited cleanly. |
 | [Full Max 2027.1](performance.md#v37-process-timing) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. The progressive edit burst also checks deleted sources and final geometry. |
 
-**Open stability issue.** The usual-profile v30 through v40 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
+**Open stability issue.** The usual-profile v30 through v41 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -265,7 +273,9 @@ The entries below record results and follow-up items at each stage. Use the summ
 - **3 • Visual interface v39.** [Built-in Patterns](pattern.md#browse-built-in-patterns) filters by family and name. A bounded sample uses launch-time dimensions, joint width, angle and seed. Compact cards and zoom are local to the browser. Native Placement and the Qt Path & Corners editor show diagrams. Influence Layers reserves space for its first selection.
   - The browser sample omits boundary clipping, custom repeats, projection and influences. Test mixed-DPI transitions, keyboard-only navigation and visual contrast across more Max themes. See v40 for stale draft protection.
 
-- **3 • Interactive authoring v40.** [Layout Studio](pattern.md#layout-studio) edits both origins and rotation as a single draft. The gallery and motif canvas share sampled viewport wires. Test projected drafts and multiple instanced modifier inputs next.
+- **3 • Interactive authoring v40.** [Layout Studio](pattern.md#layout-studio) edits both origins and rotation as a single draft. The gallery and motif canvas share sampled viewport wires. Projected draft support follows in v41.
+
+- **3 • Viewport authoring v41.** [Drag handles](pattern.md#edit-in-the-viewport) edit origin, angle, grid period and guide reach. Bounded mesh snapshots support projected drafts. Test mixed-DPI drags, instanced modifiers, extreme zoom levels and complex targets next.
 
 ## Public source
 
