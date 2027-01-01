@@ -75,6 +75,17 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
                           corner_bytes = 6 * 3 * sizeof(float) + sizeof(unsigned);
     if (!budget || floor.mesh.triangles.size() > 2500000)
         return {};
+    // Packed geometry also needs at least one triangle per nonempty probe,
+    // which costs more than a placement. Skip grouping if neither mode fits.
+    if (trace.probes.size() > budget / placement_bytes) {
+        size_t remaining = budget / placement_bytes;
+        for (const auto& probe : trace.probes)
+            if (probe.first != probe.end) {
+                if (!remaining)
+                    return {};
+                --remaining;
+            }
+    }
     auto grouped = instances(floor, trace, panel_candidate_limit, 128);
     auto* data = std::get_if<Instances>(&grouped);
     DetailPlan out;
@@ -93,6 +104,8 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
             auto id = part.surfaces.empty() ? 0 : material(part.surfaces.front());
             out.groups.push_back({part.mesh.triangles.size(), {}, {}, id});
         }
+        if (out.groups.size() == 1)
+            out.groups.front().first_faces.reserve(out.count);
         std::size_t first = 0;
         for (auto p : data->placements) {
             auto& group = out.groups[p.prototype];
@@ -193,7 +206,8 @@ bool Refinement::take(PreviewStamp expected, const planar::Boundary& rings, Exec
     dest.stats = run.stats;
     if (!dest.stats.retained || dest.stats.retained > dest.cache_limit) {
         run.cache.reset();
-        dest.stats.retained = 0;
+        run.sweeps.reset();
+        dest.stats.retained = dest.stats.last_retained_slot = 0;
     }
     dest.sweeps = run.cache ? std::move(run.sweeps) : nullptr;
     dest.cache = std::move(run.cache);

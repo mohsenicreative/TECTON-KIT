@@ -486,6 +486,7 @@ class Preview final : public TriObject {
             return as_cpu(q);
         };
         auto& vs = boxes.mesh.vertices;
+        input.reserve(vs.size() / 8);
         for (size_t i = 0; i < vs.size(); i += 8)
             input.push_back({point(vs[i]), point(vs[i + 7])});
         layout = std::make_shared<const std::vector<Cluster>>(partition_preview(std::move(input)));
@@ -590,28 +591,8 @@ class Preview final : public TriObject {
         Timed timer{stats->viewUS};
         auto* owner = node.GetRenderNode().GetMaxNode();
         auto& wires = nodes[owner ? owner->GetHandle() : 0];
-        if (wires.empty()) {
-            Items next;
-            for (auto& batch : batches) {
-                ng::RenderItemHandleArray target;
-                batch->geometry->GenerateInstances(true, ctx, node, target);
-                if (!target.GetNumberOfRenderItems() || !target.GetRenderItem(0).IsValid()) {
-                    items.ClearAllRenderItems();
-                    return TriObject::UpdatePerNodeItems(ctx, node, items);
-                }
-                auto item = target.GetRenderItem(0);
-                item.SetVisibilityGroup(ng::RenderItemVisible_Gizmo);
-                next.push_back(item);
-            }
-            wires = std::move(next);
-        }
         auto* vp = view.GetView();
         auto count = items.GetNumberOfRenderItems();
-        bool previous =
-            count && std::find(wires.begin(), wires.end(), items.GetRenderItem(0)) != wires.end();
-        auto existing = combinedItems.find(owner ? owner->GetHandle() : 0);
-        previous = previous || (count && existing != combinedItems.end() &&
-                                items.GetRenderItem(0) == existing->second);
         stats->items = 0;
         bool low = false, medium = false;
         bool wasDetail = false;
@@ -643,18 +624,22 @@ class Preview final : public TriObject {
         stats->lod = low ? 2 : 1;
         if (low) {
             auto planes = sides(*vp);
+            // Generate wire handles only for visible chunks that need their own draw.
+            // Detail, native and combined views can skip all per-chunk handles.
             Items visible;
             int instances = 0;
-            for (size_t i = 0; i < wires.size(); ++i) {
+            std::vector<size_t> indices;
+            indices.reserve(batches.size());
+            for (size_t i = 0; i < batches.size(); ++i) {
                 auto box = batches[i]->bounds * world;
                 if (outside({as_cpu(box.Min()), as_cpu(box.Max())}, planes))
                     continue;
-                visible.push_back(wires[i]);
+                indices.push_back(i);
                 instances += int(batches[i]->boxes.size());
             }
-            stats->culled = int(wires.size() - visible.size());
+            stats->culled = int(batches.size() - indices.size());
             // Keep the incremental path for localized edits. Avoid repacking unchanged chunks.
-            if (visible.size() == wires.size() && visible.size() > 1 &&
+            if (indices.size() == batches.size() && indices.size() > 1 &&
                 (!stats->uploads || !stats->reused)) {
                 if (!aggregate) {
                     std::lock_guard lock(cache->mutex);
@@ -687,6 +672,25 @@ class Preview final : public TriObject {
                         visible.assign(1, compact);
                 }
             }
+            if (visible.empty() && !indices.empty()) {
+                wires.resize(batches.size());
+                visible.reserve(indices.size());
+                for (auto i : indices) {
+                    auto& item = wires[i];
+                    if (!item.IsValid()) {
+                        ng::RenderItemHandleArray target;
+                        batches[i]->geometry->GenerateInstances(true, ctx, node, target);
+                        if (!target.GetNumberOfRenderItems() ||
+                            !target.GetRenderItem(0).IsValid()) {
+                            items.ClearAllRenderItems();
+                            return TriObject::UpdatePerNodeItems(ctx, node, items);
+                        }
+                        item = target.GetRenderItem(0);
+                        item.SetVisibilityGroup(ng::RenderItemVisible_Gizmo);
+                    }
+                    visible.push_back(item);
+                }
+            }
             stats->items = int(visible.size());
             stats->instances = instances;
             size_t i = 0;
@@ -715,6 +719,11 @@ class Preview final : public TriObject {
                 items.AddRenderItem(item);
             return true;
         }
+        bool previous =
+            count && std::find(wires.begin(), wires.end(), items.GetRenderItem(0)) != wires.end();
+        auto existing = combinedItems.find(owner ? owner->GetHandle() : 0);
+        previous = previous || (count && existing != combinedItems.end() &&
+                                items.GetRenderItem(0) == existing->second);
         if (count && !previous && !wasDetail)
             return false;
         ng::RenderItemHandleArray full;

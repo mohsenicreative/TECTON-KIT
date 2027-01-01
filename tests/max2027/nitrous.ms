@@ -264,6 +264,8 @@
         if pat.assemblyPagesReused<350 or pat.panelCacheKB>131072 do throw "Incremental assembly"
         if pat.panelsReused<99000 do throw "Single panel reuse"
         timedCamera board pat cam 4 (mm*100) output
+        timedCamera board pat cam 0 (mm*100) output
+        pat.viewportQuality=4
         pat.panelCacheMB=0
         local cold=snapshotAsMesh board
         if pat.meshCacheKB!=0 or cold.numfaces!=edited.numfaces or cold.numverts!=edited.numverts do throw "Single cache eviction"
