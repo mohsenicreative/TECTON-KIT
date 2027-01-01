@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v33. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v34. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -350,3 +350,17 @@ MSVC and GCC each completed all eight standalone benchmarks and 12,000 mixed-pat
 A local edit on the 100,000-panel Max 2027.1 fixture took 69 ms and reused 99,976 panels. The full set of positions and triangle indices matched an uncached build. Median moving frames measured 8.33, 8.24, 8.12 and 8.30 ms in detail, native, native and detail order. Seven progressive requests shared one explicit redraw. These figures cover one session with plain panels. They do not estimate the cost of a folded or heavily trimmed surface.
 
 The standalone builds passed all eight benchmark modes, 12,000 mixed-pattern edits each and 30 repetitions per compiler of seven stress suites. The new continuity tests cover stepped thresholds, wrapped profiles, overlapping unfolded islands, fold offsets and UV parity. Max Batch regenerated the wrapped door fixture with 98,824 triangles after reload and verified the two rendered images matched.
+
+### v34 regression checks
+
+Both full Max 2027.1 sessions used one modifier with 100,000 plain panels and 1.2 million triangles. Each local edit reused 99,976 panels and matched the uncached geometry. These timings use the default layout with panel checks off. Enabling explicit conflict checks forces full evaluation, including in the viewport.
+
+| Session | Edit | Detail | Native | Native | Detail |
+| --- | --- | --- | --- | --- | --- |
+| v34 first | 73 ms | 30.24 ms | 30.46 ms | 30.42 ms | 30.39 ms |
+| v34 repeat | 71 ms | 30.38 ms | 30.57 ms | 30.36 ms | 30.30 ms |
+| v33 rerun | 73 ms | 30.31 ms | 30.42 ms | 30.23 ms | 30.30 ms |
+
+The last four columns are moving-frame medians in test order. The previous v33 session measured about 8 ms. Repeating the test with the retained v33 modules immediately after the v34 sessions reproduced the slower frame times in both modes. The cause of the change between sessions remains open. These runs do not establish a viewport speedup.
+
+MSVC and GCC each completed eight standalone benchmarks, 12,000 mixed-pattern edits and 30 repeats each of eight targeted suites. See the [verification table](roadmap.md#verification).
