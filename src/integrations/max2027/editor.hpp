@@ -36,6 +36,7 @@ struct Scene {
     planar::Boundary rings;
     PanelPattern options;
     std::function<bool(const std::vector<Row>&, LayerStack&)> resolve;
+    std::function<void(const PatternGeometry*)> viewport;
     bool available = true;
 };
 bool edit_path(PathSettings&, const Scene& scene = {});

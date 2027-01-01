@@ -227,7 +227,9 @@ enum Field {
     backgroundChecks,
     checkPending,
     checkReuse,
-    markedEdges
+    markedEdges,
+    draftLines,
+    draftDraws
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -429,6 +431,8 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     clearanceMM,L"panelClearanceMM",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000.f,p_ui,8,TYPE_SPINNER,EDITTYPE_FLOAT,CLEAR_EDIT,CLEAR_SPIN,.1f,p_end,
     minVolume,L"minimumVolumeCM3",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000000.f,p_ui,8,TYPE_SPINNER,EDITTYPE_FLOAT,VOLUME_EDIT,VOLUME_SPIN,1.f,p_end,
     guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
+    draftLines,L"draftLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    draftDraws,L"draftDrawCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     overlapPairs,L"overlapPairs",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
@@ -1311,6 +1315,7 @@ class PatternMod final : public Modifier {
     }
     void invalidatePreview() {
         ++revision;
+        wire.store(nullptr);
         stopTask();
     }
     ~PatternMod() override { stopTask(); }
@@ -1397,14 +1402,50 @@ class PatternMod final : public Modifier {
     };
     struct Overlay {
         unsigned handle;
+        TimeValue frame{};
         int pairs, self, reused, edges;
         std::vector<Stroke> lines;
     };
-    std::atomic<std::shared_ptr<const Overlay>> overlay;
+    std::atomic<std::shared_ptr<const Overlay>> overlay, wire;
+    std::atomic<int> wireDraws{0};
+    static Point3 localPoint(const Input& scene, tectonkit::Point p) {
+        Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
+                 float((p.z + scene.z) / scene.scale));
+        return Point3(v[(3 - scene.axis) % 3], v[(4 - scene.axis) % 3], v[(5 - scene.axis) % 3]);
+    }
+    void showDraft(const Input& scene, TimeValue t, const tectonkit::PatternGeometry* f) {
+        if (!f) {
+            if (!wire.exchange(nullptr))
+                return;
+        } else {
+            auto draft = std::make_shared<Overlay>();
+            draft->handle = scene.handle;
+            draft->frame = t;
+            const auto count = f->mesh.triangles.size();
+            constexpr std::size_t budget = 8192;
+            auto step = 1 + count * 3 / budget;
+            draft->lines.reserve(std::min(budget, 3 * count));
+            for (std::size_t i = 0; i < count; i += step) {
+                auto tri = f->mesh.triangles[i];
+                for (int j = 0; j < 3 && draft->lines.size() < budget; ++j)
+                    if (f->visible[i] & (1 << j))
+                        draft->lines.push_back(
+                            {localPoint(scene, f->mesh.vertices[tri[j]]),
+                             localPoint(scene, f->mesh.vertices[tri[(j + 1) % 3]]),
+                             Point3(.12f, .94f, .88f)});
+            }
+            wireDraws = 0;
+            wire.store(draft);
+        }
+        GetCOREInterface()->RedrawViews(GetCOREInterface()->GetTime());
+    }
     std::atomic<std::shared_ptr<tectonkit::DistanceCache>> distances;
     std::atomic<int> hits{0};
     int Display(TimeValue t, INode* node, ViewExp* view, int, ModContext*) override try {
-        auto snapshot = overlay.load();
+        auto draft = wire.load();
+        auto snapshot = draft && draft->frame == t && node && node->GetHandle() == draft->handle
+                            ? draft
+                            : overlay.load();
         if (!snapshot || !node || snapshot->handle != node->GetHandle() || !view ||
             !view->IsAlive())
             return 0;
@@ -1420,13 +1461,18 @@ class PatternMod final : public Modifier {
             gw->polyline(2, points, nullptr, FALSE, nullptr);
         }
         gw->setRndLimits(saved);
+        if (snapshot == draft)
+            ++wireDraws;
         return 1;
     } catch (...) {
         return 0;
     }
     void GetWorldBoundBox(TimeValue t, INode* node, ViewExp*, Box3& box, ModContext*) override try {
         box.Init();
-        auto snapshot = overlay.load();
+        auto draft = wire.load();
+        auto snapshot = draft && draft->frame == t && node && node->GetHandle() == draft->handle
+                            ? draft
+                            : overlay.load();
         if (!snapshot || !node || snapshot->handle != node->GetHandle())
             return;
         auto tm = node->GetObjTMBeforeWSM(t);
@@ -1445,12 +1491,7 @@ class PatternMod final : public Modifier {
         result->edges = int(trace.conflict_edges.size());
         result->self = trace.incomplete ? -2 : int(trace.self_intersections);
         result->pairs = trace.incomplete ? -2 : int(trace.pairs);
-        auto point = [&](Point p) {
-            Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
-                     float((p.z + scene.z) / scene.scale));
-            return Point3(v[(3 - scene.axis) % 3], v[(4 - scene.axis) % 3],
-                          v[(5 - scene.axis) % 3]);
-        };
+        auto point = [&](Point p) { return localPoint(scene, p); };
         Point3 gold(1.f, .72f, .24f);
         for (auto& edge : trace.conflict_edges)
             result->lines.push_back({point(edge.a), point(edge.b), Point3(1.f, .1f, .05f)});
@@ -2138,6 +2179,9 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
     else if (id == checkReuse || id == markedEdges) {
         auto s = mod ? mod->overlay.load() : nullptr;
         value.i = s ? (id == checkReuse ? s->reused : s->edges) : 0;
+    } else if (id == draftLines || id == draftDraws) {
+        auto draft = mod ? mod->wire.load() : nullptr;
+        value.i = draft ? (id == draftLines ? int(draft->lines.size()) : mod->wireDraws.load()) : 0;
     } else if (id == guideLines || id == overlapPairs || id == selfCount) {
         auto snapshot = mod ? mod->overlay.load() : nullptr;
         if (id == guideLines)
@@ -2597,6 +2641,16 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     auto cache = static_cast<PatternMod*>(owner)->input.load();
     if (!cache)
         return scene;
+    if (target.stamp && !pb.GetInt(projectOn, t) &&
+        !static_cast<PatternMod*>(owner)->directInput.load()) {
+        scene.viewport = [target, t, cache](const tectonkit::PatternGeometry* f) noexcept {
+            try {
+                if (auto* current = target.get())
+                    static_cast<PatternMod*>(current->GetOwner())->showDraft(*cache, t, f);
+            } catch (...) {
+            }
+        };
+    }
     scene.options = cache->options;
     scene.rings = cache->rings;
     auto* node = GetCOREInterface()->GetINodeByHandle(cache->handle);
@@ -2839,8 +2893,14 @@ INT_PTR open_editor(Target base, int button) {
         target.stamp = static_cast<PatternMod*>(pb->GetOwner())->revision.load();
         ui::Session binding{[target] { return target.get() != nullptr; }};
         struct Reset {
-            ~Reset() { tectonkit::editor::session = nullptr; }
-        } reset;
+            Target base;
+            ~Reset() try {
+                tectonkit::editor::session = nullptr;
+                if (auto* current = base.get())
+                    static_cast<PatternMod*>(current->GetOwner())->showDraft({}, 0, nullptr);
+            } catch (...) {
+            }
+        } reset{base};
         ui::session = &binding;
         auto result = edit_once(target, button, target.frame);
         if (!binding.reload)

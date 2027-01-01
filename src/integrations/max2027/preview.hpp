@@ -21,7 +21,7 @@ class Preview final : public QWidget {
   private:
     const Scene& scene;
     QLabel *image, *stats, *legend = nullptr;
-    bool plan = false;
+    bool plan = false, live = true;
     QTimer *timer, *fast;
     QPushButton *manual, *heat = nullptr, *overlaps;
     bool coarse = false;

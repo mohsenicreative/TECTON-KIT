@@ -30,6 +30,21 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
     layout->addLayout(header);
     header->addWidget(new QLabel(scene.rings.empty() ? "Sample Layout" : "Last Evaluated Layout"));
     header->addStretch();
+    if (scene.viewport) {
+        auto* wire = new QCheckBox("Viewport");
+        wire->setObjectName("liveWire");
+        wire->setChecked(true);
+        wire->setToolTip(
+            "Show sampled cyan edges over the committed mesh while this modifier is active.");
+        header->addWidget(wire);
+        connect(wire, &QCheckBox::toggled, this, [this](bool on) {
+            live = on;
+            if (!on)
+                scene.viewport(nullptr);
+            else if (refresh)
+                refresh();
+        });
+    }
     auto* toggle = new QPushButton("Top view");
     toggle->setAutoDefault(false);
     toggle->setObjectName("view");
@@ -112,6 +127,8 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
 void Preview::request(std::function<void()> fn) {
     refresh = std::move(fn);
     if (manual->isChecked()) {
+        if (scene.viewport)
+            scene.viewport(nullptr);
         stats->setText("Draft changed. Refresh to preview.");
         return;
     }
@@ -126,6 +143,8 @@ void Preview::request(std::function<void()> fn) {
     timer->start(slow ? std::clamp(lastFullMs, 300, 800) : burst ? 220 : 85);
 }
 void Preview::clear(const QString& message) {
+    if (scene.viewport)
+        scene.viewport(nullptr);
     if (legend)
         legend->hide();
     image->setText(message);
@@ -369,6 +388,8 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
     auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse, g.path);
     if (pix.isNull())
         return clear("Too many pieces to preview. Try larger panels.");
+    if (live && scene.viewport)
+        scene.viewport(f);
     image->setPixmap(pix);
     QString summary = QString("%1 panels   /   %2 triangles   /   Gold = cut boundary")
                           .arg(f->occupied_tiles)
