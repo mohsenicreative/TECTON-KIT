@@ -1057,6 +1057,54 @@ void execution_tests(bool benchmark) {
           execution.stats.generated >= 960 && execution.stats.reused == 0);
     auto built = execution.stats.generated;
     match(reference, run(&trace));
+    CHECK(execution.stats.merged_pages == 3);
+    {
+        PanelPattern curved = g;
+        curved.path.enabled = true;
+        curved.path.height = 1600;
+        Boundary path{{{0, 0}, {3000, 0}, {5000, 600}, {6400, 1600}}};
+        Layer& guide = curved.stack.rows.emplace_back();
+        guide.kind = SourceKind::pivot;
+        guide.radius = 150;
+        guide.guides = {{{250, 0, 350}, {250, 0, 350}}};
+        guide.move.z = 2;
+        Execution task;
+        task.cache_limit = 64u << 20;
+        Inspection info;
+        info.execution = &task;
+        auto verifySweep = [&](bool reuse) {
+            auto before = std::chrono::steady_clock::now();
+            auto hot = std::get<Floor>(generate_floor(path, curved, 64u << 20, &info));
+            auto end = std::chrono::steady_clock::now();
+            auto cold = std::get<Floor>(generate_floor(path, curved));
+            match(hot, cold);
+            CHECK((task.stats.sweeps_reused > 0) == reuse &&
+                  task.stats.retained <= task.cache_limit);
+            if (benchmark)
+                std::cout << "bend " << int(curved.path.bend) << " faces "
+                          << hot.mesh.triangles.size() << " reused " << task.stats.sweeps_reused
+                          << " pages " << task.stats.merged_pages << " ms "
+                          << std::chrono::duration<double, std::milli>(end - before).count()
+                          << std::endl;
+        };
+        for (auto bend : {Bend::flexible, Bend::rigid, Bend::chord}) {
+            curved.path.bend = bend;
+            verifySweep(false);
+            verifySweep(true);
+            guide.guides[0].a.x += 300;
+            guide.guides[0].b.x += 300;
+            verifySweep(true);
+            CHECK(task.stats.generated > 0 && task.stats.field_reused > 400 &&
+                  task.stats.merged_pages > 0);
+        }
+        path[0].back().y += 50;
+        verifySweep(false);
+        curved.edges.explicit_normals = false;
+        verifySweep(false);
+        task.cache_limit = 0;
+        verifySweep(false);
+        CHECK(!task.sweeps);
+    }
     CHECK(execution.stats.generated == 0 && execution.stats.reused == built &&
           execution.stats.retained <= execution.cache_limit);
     if (benchmark) {

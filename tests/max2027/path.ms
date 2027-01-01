@@ -107,6 +107,17 @@
     local finished=snapshotAsMesh wall
     format "Finished faces % status %\n" finished.numfaces pat.lastEvaluation
     for ch in #(1,4) do if (meshop.getNumMapFaces finished ch)!=finished.numfaces do throw "UVs"
+    pat.panelCacheMB=64
+    local warmPath=snapshotAsMesh wall
+    pat.panelCacheMB=65
+    local cachedPath=snapshotAsMesh wall
+    format "Swept reuse % cache KiB %\n" pat.sweptPanelsReused pat.panelCacheKB
+    if pat.sweptPanelsReused<1 or cachedPath.numfaces!=finished.numfaces or cachedPath.numverts!=finished.numverts do throw "Swept reuse"
+    for i=1 to finished.numverts do if (getVert finished i)!=(getVert cachedPath i) do throw "Cached path positions"
+    for i=1 to finished.numfaces do (
+        if (getFace cachedPath i)!=(getFace finished i) or (getFaceMatID cachedPath i)!=(getFaceMatID finished i) do throw "Cached path attributes"
+        for ch in #(1,4) do if (meshop.getMapFace cachedPath ch i)!=(meshop.getMapFace finished ch i) do throw "Cached path UV indices"
+    )
     local duplicate=copy wall
     duplicate.modifiers[1].reversePath=true
     if pat.reversePath do throw "Clone"
