@@ -532,6 +532,15 @@ void continuity_tests() {
     // No subdivision sample lies at this 37.5 mm station.
     auto original = target;
     cfg.subdivisions = 0;
+    // A near foldback exceeds the 4x miter cap. Count the vertices that
+    // fall back to a source face and report error against the opposite skin.
+    target.mesh.vertices[1] = {50, 0, 0};
+    target.mesh.vertices[4] = {50, 80, 0};
+    target.mesh.vertices[2] = {0, 0, 1};
+    target.mesh.vertices[5] = {0, 80, 1};
+    CHECK(std::holds_alternative<Floor>(render()));
+    CHECK(report.corner_fallbacks > 0 && report.corner_samples == report.corner_fallbacks &&
+          report.max_corner_error_mm > 9.9);
     target.mesh.vertices[1] = {30, 0, 22.5};
     target.mesh.vertices[4] = {30, 80, 22.5};
     target.mesh.vertices[2] = {100, 0, -30};
@@ -593,6 +602,8 @@ void continuity_tests() {
                {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}}},
               {}};
     auto corner = std::get<Floor>(render());
+    CHECK(report.corner_samples > 0 && report.corner_fallbacks == 0 &&
+          report.max_corner_error_mm < 1e-6);
     CHECK(std::any_of(corner.mesh.vertices.begin(), corner.mesh.vertices.end(), [](auto v) {
         return std::abs(v.x - 5) < 1e-6 && std::abs(v.y - 5) < 1e-6 && std::abs(v.z - 5) < 1e-6;
     }));
@@ -601,6 +612,8 @@ void continuity_tests() {
     target.mesh.triangles.push_back({0, 4, 5});
     auto four = std::get<Floor>(render());
     CHECK(solid(four) > 0);
+    CHECK(report.corner_samples > 0 && report.corner_fallbacks == 0 &&
+          report.max_corner_error_mm > 1);
     CHECK(std::any_of(four.mesh.vertices.begin(), four.mesh.vertices.end(), [](auto v) {
         double nx = 2 / std::sqrt(13.), nz = -3 / std::sqrt(13.), r = (1 - nx - nz) / 2;
         return std::abs(v.x - 5 * (1 + r * nx)) < 1e-6 && std::abs(v.y - 5) < 1e-6 &&
@@ -2179,7 +2192,96 @@ void inspection_benchmark() {
     std::cout << "4096 panels, 256 segments, median of 7 radius edits (ms): direct "
               << median(direct) << ", reused " << median(warm) << '\n';
 }
+Floor strips(size_t count) {
+    Floor out;
+    for (size_t i = 0; i < count; ++i) {
+        double x = double(i) * 3;
+        auto n = unsigned(out.mesh.vertices.size());
+        out.mesh.vertices.insert(out.mesh.vertices.end(), {{x, 0, 0}, {x + 1, 0, 0}, {x, 1, 0}});
+        out.mesh.triangles.push_back({n, n + 1, n + 2});
+    }
+    return out;
+}
+void collision_benchmark() {
+    using Clock = std::chrono::steady_clock;
+    Inspection trace;
+    auto dense = strips(8192);
+    trace.probes.emplace_back().end = dense.mesh.triangles.size();
+    for (size_t budget : {0u, 16u << 20}) {
+        auto start = Clock::now();
+        trace.analyze(dense, 64000000, 0, 0, false, true, budget);
+        CHECK(!trace.incomplete && !trace.self_intersections);
+        std::cout << "8192 isolated triangles: "
+                  << std::chrono::duration<double, std::milli>(Clock::now() - start).count()
+                  << " ms, indexed " << trace.indexed_faces << ", scratch " << trace.scratch_bytes
+                  << " bytes\n";
+    }
+    trace.reset();
+    auto result =
+        generate_floor({rect(0, 0, 40000, 25000)}, PanelPattern{95, 95, 12, 5}, 64u << 20, &trace);
+    auto& panels = std::get<Floor>(result);
+    CHECK(panels.occupied_tiles == 100000);
+    auto start = Clock::now();
+    trace.analyze(panels, 32000000, 2, 0, false, true);
+    CHECK(!trace.incomplete && !trace.self_intersections && !trace.pairs);
+    std::cout << "100000 panels, 2 mm clearance: "
+              << std::chrono::duration<double, std::milli>(Clock::now() - start).count()
+              << " ms, tests " << trace.triangle_tests << "\n";
+    // Move four complete columns across a 5 mm joint. Every row should
+    // contribute four distinct penetrating pairs and no self-intersections.
+    for (auto& v : panels.mesh.vertices)
+        if (std::fmod(v.x, 10000.) < 96.)
+            v.x += 6;
+    start = Clock::now();
+    trace.analyze(panels, 32000000, 0, 0, false, true);
+    CHECK(!trace.incomplete && !trace.self_intersections && trace.pairs == 1000);
+    std::cout << "100000 panels, " << trace.pairs << " penetrating pairs: "
+              << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << " ms\n";
+}
+void indexed_checks() {
+    auto f = strips(512);
+    Inspection trace;
+    trace.probes.emplace_back().end = 512;
+    auto compare = [&](size_t expected) {
+        for (size_t budget : {0u, 16u << 20}) {
+            trace.analyze(f, 1000000, 0, 0, false, true, budget);
+            CHECK(!trace.incomplete && trace.self_intersections == expected);
+            CHECK(trace.indexed_faces == (budget ? 512 : 0) && trace.scratch_bytes <= budget);
+        }
+    };
+    compare(0);
+    f.mesh.triangles.back() = {0, 2, 1};
+    compare(1);
+    f.mesh.triangles.back() = {0, 1, 1533};
+    f.mesh.vertices[1533] = {0, -1, 0};
+    compare(0);
+    f.mesh.vertices[1533] = {.1, .3, 0};
+    compare(1);
+    Execution task;
+    int polls = 0;
+    task.poll = [&] { return ++polls == 4; };
+    trace.execution = &task;
+    trace.analyze(f, 1000000, 0, 0, true, true);
+    CHECK(trace.incomplete && !trace.compact(f));
+    trace.execution = nullptr;
+    trace.analyze(f, 513, 0, 0, false, true);
+    CHECK(trace.incomplete);
+    auto pair = strips(64);
+    trace.probes[0].end = 32;
+    auto& other = trace.probes.emplace_back();
+    other.first = 32;
+    other.end = 64;
+    for (size_t i = 96; i < pair.mesh.vertices.size(); ++i) {
+        pair.mesh.vertices[i].x -= 96;
+        pair.mesh.vertices[i].z = 2;
+    }
+    for (size_t budget : {0u, 16u << 20}) {
+        trace.analyze(pair, 1000000, 2.01, 0, false, true, budget);
+        CHECK(!trace.incomplete && trace.pairs == 1);
+    }
+}
 void precise_checks() {
+    indexed_checks();
     auto box = std::get<Floor>(generate_floor(room, single));
     CHECK(box.mesh.triangles.size() == 12);
     Floor test;
@@ -2216,6 +2318,13 @@ void precise_checks() {
     append({23, 20, 1}, {30, 20, 3});
     CHECK(scan() == 0 && trace.self_intersections == 0);
     CHECK(scan(3) == 0 && scan(3.01) == 1);
+    test = {};
+    trace.reset();
+    // Matching intersection chords have no strictly interior edge piercings.
+    test.mesh.vertices = {{-2, -1, 0}, {2, -1, 0}, {0, 1, 0}, {-2, 0, -1}, {2, 0, -1}, {0, 0, 1}};
+    test.mesh.triangles = {{0, 1, 2}, {3, 4, 5}};
+    trace.probes.emplace_back().end = 2;
+    CHECK(scan() == 0 && trace.self_intersections == 1);
     test = {};
     trace.reset();
     // Skew closest edges. No vertex projects into the opposite triangle.
@@ -3005,6 +3114,8 @@ int main(int argc, char** argv) {
         viewport_tests();
     else if (suite == "projection_benchmark")
         projection_benchmark();
+    else if (suite == "collision_benchmark")
+        collision_benchmark();
     else if (suite == "inspection_benchmark")
         inspection_benchmark();
     else if (suite == "inspection")
