@@ -92,6 +92,31 @@ int main(int argc, char** argv) {
         if (!cleared)
             return 94;
     }
+    fit.radius = 60;
+    if (fit.displayRadius(1000) != 60 || fit.displayRadius(10000) < 349 ||
+        fit.displayRadius(100) > 11)
+        return 97;
+    fit.influence = true;
+    if (fit.displayRadius(10000) != 60 || fit.threshold(25) != 45)
+        return 98;
+    {
+        editor::Scene test;
+        test.rings = slope.rings;
+        std::vector<editor::HeatStroke> strokes;
+        test.heatmap = [&](auto& lines) { strokes = lines; };
+        editor::Preview view(test, true);
+        view.findChild<QPushButton*>("Influence Weights")->click();
+        std::vector<editor::Row> rows(1);
+        for (int level : {0, 100}) {
+            rows.front().level = level;
+            view.draw(slope.options, &rows, 1);
+            if (strokes.empty() || strokes.size() > 8192)
+                return 99;
+            auto color = strokes.front().rgb;
+            if ((color.x > color.z) != (level == 100))
+                return 100;
+        }
+    }
     PanelPattern layout;
     layout.width_mm = 97;
     layout.gap_mm = 3;

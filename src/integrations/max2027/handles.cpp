@@ -37,9 +37,7 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
         local[n] = float((requested.center.z + z) / scale);
         double width = view.GetScreenScaleFactor(local * tm) * scale /
                        std::max(.00001f, Length(tm.GetRow(axis)));
-        return std::isfinite(width) && width > 0
-                   ? std::clamp(requested.radius, width * .035, width * .105)
-                   : requested.radius;
+        return requested.displayRadius(width);
     }
     int mode = 0;
     Point start{};

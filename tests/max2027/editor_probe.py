@@ -500,6 +500,77 @@ def probe(log):
             raise RuntimeError(errors)
         assert mod.draftLineCount == 0 and mod.patternAngle == 0
     print("Direct and tilted target previews passed", file=log)
+    rt.execute("""(
+        local board = $
+        board.name = "TK_Primary"
+        local other = rectangle name:"TK_Other" width:200 length:200
+        local shared = rectangle name:"TK_Shared" width:200 length:200
+        local plain = box name:"TK_Plain"
+        local second = TectonPattern()
+        addModifier other second
+        addModifier shared second
+        second.originUMM = 40
+        second.patternAngle = 15
+        select board
+        modPanel.setCurrentObject board.modifiers[1]
+        completeRedraw()
+    )""")
+    peer = rt.execute("$TK_Other.modifiers[1]")
+
+    def group_edit():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle().endswith("Layout Studio")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, group_edit)
+            else:
+                errors.append("Group layout editor did not open")
+            return
+        d = dialogs[0]
+        try:
+            scope = d.findChild(QtWidgets.QComboBox, "layoutScope")
+            scope.setCurrentIndex(1 if operation == "match" else 2)
+            rt.execute("select #($TK_Other,$TK_Shared,$TK_Plain)")
+            d.findChild(QtWidgets.QPushButton, "captureSelection").click()
+            status = d.findChild(QtWidgets.QLabel, "scopeStatus")
+            assert "2 modifiers" in status.text() and "1 skipped" in status.text(), status.text()
+            d.findChild(QtWidgets.QDoubleSpinBox, "layoutU").setValue(25)
+            d.findChild(QtWidgets.QDoubleSpinBox, "layoutAngle").setValue(30)
+            if operation == "stale":
+                peer.originUMM = 70
+            if operation == "overflow":
+                d.findChild(QtWidgets.QDoubleSpinBox, "layoutU").setValue(100000)
+            if operation == "match":
+                assert d.grab().save(str(folder / "selection.png"))
+            d.findChild(QtWidgets.QDialogButtonBox).button(
+                QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
+            if operation in ("stale", "overflow"):
+                expected = "changed" if operation == "stale" else "range"
+                assert d.isVisible() and expected in status.text(), status.text()
+                d.reject()
+            steps.append(operation)
+            return
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    for operation in ("relative", "match", "overflow", "stale"):
+        rt.execute("select $TK_Primary; modPanel.setCurrentObject $.modifiers[1]; completeRedraw()")
+        steps.clear()
+        deadline = time.monotonic() + 12
+        QtCore.QTimer.singleShot(150, group_edit)
+        rt.windows.sendMessage(controls("Layout Studio...")[0], 0x00F5, 0, 0)
+        wait_for(lambda: errors or steps, "multi-edit")
+        if errors:
+            raise RuntimeError(errors)
+        if operation in ("stale", "overflow"):
+            assert (mod.originUMM, peer.originUMM) == (0, 70 if operation == "stale" else 40)
+        else:
+            actual = (mod.originUMM, mod.patternAngle, peer.originUMM, peer.patternAngle)
+            assert actual == ((25, 30, 65, 45) if operation == "relative" else (25, 30, 25, 30)), actual
+            rt.execute("max undo")
+            assert (mod.originUMM, mod.patternAngle, peer.originUMM, peer.patternAngle) == (0, 0, 40, 15)
+        print("Selection", operation, "passed", file=log)
     print("TECTON_PASS editor", file=log)
 
 

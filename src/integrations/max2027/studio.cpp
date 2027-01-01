@@ -3,6 +3,7 @@
 
 #include "preview.hpp"
 #include "window.hpp"
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -225,9 +226,61 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
                             : "Edit in active viewport");
         });
     }
+    auto* scope = new QComboBox;
+    auto* report = new QLabel;
+    scope->setObjectName("layoutScope");
+    report->setObjectName("scopeStatus");
+    report->setWordWrap(true);
+    report->setMinimumHeight(3 * report->fontMetrics().lineSpacing());
+    scope->addItems(
+        {"Active modifier only", "Match active origin and angle", "Apply relative changes"});
+    auto* capture = new QPushButton("Capture selection");
+    capture->setObjectName("captureSelection");
+    capture->setAutoDefault(false);
+    capture->setToolTip("Select objects in Max. Capture other topmost Tecton Pattern modifiers. "
+                        "Instances share one edit.");
+    auto* group = new QHBoxLayout;
+    group->addWidget(scope, 1);
+    group->addWidget(capture);
+    root->addLayout(group);
+    root->addWidget(report);
+    bool captured = false;
+    scope->setVisible(bool(scene.captureSelection));
+    capture->setVisible(bool(scene.captureSelection));
+    capture->setEnabled(false);
+    report->hide();
+    QObject::connect(scope, &QComboBox::currentIndexChanged, &d, [&](int mode) {
+        captured = false;
+        capture->setEnabled(mode != 0);
+        scene.captureSelection(false);
+        report->setVisible(mode != 0);
+        report->setText("Select other objects in Max and capture them. The active modifier is "
+                        "always included.");
+    });
+    QObject::connect(capture, &QPushButton::clicked, &d, [&] {
+        auto result = scene.captureSelection(true);
+        captured = !result.empty();
+        report->setText(captured ? QString::fromStdWString(result)
+                                 : "No additional topmost Tecton Pattern modifiers found. Select "
+                                   "other objects and retry.");
+    });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("Apply Layout");
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
+        if (scope->currentIndex() && !captured) {
+            report->setText("Capture the selection before applying.");
+            return;
+        }
+        if (scene.validateLayout) {
+            auto error = scene.validateLayout(g, scope->currentIndex() == 2);
+            if (!error.empty()) {
+                report->setText(QString::fromStdWString(error));
+                report->show();
+                return;
+            }
+        }
+        d.accept();
+    });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     root->addWidget(buttons);
     refresh();

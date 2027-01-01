@@ -37,6 +37,7 @@
 #include <tectonkit/generators/viewport.hpp>
 #include <triobj.h>
 #include <units.h>
+#include <unordered_set>
 
 static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
 namespace {
@@ -2380,6 +2381,111 @@ struct Target {
         return pb && Animatable::GetHandleByAnim(pb) == block ? pb : nullptr;
     }
 };
+// Store identities and values only while the modeless editor pumps Max messages.
+struct LayoutGroup {
+    struct Member {
+        Target target;
+        float u, v, angle;
+    };
+    std::vector<Member> members;
+    std::vector<std::pair<unsigned, AnimHandle>> bindings;
+    bool relative = false;
+    static PatternMod* top(INode* node) {
+        auto* obj = node ? node->GetObjectRef() : nullptr;
+        if (!obj || obj->SuperClassID() != GEN_DERIVOB_CLASS_ID)
+            return nullptr;
+        auto* stack = static_cast<IDerivedObject*>(obj);
+        auto* mod = stack->NumModifiers() ? stack->GetModifier(0) : nullptr;
+        return mod && mod->ClassID() == patternClassId ? static_cast<PatternMod*>(mod) : nullptr;
+    }
+    std::wstring capture(bool include) try {
+        members.resize(1);
+        bindings.clear();
+        if (!include)
+            return {};
+        auto* ip = GetCOREInterface();
+        auto t = members.front().target.frame;
+        auto count = ip->GetSelNodeCount();
+        std::unordered_set<AnimHandle> seen{members.front().target.owner};
+        int skipped = 0;
+        for (int i = 0; i < count; ++i) {
+            auto* node = ip->GetSelNode(i);
+            auto* mod = top(node);
+            if (!mod || !mod->GetParamBlock(0)) {
+                ++skipped;
+                continue;
+            }
+            auto owner = Animatable::GetHandleByAnim(mod);
+            bindings.emplace_back(node->GetHandle(), owner);
+            if (!seen.insert(owner).second)
+                continue;
+            auto* pb = mod->GetParamBlock(0);
+            members.push_back({{owner, Animatable::GetHandleByAnim(pb), mod->revision.load(), t},
+                               pb->GetFloat(origin_u, t),
+                               pb->GetFloat(origin_v, t),
+                               pb->GetFloat(rotation_id, t)});
+        }
+        if (members.size() == 1)
+            return {};
+        return std::to_wstring(members.size()) + L" modifiers including active. " +
+               std::to_wstring(skipped) +
+               L" skipped. Shared instances update together. Preview shows active only.";
+    } catch (...) {
+        members.resize(1);
+        bindings.clear();
+        return {};
+    }
+    Member values(const Member& m, const tectonkit::PanelPattern& g) const {
+        const auto& first = members.front();
+        auto adjust = [&](double x, float current, float active) {
+            return float(relative ? double(current) + (x - active) : x);
+        };
+        return {m.target, adjust(g.origin_u_mm, m.u, first.u), adjust(g.origin_v_mm, m.v, first.v),
+                adjust(g.angle_degrees, m.angle, first.angle)};
+    }
+    std::wstring validate(const tectonkit::PanelPattern& g) const {
+        if (theHold.Holding())
+            return L"Finish the current Max edit before applying the layout.";
+        for (auto [handle, owner] : bindings) {
+            auto* mod = top(GetCOREInterface()->GetINodeByHandle(handle));
+            if (!mod || Animatable::GetHandleByAnim(mod) != owner)
+                return L"A captured stack changed. Capture the selection again.";
+        }
+        for (const auto& m : members) {
+            if (!m.target.get())
+                return L"A modifier or frame changed. Reload or capture the selection again.";
+            auto next = values(m, g);
+            if (!(std::abs(next.u) <= 100000 && std::abs(next.v) <= 100000 &&
+                  std::abs(next.angle) <= 360000))
+                return L"An offset or rotation would exceed its range. Reduce the change.";
+        }
+        return {};
+    }
+    void apply(const tectonkit::PanelPattern& g) const {
+        if (theHold.Holding() || !validate(g).empty())
+            return;
+        auto t = members.front().target.frame;
+        edit_control(t, L"Edit pattern layout", [&] {
+            bool changed = false;
+            for (auto& m : members) {
+                auto* pb = m.target.get();
+                if (!pb)
+                    return false;
+                auto next = values(m, g);
+                auto set = [&](ParamID id, float old, float value) {
+                    if (old == value)
+                        return true;
+                    changed = true;
+                    return pb->SetValue(id, t, value) != FALSE;
+                };
+                if (!set(origin_u, m.u, next.u) || !set(origin_v, m.v, next.v) ||
+                    !set(rotation_id, m.angle, next.angle))
+                    return false;
+            }
+            return changed;
+        });
+    }
+};
 class ViewPick final : public PickModeCallback, public PickNodeCallback {
   public:
     Target target{};
@@ -2848,17 +2954,15 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
             draft.origin_u_mm = u;
             draft.origin_v_mm = v;
             draft.angle_degrees = a;
-            if (tectonkit::editor::edit_layout(draft, scene) && target.get() &&
-                !theHold.Holding()) {
-                auto x = float(draft.origin_u_mm), y = float(draft.origin_v_mm),
-                     r = float(draft.angle_degrees);
-                if (x != u || y != v || r != a)
-                    edit_control(t, L"Edit pattern layout", [&] {
-                        return (x == u || pb->SetValue(origin_u, t, x)) &&
-                               (y == v || pb->SetValue(origin_v, t, y)) &&
-                               (r == a || pb->SetValue(rotation_id, t, r));
-                    });
-            }
+            LayoutGroup group;
+            group.members.push_back({target, u, v, a});
+            scene.captureSelection = [&](bool include) { return group.capture(include); };
+            scene.validateLayout = [&](const tectonkit::PanelPattern& g, bool relative) {
+                group.relative = relative;
+                return group.validate(g);
+            };
+            if (tectonkit::editor::edit_layout(draft, scene))
+                group.apply(draft);
             return TRUE;
         }
         if (button == EDIT_OPENINGS) {

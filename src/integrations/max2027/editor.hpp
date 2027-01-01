@@ -4,6 +4,8 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <string>
 #include <tectonkit/generators/conform.hpp>
@@ -36,6 +38,11 @@ struct Handle {
     bool world = false, falloff = false;
     int plane = 0, low = 0, high = 100;
     double slopeU = 0, slopeV = 0;
+    double displayRadius(double width) const {
+        if (influence || !std::isfinite(width) || width <= 0)
+            return radius;
+        return std::clamp(radius, width * .035, width * .105);
+    }
     double threshold(int percent) const { return radius * (1. - percent * .01); }
     // Rotate XYZ into the selected working plane and back.
     Point coordinates(Point p) const {
@@ -53,6 +60,8 @@ struct HeatStroke {
     Point a, b, rgb;
 };
 struct Scene {
+    std::function<std::wstring(bool)> captureSelection;
+    std::function<std::wstring(const PanelPattern&, bool)> validateLayout;
     std::function<void(const std::vector<HeatStroke>&)> heatmap;
     std::function<std::shared_ptr<HandleTool>(std::function<void(Handle)>)> arm;
     std::function<bool(unsigned, planar::Ring&)> profile;
