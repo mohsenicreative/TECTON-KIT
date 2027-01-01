@@ -182,6 +182,8 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
                            Inspection* inspect) try {
     if (inspect && inspect->execution) {
         inspect->execution->stats = {};
+        if (!g.path.enabled || !inspect->execution->cache_limit)
+            inspect->execution->sweeps.reset();
         if (!inspect->execution->cache_limit)
             inspect->execution->cache.reset();
     }

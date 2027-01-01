@@ -3,6 +3,7 @@
 // TECTON KIT | Original author: Mohammadreza Mohseni
 // https://github.com/mohsenicreative/TECTON-KIT
 
+#include "jobs.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -518,6 +519,19 @@ struct Sweep {
     }
 };
 } // namespace
+class SweepCache {
+  public:
+    struct Panel {
+        std::weak_ptr<const void> source;
+        Floor floor;
+        size_t budget, work;
+        size_t bytes() const { return sizeof(Panel) + 32 + detail::panel_bytes(floor); }
+    };
+    std::shared_ptr<const Route> route;
+    Bend bend;
+    EdgeSettings edges;
+    std::vector<std::shared_ptr<const Panel>> panels;
+};
 FloorResult generate_path(const planar::Boundary& input, const PanelPattern& options,
                           std::size_t budget, Inspection* inspect) try {
     if (input.size() != 1 || input[0].size() > limit)
@@ -525,6 +539,8 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     auto built = build_route(input[0], options.path, options.thickness_mm, options.gap_mm);
     if (!built)
         return FloorError::invalid_path;
+    auto* run = inspect ? inspect->execution : nullptr;
+    auto previous = run ? std::move(run->sweeps) : nullptr;
     auto route = std::make_shared<Route>(std::move(*built));
     PanelPattern g = options;
     g.path.enabled = false;
@@ -597,6 +613,26 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     result.discarded_pieces = flat->discarded_pieces;
     result.hard_edges = flat->hard_edges;
     result.reduced_edges = flat->reduced_edges;
+    // Flat piece identity includes the input geometry, UVs and material choices.
+    // A route edit or a shading change also invalidates the swept output.
+    if (previous && (*previous->route != *route || previous->bend != options.path.bend ||
+                     previous->edges != options.edges))
+        previous.reset();
+    std::shared_ptr<SweepCache> next;
+    if (run && run->cache && run->stats.retained && !run->stats.sampled) {
+        auto base = sizeof(SweepCache) + 32 + sizeof(Route) + 32 +
+                    route->stations.capacity() * sizeof(Route::Station) +
+                    route->joints.capacity() * sizeof(route->joints[0]);
+        if (base + trace.probes.size() * sizeof(std::shared_ptr<const SweepCache::Panel>) <=
+            run->cache_limit - run->stats.retained) {
+            next = std::make_shared<SweepCache>();
+            next->route = route;
+            next->bend = options.path.bend;
+            next->edges = options.edges;
+            next->panels.resize(trace.probes.size());
+            run->stats.retained += base + next->panels.capacity() * sizeof(next->panels[0]);
+        }
+    }
     Sweep sweep{*route, options.path.bend, *flat, result, budget};
     std::size_t index = 0;
     for (auto& probe : trace.probes) {
@@ -609,11 +645,52 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         const SurfaceRange* data = nullptr;
         if (index < flat->surfaces.size() && flat->surfaces[index].first_face == probe.first)
             data = &flat->surfaces[index++];
-        if (!sweep.panel(probe, data, options.edges))
-            return sweep.failure;
+        const auto slot = static_cast<size_t>(&probe - trace.probes.data());
+        auto token = next ? detail::panel_token(*run, slot) : nullptr;
+        if (!token || run->cache_limit - run->stats.retained < sizeof(SweepCache::Panel)) {
+            if (!sweep.panel(probe, data, options.edges))
+                return sweep.failure;
+            continue;
+        }
+        std::shared_ptr<const SweepCache::Panel> panel;
+        if (previous && slot < previous->panels.size()) {
+            const auto& old = previous->panels[slot];
+            if (old && old->source.lock() == token) {
+                if (old->budget > sweep.budget)
+                    return FloorError::budget;
+                if (old->work > sweep.work)
+                    return FloorError::work_limit;
+                sweep.budget -= old->budget;
+                sweep.work -= old->work;
+                panel = old;
+                ++run->stats.sweeps_reused;
+            }
+        }
+        if (!panel) {
+            auto fresh = std::make_shared<SweepCache::Panel>();
+            fresh->source = token;
+            Sweep local{*route, options.path.bend, *flat, fresh->floor, sweep.budget, sweep.work};
+            if (!local.panel(probe, data, options.edges))
+                return local.failure;
+            fresh->budget = sweep.budget - local.budget;
+            fresh->work = sweep.work - local.work;
+            sweep.budget = local.budget;
+            sweep.work = local.work;
+            panel = std::move(fresh);
+        }
+        probe.first = result.mesh.triangles.size();
+        detail::merge_panel(result, panel->floor);
+        probe.end = result.mesh.triangles.size();
+        auto cost = panel->bytes();
+        if (cost <= run->cache_limit - run->stats.retained) {
+            next->panels[slot] = std::move(panel);
+            run->stats.retained += cost;
+        }
     }
     if (index != flat->surfaces.size() || !valid_triangles(result.mesh))
         return FloorError::invalid_mesh;
+    if (run)
+        run->sweeps = std::move(next);
     publish();
     return result;
 } catch (const std::bad_alloc&) {

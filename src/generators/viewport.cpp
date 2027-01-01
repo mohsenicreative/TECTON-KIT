@@ -162,6 +162,7 @@ Refinement::Refinement(PreviewStamp id, const planar::Boundary& rings, const Pan
     run.maximum = source.maximum;
     run.cache_limit = source.cache_limit;
     run.cache = source.cache;
+    run.sweeps = source.sweeps;
     run.stop = stop.get_token();
 }
 void Refinement::compute() noexcept {
@@ -194,6 +195,7 @@ bool Refinement::take(PreviewStamp expected, const planar::Boundary& rings, Exec
         run.cache.reset();
         dest.stats.retained = 0;
     }
+    dest.sweeps = run.cache ? std::move(run.sweeps) : nullptr;
     dest.cache = std::move(run.cache);
     output = std::move(result);
     return true;
