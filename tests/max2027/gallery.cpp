@@ -22,6 +22,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -657,14 +658,22 @@ int main(int argc, char** argv) {
         auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
         auto* image = dialog->findChild<QLabel*>("preview");
         auto before = image->pixmap().toImage();
+        auto* empty = dialog->findChild<QLabel*>("emptyLayers");
+        auto* scroller = dialog->findChild<QScrollArea*>("layerBody");
+        if (!empty || !empty->isVisible() || !scroller)
+            std::abort();
         click("Random lift");
+        QApplication::processEvents();
+        if (empty->isVisible() || (dialog->screen()->availableGeometry().width() >= 1200 &&
+                                   scroller->horizontalScrollBar()->maximum() > 0))
+            std::abort();
         auto lifted = image->pixmap().toImage();
         click("Influence Weights");
         if (image->pixmap().isNull() || lifted == image->pixmap().toImage() ||
             !dialog->findChild<QLabel*>("summary")->text().contains("Layer 1"))
             std::abort();
         if (qEnvironmentVariableIsSet("TK_UI_CAPTURE")) {
-            dialog->adjustSize();
+            // Preserve the editor viewport. adjustSize() collapses its scroll area.
             QApplication::processEvents();
             if (!dialog->grab().save(qEnvironmentVariable("TK_UI_CAPTURE")))
                 std::abort();

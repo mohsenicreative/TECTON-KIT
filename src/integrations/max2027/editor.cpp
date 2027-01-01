@@ -23,6 +23,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <algorithm>
 #include <array>
 
@@ -116,7 +117,23 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     auto* scatter = button("Scatter", 6);
     auto* stripes = button("Grid gaps", 7);
     auto* inspector = new QWidget;
-    body->addWidget(inspector, 0, Qt::AlignTop);
+    // Both pages participate in the size hint. The first Add must not put the
+    // transform controls outside a dialog originally sized for the preview alone.
+    auto* pages = new QStackedWidget;
+    auto* start = new QLabel(
+        "<h3>Build an influence</h3>"
+        "<p>Choose <b>Add</b> to set a source, strength and transform. "
+        "Layers run from top to bottom.</p>"
+        "<p>For a starting point, try <b>Random lift</b>, <b>Scatter</b> or <b>Grid gaps</b>.</p>"
+        "<p>Choose <b>Influence Weights</b> to see where the selected layer acts.</p>");
+    start->setObjectName("emptyLayers");
+    start->setWordWrap(true);
+    start->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    start->setMargin(12);
+    start->setMinimumWidth(300);
+    pages->addWidget(start);
+    pages->addWidget(inspector);
+    body->addWidget(pages);
     auto* form = new QFormLayout(inspector);
     form->setContentsMargins(8, 0, 0, 0);
     auto* flags = new QHBoxLayout;
@@ -222,16 +239,18 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
         remove->setEnabled(selected);
         up->setEnabled(selected && index > 0);
         down->setEnabled(selected && index + 1 < count);
-        inspector->setVisible(selected);
+        pages->setCurrentIndex(selected ? 1 : 0);
         if (selected) {
             auto& r = draft[index];
             list->item(index)->setText(summary(r, *node));
             coach->setTitle(
                 QString("Layer %1   /   %2").arg(r.slot + 1).arg(kinds.value(int(r.kind) - 1)));
-            help->setText(tips.value(int(r.kind) - 1) +
-                          QString("\n\nChoose Weights to see the effect. Set Guide slot to %1 in "
-                                  "Max to inspect the applied layer.")
-                              .arg(r.slot + 1));
+            help->setText(
+                tips.value(int(r.kind) - 1) +
+                QString(
+                    "\n\nChoose Influence Weights to see the effect. Set Preview Layer to %1 in "
+                    "Max to inspect the applied layer.")
+                    .arg(r.slot + 1));
             node->setEnabled(r.kind >= SourceKind::spline);
             pick->setVisible(node->isEnabled() && bool(scene.pick));
             file->setEnabled(r.kind == SourceKind::image);
