@@ -209,7 +209,9 @@ enum Field {
     stat_fieldReuse,
     stat_totalConversion,
     stat_pages,
-    stat_sweeps
+    stat_sweeps,
+    stat_autoRequests,
+    stat_autoRedraws
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -281,6 +283,8 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_sweeps,L"sweptPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_autoRequests,L"autoRefineRequests",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_autoRedraws,L"autoRefineRedraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_faces,L"reusedFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_generationUS,L"generationUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1155,6 +1159,28 @@ bool read_profile(INode* ref, TimeValue t, double scale, tectonkit::planar::Ring
     ring = std::move(rings.front());
     return true;
 }
+// Automatic refinements share one host redraw per short burst. The timer owns
+// no modifier or scene pointer. Manual refreshes remain synchronous.
+std::atomic<int> autoRequests{0}, autoRedraws{0};
+std::atomic<bool> closing{false};
+bool redrawPending = false; // Qt application thread only
+void requestRedraw() {
+    ++autoRequests;
+    if (redrawPending || closing)
+        return;
+    QTimer::singleShot(8, QCoreApplication::instance(), [] {
+        redrawPending = false;
+        if (closing)
+            return;
+        try {
+            auto* ip = GetCOREInterface();
+            ++autoRedraws;
+            ip->RedrawViews(ip->GetTime());
+        } catch (...) {
+        }
+    });
+    redrawPending = true;
+}
 class FloorMod final : public Modifier {
     IParamBlock2* block = nullptr;
     void SetReference(int i, RefTargetHandle ref) override {
@@ -1202,7 +1228,7 @@ class FloorMod final : public Modifier {
             invalidatePreview();
         Modifier::NotifyInputChanged(interval, part, msg, context);
     }
-    bool refine(unsigned long long version) {
+    bool refine(unsigned long long version, bool automatic = false) {
         if (!block || version != revision || complete == version || baking.load() ||
             TestAFlag(A_PLUGIN1))
             return false;
@@ -1211,7 +1237,10 @@ class FloorMod final : public Modifier {
             return false;
         complete = version;
         NotifyDependents(FOREVER, PART_ALL, REFMSG_CHANGE);
-        GetCOREInterface()->RedrawViews(t);
+        if (automatic)
+            requestRedraw();
+        else
+            GetCOREInterface()->RedrawViews(t);
         return true;
     }
     void schedule(unsigned long long version, int delay = 350) {
@@ -1220,6 +1249,8 @@ class FloorMod final : public Modifier {
         auto token = Animatable::GetHandleByAnim(this);
         QTimer::singleShot(delay, QCoreApplication::instance(), [token, version] {
             try {
+                if (closing)
+                    return;
                 auto* anim = Animatable::GetAnimByHandle(token);
                 if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != floor_id)
                     return;
@@ -1231,7 +1262,7 @@ class FloorMod final : public Modifier {
                     if (pending && !pending->ready())
                         mod->schedule(version, 40);
                     else
-                        mod->refine(version);
+                        mod->refine(version, true);
                 }
             } catch (...) {
             }
@@ -1842,6 +1873,10 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
         value.i = mod ? mod->pagesReused.load() : 0;
     else if (id == stat_fieldReuse)
         value.i = mod ? mod->fieldReuse.load() : 0;
+    else if (id == stat_autoRequests)
+        value.i = autoRequests.load();
+    else if (id == stat_autoRedraws)
+        value.i = autoRedraws.load();
     else if (id == stat_totalConversion)
         value.i = int(ConversionCache::reserved.load() / 1024);
     else if (id == stat_faces)
@@ -2786,6 +2821,7 @@ void drain_workers() {
 // Drain while Max is still live. Module unload also covers deferred plug-ins
 // and hosts that skip the shutdown notification.
 void on_shutdown(void*, NotifyInfo*) noexcept try {
+    closing = true;
     signal_phase(L"shutdown");
     drain_workers();
     signal_phase(L"drained");
@@ -2795,6 +2831,7 @@ void on_shutdown(void*, NotifyInfo*) noexcept try {
 } // namespace
 extern "C" {
 __declspec(dllexport) int LibInitialize() noexcept try {
+    closing = false;
     if (!listening)
         listening = RegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN) != 0;
     if (listening && !tracing && GetEnvironmentVariableW(L"TK_BATCH_TRACE", nullptr, 0)) {
@@ -2812,6 +2849,7 @@ __declspec(dllexport) int LibInitialize() noexcept try {
     return FALSE;
 }
 __declspec(dllexport) int LibShutdown() noexcept try {
+    closing = true;
     signal_phase(L"unloading");
     if (tracing) {
         UnRegisterNotification(observe_exit, nullptr);
