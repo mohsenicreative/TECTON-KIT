@@ -183,19 +183,34 @@
             windows.processPostedMessages()
             local elapsed=#()
             local frames=#()
+            local motion=#()
+            local redrawTimes=#()
+            local messages=#()
             local clock=(dotNetClass "System.Diagnostics.Stopwatch").StartNew()
             for sample=1 to 3 do (
                 local start=timeStamp()
                 for step=1 to 12 do (
                     local before=clock.Elapsed.TotalMilliseconds
                     cameraNode.pos.x=(step-6)*stepMM
+                    local moved=clock.Elapsed.TotalMilliseconds
                     completeRedraw()
+                    local drawn=clock.Elapsed.TotalMilliseconds
                     windows.processPostedMessages()
-                    append frames (clock.Elapsed.TotalMilliseconds-before)
+                    local finished=clock.Elapsed.TotalMilliseconds
+                    append motion (moved-before)
+                    append redrawTimes (drawn-moved)
+                    append messages (finished-drawn)
+                    append frames (finished-before)
                 )
                 append elapsed ((timeStamp())-start)
             )
             sort elapsed
+            for phase in #(motion,redrawTimes,messages) do (
+                if phase.count!=36 do throw "Incomplete timing block"
+                sort phase
+                if phase[1]<0 do throw "Nonmonotonic timer"
+            )
+            format "Phase medians ms mode % move % redraw % messages % redrawP95 %\n" mode ((motion[18]+motion[19])/2.0) ((redrawTimes[18]+redrawTimes[19])/2.0) ((messages[18]+messages[19])/2.0) redrawTimes[35] to:logFile
             format "Frame samples ms mode % " mode to:logFile
             for value in frames do format "% " value to:logFile
             sort frames
