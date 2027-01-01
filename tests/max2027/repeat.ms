@@ -15,7 +15,7 @@
         format "Legacy v6 height passed\n"
         resetMaxFile #noPrompt
     )
-    local makePattern = globalVars.get #TectonFloor
+    local makePattern = globalVars.get #TectonPattern
     local mm = units.decodeValue "1mm"
     local room = splineShape name:"TK_Repeat"
     for ring in #(#([0,0,0],[1000,0,0],[1000,800,0],[0,800,0]),#([200,250,0],[800,250,0],[800,550,0],[200,550,0])) do (

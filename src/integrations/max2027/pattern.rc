@@ -5,7 +5,7 @@
 
 #include <windows.h>
 #include "resource.h"
-#define TK_DESCRIPTION "Tecton Floor for 3ds Max 2027"
+#define TK_DESCRIPTION "Tecton Pattern for 3ds Max 2027"
 #include "metadata.rcinc"
 STRINGTABLE
 BEGIN

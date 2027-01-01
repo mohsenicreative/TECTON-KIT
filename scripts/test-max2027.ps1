@@ -4,10 +4,10 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('control','registered','sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
+    [ValidateSet('control','registered','sample','grid','physical','pattern','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
-    [string]$LegacyFloor,
+    [string]$LegacyOutline,
     [string]$PreviousPattern,
     [string]$PreviousDistribution,
     [string]$PreviousVariants,
@@ -24,9 +24,9 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v37"
-    $file = 'TectonKit.dlo'
-    if ($Test -in @('registered','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
+    $PluginDir = "$root\out\max2027\plugins\v38"
+    $file = 'TectonPanelGrid.dlo'
+    if ($Test -in @('registered','pattern','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonPattern.dlm' }
 }
 $plugin = if ($Test -ne 'control') { Get-Item -LiteralPath "$PluginDir\$file" }
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
@@ -87,18 +87,18 @@ try {
         if ($PreviousGallery) { Copy-Item -LiteralPath $PreviousGallery -Destination "$run\v4.max" }
     }
     if ($Test -eq 'physical') { $stages += 'reopen' }
-    if ($Test -eq 'floor') {
+    if ($Test -eq 'pattern') {
         $stages += 'pattern-reopen'
         if ($PreviousDistribution) { Copy-Item -LiteralPath $PreviousDistribution -Destination "$run\v3.max" }
         if ($PreviousPattern) { Copy-Item -LiteralPath $PreviousPattern -Destination "$run\previous.max" }
-        if ($LegacyFloor) { Copy-Item -LiteralPath $LegacyFloor -Destination "$run\legacy.max" }
+        if ($LegacyOutline) { Copy-Item -LiteralPath $LegacyOutline -Destination "$run\legacy.max" }
     }
     $options = @()
     if ($Test -eq 'control') {
         $empty = New-Item -ItemType Directory "$run\empty"
         @('[Directories]',"Control=$($empty.FullName)") | Set-Content -Encoding Unicode "$run\plugin.ini"
         $options = @('-p', "$run\plugin.ini")
-    } elseif ($file -eq 'TectonFloor.dlm') {
+    } elseif ($file -eq 'TectonPattern.dlm') {
         @('[Directories]',"TECTON KIT=$PluginDir") | Set-Content -Encoding Unicode "$run\plugin.ini"
         $options = @('-p', "$run\plugin.ini")
     }
@@ -130,7 +130,7 @@ try {
                 throw "Max $stage test failed (exit $code, marker $([bool]$marker)). Inspect $logs"
             }
             if ($Test -eq 'control' -and $report.initialized) {
-                throw "Unexpected Floor initialization in native control. Inspect $logs"
+                throw "Unexpected Pattern initialization in native control. Inspect $logs"
             }
             if ($Test -eq 'registered' -and (!$report.initialized -or !$report.observers -or !$report.shutdown -or
                 !$report.drained -or !$report.unloading -or !$report.cleanup)) {

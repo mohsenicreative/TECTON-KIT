@@ -8,7 +8,7 @@
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
     local mm=units.decodeValue "1mm"
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     local target=rectangle name:"TK_Edges" width:(994*mm) length:(794*mm)
     local settings=makePattern widthMM:94 depthMM:94 gapMM:6 thicknessMM:16
     addModifier target settings

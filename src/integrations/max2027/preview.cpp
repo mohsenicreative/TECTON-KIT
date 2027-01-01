@@ -148,7 +148,7 @@ QColor heatColor(const Reading& r) {
         return QColor("#627080");
     }
 }
-QPixmap thumbnail(const Floor& f, const planar::Boundary& rings, bool plan,
+QPixmap thumbnail(const PatternGeometry& f, const planar::Boundary& rings, bool plan,
                   const Inspection& inspect, bool weights, bool conflicts, bool draft,
                   const PathSettings& path) {
     constexpr int w = 784, h = 520;
@@ -345,20 +345,20 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         g.surface = {};
         g.path.tolerance = std::max(g.path.tolerance, 2.);
     }
-    auto result = generate_floor(rings, g, 16 * 1024 * 1024, &inspection);
-    if (auto* error = std::get_if<FloorError>(&result);
-        error && *error == FloorError::empty && weights && !inspection.probes.empty())
-        result = Floor{};
-    auto* f = std::get_if<Floor>(&result);
+    auto result = generate_pattern(rings, g, 16 * 1024 * 1024, &inspection);
+    if (auto* error = std::get_if<PatternError>(&result);
+        error && *error == PatternError::empty && weights && !inspection.probes.empty())
+        result = PatternGeometry{};
+    auto* f = std::get_if<PatternGeometry>(&result);
     if (!f) {
-        auto* error = std::get_if<FloorError>(&result);
-        if (error && *error == FloorError::invalid_openings)
+        auto* error = std::get_if<PatternError>(&result);
+        if (error && *error == PatternError::invalid_openings)
             return clear("Check opening positions and clearances. Leave space between cuts and the "
                          "boundary.");
-        if (error && *error == FloorError::invalid_path)
+        if (error && *error == PatternError::invalid_path)
             return clear("Check the spline, bend radius, offset and thickness. The path must not "
                          "fold back on itself.");
-        if (error && *error == FloorError::empty)
+        if (error && *error == PatternError::empty)
             return clear("No panels remain. Check skips, cuts or presence.");
         return clear("Cannot preview this layout. Check dimensions or simplify the pattern.");
     }

@@ -34,7 +34,7 @@ def issues(files):
         for name, prefix in [
             ("README.md", "development preview · "),
             ("docs/roadmap.md", "**"),
-            ("docs/floor.md", "Tecton Floor "),
+            ("docs/pattern.md", "Tecton Pattern "),
             ("docs/max2027.md", "plugins/"),
             ("scripts/test-max2027.ps1", "plugins/"),
             ("scripts/start-max2027.ps1", "plugins/"),

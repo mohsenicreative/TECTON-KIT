@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Sample the same process after every eviction cycle. Keep raw observations local.
-param([string]$Executable = "$PSScriptRoot\..\out\vs2022\RelWithDebInfo\floor_tests.exe")
+param([string]$Executable = "$PSScriptRoot\..\out\vs2022\RelWithDebInfo\pattern_tests.exe")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $report = New-Item -ItemType Directory -Path "$root\out\pressure-$([guid]::NewGuid())"

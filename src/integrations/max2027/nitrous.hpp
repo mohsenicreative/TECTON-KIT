@@ -35,7 +35,8 @@ struct Counters {
     std::shared_ptr<std::atomic<int>> calls;
     std::atomic<int> segments{0}, uploaded{0}, lod{0}, uploads{0};
 };
-TriObject* make_preview(const Floor& source, const Inspection& trace, int budgetMB,
-                        const Floor& boxes, double scale, double z, int axis, int threshold,
-                        std::shared_ptr<Counters> counters, std::shared_ptr<Cache> cache);
+TriObject* make_preview(const PatternGeometry& source, const Inspection& trace, int budgetMB,
+                        const PatternGeometry& boxes, double scale, double z, int axis,
+                        int threshold, std::shared_ptr<Counters> counters,
+                        std::shared_ptr<Cache> cache);
 } // namespace tectonkit::nitrous

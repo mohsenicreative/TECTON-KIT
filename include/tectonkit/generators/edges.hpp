@@ -17,13 +17,14 @@ struct EdgeSettings {
     double angle = 35, bias = 0;
     bool valid() const noexcept;
 };
-struct Floor;
-enum class FloorError;
+struct PatternGeometry;
+enum class PatternError;
 namespace detail {
 enum class EdgeResult { built, hard, budget };
-EdgeResult rim(Floor&, const planar::Cap&, const std::vector<bool>& keep, double height,
+EdgeResult rim(PatternGeometry&, const planar::Cap&, const std::vector<bool>& keep, double height,
                const EdgeSettings&, std::size_t& budget);
-bool shade(Floor&, std::size_t first, std::size_t start, const EdgeSettings&, std::size_t& budget,
-           std::size_t& work, FloorError&, const std::function<bool()>& stop = {});
+bool shade(PatternGeometry&, std::size_t first, std::size_t start, const EdgeSettings&,
+           std::size_t& budget, std::size_t& work, PatternError&,
+           const std::function<bool()>& stop = {});
 } // namespace detail
 } // namespace tectonkit

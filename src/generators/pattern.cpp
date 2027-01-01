@@ -8,8 +8,8 @@
 #include <limits>
 #include <new>
 #include <tectonkit/generators/execution.hpp>
-#include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/inspection.hpp>
+#include <tectonkit/generators/pattern.hpp>
 #include <tectonkit/generators/polygon.hpp>
 
 namespace tectonkit {
@@ -114,7 +114,7 @@ class CutFilter {
     }
 };
 
-void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
+void emit(PatternGeometry& out, const planar::Region& r, const Tile& tile, double h,
           std::vector<Index>& cache) {
     const auto [x0, x1] = tile.x;
     const auto [y0, y1] = tile.y;
@@ -178,8 +178,8 @@ void emit(Floor& out, const planar::Region& r, const Tile& tile, double h,
 }
 } // namespace
 
-FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g, std::size_t budget,
-                           Inspection* inspect) try {
+PatternResult generate_pattern(const planar::Boundary& input, const PanelPattern& g,
+                               std::size_t budget, Inspection* inspect) try {
     if (inspect && inspect->execution) {
         inspect->execution->stats = {};
         if (!g.path.enabled || !inspect->execution->cache_limit)
@@ -188,22 +188,22 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
             inspect->execution->cache.reset();
     }
     if (cancelled(inspect))
-        return FloorError::cancelled;
+        return PatternError::cancelled;
     if (inspect)
         inspect->reset();
     for (double mm : {g.width_mm, g.depth_mm, g.thickness_mm, g.gap_mm})
         if (!(mm >= 0.1 && mm <= 10000))
-            return FloorError::invalid_dimensions;
+            return PatternError::invalid_dimensions;
     if (!g.surface.valid() || !g.repeat.valid() || !g.stack.valid() || !g.edges.valid() ||
         !g.distribution.valid() ||
         !(std::abs(g.origin_u_mm) <= 100000 && std::abs(g.origin_v_mm) <= 100000 &&
           g.minimum_cut_mm >= 0 && g.minimum_cut_mm <= 10000))
-        return FloorError::invalid_dimensions;
+        return PatternError::invalid_dimensions;
     const auto ticks = [](double mm) { return std::llround(mm * planar::ticks_per_mm); };
     const auto w = ticks(g.width_mm), d = ticks(g.depth_mm), gap = ticks(g.gap_mm);
     const Tick h = ticks(g.thickness_mm);
     if (!(std::abs(g.angle_degrees) <= 360000))
-        return FloorError::invalid_dimensions;
+        return PatternError::invalid_dimensions;
     if (g.path.enabled)
         return generate_path(input, g, budget, inspect);
     planar::Boundary trimmed;
@@ -212,8 +212,8 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
             cut_openings(input, g.openings,
                          g.stack.route && g.stack.route->closed ? g.stack.route->seam_gap : 0);
         if (auto* err = std::get_if<planar::Error>(&result))
-            return *err == planar::Error::allocation ? FloorError::allocation
-                                                     : FloorError::invalid_openings;
+            return *err == planar::Error::allocation ? PatternError::allocation
+                                                     : PatternError::invalid_openings;
         trimmed = std::get<planar::Boundary>(std::move(result));
     }
     const auto& boundary = g.openings.active() ? trimmed : input;
@@ -221,13 +221,13 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
         g.edges.profile != EdgeProfile::off || g.edges.smooth || g.edges.explicit_normals ||
         g.repeat.count || g.repeat.spaced() || g.stack.active() ||
         g.distribution.pattern >= PatternId::diagonal || std::remainder(g.angle_degrees, 360.) != 0)
-        return polygon_floor(boundary, g, budget, inspect);
+        return polygon_pattern(boundary, g, budget, inspect);
     for (const auto& ring : boundary)
         if (ring.size() == 3)
-            return polygon_floor(boundary, g, budget, inspect);
+            return polygon_pattern(boundary, g, budget, inspect);
     const auto region = planar::decompose(boundary);
     if (auto* e = std::get_if<planar::Error>(&region); e && *e == planar::Error::non_orthogonal)
-        return polygon_floor(boundary, g, budget, inspect);
+        return polygon_pattern(boundary, g, budget, inspect);
     if (auto* error = std::get_if<planar::Error>(&region))
         return *error;
     const auto& r = std::get<planar::Region>(region);
@@ -244,9 +244,9 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
                     if (kept.filled(i, j))
                         ++count;
         }))
-        return FloorError::work_limit;
+        return PatternError::work_limit;
     if (!count)
-        return FloorError::empty;
+        return PatternError::empty;
     std::size_t stride = preview && tiles ? 1 + (tiles - 1) / preview : 1, index = 0;
     if (stride > 1) {
         inspect->execution->stats.sampled = true;
@@ -261,25 +261,25 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
                         ++count;
         });
         if (!count)
-            return FloorError::empty;
+            return PatternError::empty;
         index = 0;
     }
     if (count > budget / bytes_per_cell)
-        return FloorError::budget;
-    Floor out;
+        return PatternError::budget;
+    PatternGeometry out;
     out.mesh.vertices.reserve(8 * count);
     out.mesh.triangles.reserve(12 * count);
     out.visible.reserve(12 * count);
     std::vector<Index> cache;
     budget -= count * bytes_per_cell;
-    FloorError failure = FloorError::budget;
+    PatternError failure = PatternError::budget;
     bool ok = true;
     traverse(r, w, d, gap, g, u, v, h, [&](const Tile& tile) {
         if (!ok)
             return;
         if (cancelled(inspect)) {
             ok = false;
-            failure = FloorError::cancelled;
+            failure = PatternError::cancelled;
             return;
         }
         if (index++ % stride)
@@ -303,9 +303,9 @@ FloorResult generate_floor(const planar::Boundary& input, const PanelPattern& g,
     if (!ok)
         return failure;
     if (!valid_triangles(out.mesh))
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     return out;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
 } // namespace tectonkit

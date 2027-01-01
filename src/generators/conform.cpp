@@ -401,7 +401,7 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
     for (auto end : {line.a, line.b}) {
         auto n = mesh.triangles.size();
         if (n > work)
-            throw FloorError::work_limit;
+            throw PatternError::work_limit;
         work -= n;
         for (size_t i = 0; i < n; ++i) {
             checkpoint(inspect, i);
@@ -415,7 +415,7 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
             if (std::min({b, c, 1 - b - c}) <= 1e-9)
                 continue;
             if (mesh.triangles.size() + 2 > limit)
-                throw FloorError::budget;
+                throw PatternError::budget;
             auto fan = [&](Mesh& m) {
                 auto t = m.triangles[i];
                 auto id = unsigned(m.vertices.size());
@@ -440,7 +440,7 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
     std::map<std::pair<unsigned, unsigned>, unsigned> shared;
     auto count = mesh.triangles.size();
     if (count > work)
-        throw FloorError::work_limit;
+        throw PatternError::work_limit;
     work -= count;
     for (size_t i = 0; i < count; ++i) {
         checkpoint(inspect, i);
@@ -463,7 +463,7 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
             if (j == 3)
                 break;
             if (mesh.triangles.size() >= limit)
-                throw FloorError::budget;
+                throw PatternError::budget;
             auto k = (j + 1) % 3, l = (j + 2) % 3;
             auto a = tri[j], b = tri[k], c = tri[l];
             auto t = distance(a) / (distance(a) - distance(b));
@@ -667,21 +667,21 @@ class ProjectionCache {
                (!p.selected || source.selected == t.selected);
     }
 };
-FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
-                    const TargetMesh& target, const ConformSettings& p, ProjectionReport& report,
-                    std::size_t budget, Inspection* inspect,
-                    std::shared_ptr<ProjectionCache>* cache) try {
+PatternResult conform(const planar::Boundary& input, const PanelPattern& options,
+                      const TargetMesh& target, const ConformSettings& p, ProjectionReport& report,
+                      std::size_t budget, Inspection* inspect,
+                      std::shared_ptr<ProjectionCache>* cache) try {
     report = {};
     if (inspect)
         inspect->reset();
     if (options.path.enabled || p.subdivisions < 0 || p.subdivisions > 3 ||
         !(p.distance >= .1 && p.distance <= 100000 && std::abs(p.offset) <= 100000))
-        return FloorError::invalid_target;
+        return PatternError::invalid_target;
     if (!(p.tolerance >= .001 && p.tolerance <= 10000) || target.mesh.vertices.size() > 500000 ||
         target.mesh.triangles.size() > 250000 || target.selected.size() > 250000 ||
         (p.selected && target.selected.size() != target.mesh.triangles.size()) ||
         (p.preserve && !input.empty()))
-        return FloorError::invalid_target;
+        return PatternError::invalid_target;
     checkpoint(inspect);
     bool direct = input.empty();
     auto cfg = p;
@@ -696,17 +696,17 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         if (p.preserve) {
             for (auto v : target.mesh.vertices)
                 if (!(std::abs(v.x) <= 1e7 && std::abs(v.y) <= 1e7 && std::abs(v.z) <= 1e7))
-                    return FloorError::invalid_target;
+                    return PatternError::invalid_target;
             prepared->flat = target;
             if (!prepared->basis.flatten(prepared->flat, target.mesh, p.selected, inspect))
-                return FloorError::invalid_target;
+                return PatternError::invalid_target;
         }
         if (!prepared->index.init(p.preserve ? prepared->flat : prepared->source, report, inspect))
-            return FloorError::invalid_target;
+            return PatternError::invalid_target;
         if (p.preserve) {
             size_t work = 32000000;
             if (!prepared->index.check_chart(report, inspect, work))
-                return report.overlap_a ? FloorError::invalid_target : FloorError::work_limit;
+                return report.overlap_a ? PatternError::invalid_target : PatternError::work_limit;
             if (p.align && p.smooth) {
                 auto& folded = prepared->index.folded;
                 folded.reserve(prepared->basis.frames.size());
@@ -716,7 +716,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         prepared->ignored = report.ignored;
         if (cfg.exact && !perimeter(prepared->index, prepared->mask, inspect))
-            return FloorError::invalid_target;
+            return PatternError::invalid_target;
         checkpoint(inspect);
         if (cache)
             *cache = prepared;
@@ -746,13 +746,13 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         g.clip_after = true;
         g.projection_mask = prepared->mask;
     }
-    auto generated = generate_floor(direct ? bounds : input, g, budget, &trace);
+    auto generated = generate_pattern(direct ? bounds : input, g, budget, &trace);
     if (inspect)
         inspect->cache = std::move(trace.cache);
-    auto* flat = std::get_if<Floor>(&generated);
+    auto* flat = std::get_if<PatternGeometry>(&generated);
     if (!flat)
         return generated;
-    Floor out;
+    PatternGeometry out;
     out.discarded_pieces = flat->discarded_pieces;
     out.reduced_edges = flat->reduced_edges;
     out.hard_edges = flat->hard_edges;
@@ -760,7 +760,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
     std::size_t surface = 0, work = 16000000;
     for (auto& probe : trace.probes) {
         if (cancelled(inspect))
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         auto first = probe.first, end = probe.end;
         probe.first = probe.end = out.mesh.triangles.size();
         if (first == end)
@@ -778,7 +778,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                     bytes += sizeof(Triangle) + 3 * sizeof(Point);
         }
         if (end - first > budget / bytes)
-            return FloorError::budget;
+            return PatternError::budget;
         auto part = extract(flat->mesh, first, end);
         Point lo = part.vertices.front(), hi = lo;
         for (auto v : part.vertices) {
@@ -790,12 +790,12 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         Point center{(lo.x + hi.x) * .5, (lo.y + hi.y) * .5, 0};
         Hit anchor;
         if (!index.query(0, center, anchor, queries))
-            return FloorError::work_limit;
+            return PatternError::work_limit;
         if (cfg.exact && anchor.id == SIZE_MAX) {
             center = part.vertices.front();
             center.z = 0;
             if (!index.query(0, center, anchor, queries))
-                return FloorError::work_limit;
+                return PatternError::work_limit;
         }
         size_t samples = 0, fallbacks = 0;
         double residual = 0;
@@ -808,7 +808,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         if (!missing && !distant) {
             while (p.deform && levels < p.subdivisions) {
                 if (part.triangles.size() > work)
-                    return FloorError::work_limit;
+                    return PatternError::work_limit;
                 work -= part.triangles.size();
                 if (p.adaptive) {
                     bool split = false;
@@ -819,7 +819,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                             Hit u, v, mid;
                             if (!index.query(0, a, u, queries) || !index.query(0, b, v, queries) ||
                                 !index.query(0, mul(add(a, b), .5), mid, queries))
-                                return FloorError::work_limit;
+                                return PatternError::work_limit;
                             multiple |= u.multiple || v.multiple || mid.multiple;
                             if (u.id == SIZE_MAX || v.id == SIZE_MAX || mid.id == SIZE_MAX) {
                                 missing = true;
@@ -847,7 +847,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                         break;
                 }
                 if (part.triangles.size() > budget / bytes / 4)
-                    return FloorError::budget;
+                    return PatternError::budget;
                 refine(part);
                 ++levels;
             }
@@ -870,7 +870,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
             if (p.deform)
                 for (auto line : basis.folds) {
                     if (!work)
-                        return FloorError::work_limit;
+                        return PatternError::work_limit;
                     --work;
                     if (std::max(line.a.x, line.b.x) < lo.x ||
                         std::min(line.a.x, line.b.x) > hi.x ||
@@ -885,7 +885,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                 if (p.deform) {
                     Hit hit;
                     if (!index.query(0, v, hit, queries))
-                        return FloorError::work_limit;
+                        return PatternError::work_limit;
                     multiple |= hit.multiple;
                     if (hit.id == SIZE_MAX) {
                         missing = true;
@@ -917,7 +917,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                             add(mul(x, v.x - center.x), mul(y, v.y - center.y)));
                 }
                 if (!(std::abs(v.x) <= 1e7 && std::abs(v.y) <= 1e7 && std::abs(v.z) <= 1e7))
-                    return FloorError::invalid_target;
+                    return PatternError::invalid_target;
             }
         }
         if (p.diagnostics && report.marks.size() < 2048) {
@@ -938,7 +938,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         }
         auto count = part.triangles.size();
         if (count > work)
-            return FloorError::work_limit;
+            return PatternError::work_limit;
         work -= count;
         if (levels)
             ++report.refined;
@@ -947,7 +947,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
             for (auto& v : part.vertices)
                 v = basis.place(v, anchor.id);
         if (!valid_triangles(part))
-            return FloorError::invalid_mesh;
+            return PatternError::invalid_mesh;
         budget -= count * bytes;
         auto start = out.mesh.vertices.size();
         out.mesh.vertices.insert(out.mesh.vertices.end(), part.vertices.begin(),
@@ -960,12 +960,12 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         out.visible.insert(out.visible.end(), bits.begin(), bits.end());
         if (src) {
             if (budget < sizeof(SurfaceRange))
-                return FloorError::budget;
+                return PatternError::budget;
             budget -= sizeof(SurfaceRange);
             dst.first_face = probe.first;
             out.surfaces.push_back(std::move(dst));
         }
-        FloorError failure = FloorError::budget;
+        PatternError failure = PatternError::budget;
         if (!detail::shade(out, probe.first, start, options.edges, budget, work, failure,
                            [&] { return cancelled(inspect); }))
             return failure;
@@ -978,19 +978,19 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
     }
     out.occupied_tiles = report.placed;
     if (surface != flat->surfaces.size())
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     if (!report.placed)
-        return FloorError::no_projection;
+        return PatternError::no_projection;
     if (inspect && inspect->capture) {
         inspect->probes = std::move(trace.probes);
         inspect->guides = std::move(trace.guides);
     }
     return out;
-} catch (FloorError e) {
+} catch (PatternError e) {
     return e;
 } catch (const Interrupted&) {
-    return FloorError::cancelled;
+    return PatternError::cancelled;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
 } // namespace tectonkit

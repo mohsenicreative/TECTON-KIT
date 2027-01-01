@@ -9,7 +9,7 @@
 #include <limits>
 #include <map>
 #include <string_view>
-#include <tectonkit/generators/grid.hpp>
+#include <tectonkit/generators/panel_grid.hpp>
 #include <utility>
 
 using namespace tectonkit;
@@ -23,7 +23,7 @@ void check(bool passed, int line) {
 #define CHECK(...) check((__VA_ARGS__), __LINE__)
 
 void geometry() {
-    const auto m = std::get<Mesh>(generate_grid({3, 2, 10, 20, 5, 2}));
+    const auto m = std::get<Mesh>(generate_panel_grid({3, 2, 10, 20, 5, 2}));
     CHECK(m.vertices.size() == 48 && m.triangles.size() == 72);
     CHECK(m.vertices[0] == Point{0, 0, 0});
     CHECK(m.vertices[8] == Point{12, 0, 0});
@@ -49,17 +49,18 @@ void geometry() {
 void validation() {
     constexpr auto inf = std::numeric_limits<double>::infinity();
     for (auto value : {0., -1., 0.0001, 1e9, inf, -inf, std::numeric_limits<double>::quiet_NaN()}) {
-        for (auto field :
-             {&GridV1::width_mm, &GridV1::depth_mm, &GridV1::thickness_mm, &GridV1::gap_mm}) {
-            GridV1 g;
+        for (auto field : {&PanelGrid::width_mm, &PanelGrid::depth_mm, &PanelGrid::thickness_mm,
+                           &PanelGrid::gap_mm}) {
+            PanelGrid g;
             g.*field = value;
-            CHECK(std::get<GridError>(generate_grid(g)) == GridError::invalid_input);
+            CHECK(std::get<PanelGridError>(generate_panel_grid(g)) ==
+                  PanelGridError::invalid_input);
         }
     }
-    for (auto g : {GridV1{0, 1}, GridV1{1, 0}})
-        CHECK(std::get<GridError>(generate_grid(g)) == GridError::invalid_input);
+    for (auto g : {PanelGrid{0, 1}, PanelGrid{1, 0}})
+        CHECK(std::get<PanelGridError>(generate_panel_grid(g)) == PanelGridError::invalid_input);
     CHECK(!valid_triangles({}));
-    auto m = std::get<Mesh>(generate_grid({}));
+    auto m = std::get<Mesh>(generate_panel_grid({}));
     m.triangles[0] = {0, 1, 8};
     CHECK(!valid_triangles(m));
     m.triangles[0] = {0, 1, 1};
@@ -73,11 +74,13 @@ void validation() {
 
 void limits() {
     constexpr auto big = std::numeric_limits<std::uint32_t>::max();
-    CHECK(std::get<GridError>(generate_grid({big, big})) == GridError::index_limit);
-    CHECK(std::get<GridError>(generate_grid({2, 1, 1e8})) == GridError::extent_limit);
-    CHECK(std::get<GridError>(generate_grid({2, 1}, 2 * panel_bytes - 1)) == GridError::budget);
-    CHECK(std::holds_alternative<Mesh>(generate_grid({2, 1}, 2 * panel_bytes)));
-    CHECK(std::holds_alternative<Mesh>(generate_grid({1, 1, 1e8, 0.001, 0.001, 0.001})));
+    CHECK(std::get<PanelGridError>(generate_panel_grid({big, big})) == PanelGridError::index_limit);
+    CHECK(std::get<PanelGridError>(generate_panel_grid({2, 1, 1e8})) ==
+          PanelGridError::extent_limit);
+    CHECK(std::get<PanelGridError>(generate_panel_grid({2, 1}, 2 * panel_bytes - 1)) ==
+          PanelGridError::budget);
+    CHECK(std::holds_alternative<Mesh>(generate_panel_grid({2, 1}, 2 * panel_bytes)));
+    CHECK(std::holds_alternative<Mesh>(generate_panel_grid({1, 1, 1e8, 0.001, 0.001, 0.001})));
 }
 } // namespace
 
@@ -92,9 +95,9 @@ int main(int argc, char** argv) {
     else if (suite == "limits")
         limits();
     else if (suite == "determinism") {
-        const GridV1 g{100, 100, 12.3, 5.1, 0.01, 0.2};
-        const auto first = std::get<Mesh>(generate_grid(g));
-        CHECK(first == std::get<Mesh>(generate_grid(g)));
+        const PanelGrid g{100, 100, 12.3, 5.1, 0.01, 0.2};
+        const auto first = std::get<Mesh>(generate_panel_grid(g));
+        CHECK(first == std::get<Mesh>(generate_panel_grid(g)));
     } else
         return EXIT_FAILURE;
 }

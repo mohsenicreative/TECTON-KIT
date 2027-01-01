@@ -348,7 +348,7 @@ int main(int argc, char** argv) {
         d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     });
     if (!designer::edit(plain, {}, capture, 71,
-                        tmp.filePath("out/max2027/plugins/v9/TectonFloor.dlm").toStdWString()) ||
+                        tmp.filePath("out/max2027/plugins/v9/TectonPattern.dlm").toStdWString()) ||
         plain.name != L"Faceted mosaic" ||
         plain.motif.elements.at(0).alternatives.at(0).uv.vertices.size() != 6)
         return 51;

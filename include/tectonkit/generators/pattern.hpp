@@ -48,8 +48,7 @@ struct PanelPattern {
     Openings openings{};
     planar::Boundary projection_mask{}; // Validated projected target perimeter, including holes.
 };
-using FloorV1 = PanelPattern;
-enum class FloorError {
+enum class PatternError {
     invalid_dimensions,
     work_limit,
     budget,
@@ -65,7 +64,7 @@ enum class FloorError {
 struct SurfaceRange : SurfaceData {
     std::size_t first_face = 0;
 };
-struct Floor {
+struct PatternGeometry {
     std::vector<SurfaceRange> surfaces;
     double path_length = 0;
     std::size_t joint_bands = 0;
@@ -79,15 +78,15 @@ struct Floor {
     std::size_t occupied_tiles = 0, discarded_pieces = 0;
 };
 // Finalize only the most recently emitted panel. Source attributes are optional.
-bool finish_surface(Floor&, const SurfaceSettings&, PanelKey, std::size_t first_face,
+bool finish_surface(PatternGeometry&, const SurfaceSettings&, PanelKey, std::size_t first_face,
                     std::size_t first_vertex, Point center, Point edge, Point tangent,
-                    const SurfaceData* source, std::size_t& budget, FloorError& failure);
-using FloorResult = std::variant<Floor, planar::Error, FloorError>;
+                    const SurfaceData* source, std::size_t& budget, PatternError& failure);
+using PatternResult = std::variant<PatternGeometry, planar::Error, PatternError>;
 struct Inspection;
-FloorResult generate_path(const planar::Boundary&, const PanelPattern&, std::size_t budget,
-                          Inspection*);
-[[nodiscard]] FloorResult generate_floor(const planar::Boundary& boundary,
-                                         const PanelPattern& options = {},
-                                         std::size_t payload_budget = 64 * 1024 * 1024,
-                                         Inspection* inspection = nullptr);
+PatternResult generate_path(const planar::Boundary&, const PanelPattern&, std::size_t budget,
+                            Inspection*);
+[[nodiscard]] PatternResult generate_pattern(const planar::Boundary& boundary,
+                                             const PanelPattern& options = {},
+                                             std::size_t payload_budget = 64 * 1024 * 1024,
+                                             Inspection* inspection = nullptr);
 } // namespace tectonkit

@@ -5,7 +5,7 @@
 
 #pragma once
 #include <functional>
-#include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/pattern.hpp>
 #include <tectonkit/generators/placement.hpp>
 namespace tectonkit {
 struct Bounds {
@@ -19,6 +19,6 @@ using MotifVisitor = std::function<bool(const planar::Ring&, PanelKey, const Ele
                                         double elevation)>;
 bool motif_layout(const Motif&, const Lattice&, Bounds, double degrees, const Repeat&,
                   double margin, const MotifVisitor&);
-FloorResult polygon_floor(const planar::Boundary&, const PanelPattern&, std::size_t budget,
-                          Inspection* inspection = nullptr);
+PatternResult polygon_pattern(const planar::Boundary&, const PanelPattern&, std::size_t budget,
+                              Inspection* inspection = nullptr);
 } // namespace tectonkit

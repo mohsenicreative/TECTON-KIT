@@ -14,7 +14,7 @@
     try (
         fileIn ((getFilenamePath (getSourceFileName()))+"..\\..\\scripts\\load-max2027.ms")
         local mm=units.decodeValue "1mm"
-        local makePattern=globalVars.get #TectonFloor
+        local makePattern=globalVars.get #TectonPattern
         local checkBoard=rectangle width:(1000*mm) length:(800*mm)
         local scanMod=makePattern widthMM:95 depthMM:95 gapMM:5 checkPanels:true backgroundChecks:true
         addModifier checkBoard scanMod

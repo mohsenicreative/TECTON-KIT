@@ -8,7 +8,7 @@
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
     local mm = units.decodeValue "1mm"
-    local makePattern = globalVars.get #TectonFloor
+    local makePattern = globalVars.get #TectonPattern
     -- Compare one changed texel against a fresh evaluation in a separate layout.
     local patch=rectangle width:(4000*mm) length:(2500*mm)
     local field=makePattern widthMM:95 depthMM:95 thicknessMM:10 gapMM:5 viewportQuality:0

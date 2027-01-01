@@ -8,7 +8,7 @@
 #include <iparamb2.h>
 #include <max.h>
 #include <simpobj.h>
-#include <tectonkit/generators/grid.hpp>
+#include <tectonkit/generators/panel_grid.hpp>
 #include <units.h>
 
 static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
@@ -16,14 +16,14 @@ static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
 namespace {
 HINSTANCE module;
 const Class_ID gridId(165398483, 1636630749);
-constexpr auto name = L"TectonGrid";
+constexpr auto name = L"TectonPanelGrid";
 enum Field { columns = 0, rows = 1, width = 2, depth = 3, thickness = 4, gap = 5 };
 
 class Descriptor final : public ClassDesc2 {
   public:
     int IsPublic() override { return TRUE; }
     void* Create(BOOL loading) override;
-    const MCHAR* ClassName() override { return L"Tecton Grid"; }
+    const MCHAR* ClassName() override { return L"Tecton Panel Grid"; }
     const MCHAR* NonLocalizedClassName() override { return ClassName(); }
     const MCHAR* InternalName() override { return name; }
     SClass_ID SuperClassID() override { return GEOMOBJECT_CLASS_ID; }
@@ -73,7 +73,7 @@ class Placement final : public CreateMouseCallBack {
     }
 };
 
-class Grid final : public SimpleObject2 {
+class PanelGridObject final : public SimpleObject2 {
     Placement placement;
     bool rebuild(TimeValue t, Interval& valid) {
         int nx{}, ny{};
@@ -92,7 +92,7 @@ class Grid final : public SimpleObject2 {
         const double scale = GetSystemUnitScale(UNITS_MILLIMETERS);
         if (!std::isfinite(scale) || scale <= 0)
             return false;
-        const auto result = tectonkit::generate_grid(
+        const auto result = tectonkit::generate_panel_grid(
             {static_cast<unsigned>(nx), static_cast<unsigned>(ny), w, d, h, spacing});
         const auto* data = std::get_if<tectonkit::Mesh>(&result);
         if (!data)
@@ -140,10 +140,10 @@ class Grid final : public SimpleObject2 {
     }
 
   public:
-    Grid() { descriptor.MakeAutoParamBlocks(this); }
+    PanelGridObject() { descriptor.MakeAutoParamBlocks(this); }
     void DeleteThis() override { delete this; }
     Class_ID ClassID() override { return gridId; }
-    const MCHAR* GetObjectName(bool) const override { return name; }
+    const MCHAR* GetObjectName(bool) const override { return descriptor.ClassName(); }
     CreateMouseCallBack* GetCreateMouseCallBack() override { return &placement; }
     void BeginEditParams(IObjParam* ip, ULONG flags, Animatable* prev) override {
         SimpleObject2::BeginEditParams(ip, flags, prev);
@@ -158,9 +158,9 @@ class Grid final : public SimpleObject2 {
             params.InvalidateUI(pblock2->LastNotifyParamID());
     }
     RefTargetHandle Clone(RemapDir& remap) override {
-        Grid* copy = nullptr;
+        PanelGridObject* copy = nullptr;
         try {
-            copy = new Grid();
+            copy = new PanelGridObject();
             copy->ReplaceReference(0, remap.CloneRef(pblock2));
             copy->MeshInvalid();
             BaseClone(this, copy, remap);
@@ -188,7 +188,7 @@ class Grid final : public SimpleObject2 {
 
 void* Descriptor::Create(BOOL) {
     try {
-        return new Grid();
+        return new PanelGridObject();
     } catch (...) {
         return nullptr;
     }

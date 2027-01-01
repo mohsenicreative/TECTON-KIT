@@ -31,8 +31,8 @@ Ring rect(double x, double y, double w, double h) {
     return {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
 }
 const Boundary room{rect(0, 0, 100, 80)};
-const FloorV1 single{100, 80, 5, 2};
-void verify(const Floor& f, double expected, double h = 5) {
+const PanelPattern single{100, 80, 5, 2};
+void verify(const PatternGeometry& f, double expected, double h = 5) {
     CHECK(valid_triangles(f.mesh));
     CHECK(f.visible.size() == f.mesh.triangles.size());
     std::map<std::pair<unsigned, unsigned>, int> edges;
@@ -61,23 +61,23 @@ void verify(const Floor& f, double expected, double h = 5) {
 }
 void clipping() {
     Boundary l{{{0, 0}, {100, 0}, {100, 30}, {40, 30}, {40, 80}, {0, 80}}};
-    verify(std::get<Floor>(generate_floor(l, single)), 5000);
+    verify(std::get<PatternGeometry>(generate_pattern(l, single)), 5000);
     Boundary b{room[0], rect(10, 10, 20, 30), rect(50, 20, 10, 10)};
-    auto f = std::get<Floor>(generate_floor(b, single));
+    auto f = std::get<PatternGeometry>(generate_pattern(b, single));
     verify(f, 7300);
     CHECK(f.occupied_tiles == 1);
     std::reverse(b[0].begin(), b[0].end());
     std::swap(b[0], b[1]);
-    CHECK(std::get<Floor>(generate_floor(b, single)).mesh == f.mesh);
+    CHECK(std::get<PatternGeometry>(generate_pattern(b, single)).mesh == f.mesh);
     // A vertical opening splits the middle tile into two disconnected pieces.
     Boundary split{room[0], rect(20, 25, 60, 30)};
-    verify(std::get<Floor>(generate_floor(split, {32, 80, 5, 2})), 8000 - 320 - 1680);
-    verify(std::get<Floor>(generate_floor({rect(-75, -50, 55, 60)}, single)), 3300);
+    verify(std::get<PatternGeometry>(generate_pattern(split, {32, 80, 5, 2})), 8000 - 320 - 1680);
+    verify(std::get<PatternGeometry>(generate_pattern({rect(-75, -50, 55, 60)}, single)), 3300);
     Boundary aligned{room[0], rect(34, 10, 32, 60)};
-    verify(std::get<Floor>(generate_floor(aligned, {32, 80, 5, 2})), 5760);
+    verify(std::get<PatternGeometry>(generate_pattern(aligned, {32, 80, 5, 2})), 5760);
 }
 void invalid() {
-    auto rejects = [](Boundary b, Error e) { CHECK(std::get<Error>(generate_floor(b)) == e); };
+    auto rejects = [](Boundary b, Error e) { CHECK(std::get<Error>(generate_pattern(b)) == e); };
     rejects({}, Error::invalid_ring);
     CHECK(std::get<Error>(decompose({{{0, 0}, {2, 0}, {3, 4}, {0, 4}}})) == Error::non_orthogonal);
     rejects({rect(0, 0, 0.01, 20)}, Error::invalid_ring);
@@ -90,30 +90,31 @@ void invalid() {
     rejects({rect(NAN, 0, 2, 2)}, Error::limit);
     for (double bad :
          {0., -2., 0.09, 10001., static_cast<double>(NAN), static_cast<double>(INFINITY)})
-        CHECK(std::get<FloorError>(generate_floor(room, {10, 20, 3, bad})) ==
-              FloorError::invalid_dimensions);
+        CHECK(std::get<PatternError>(generate_pattern(room, {10, 20, 3, bad})) ==
+              PatternError::invalid_dimensions);
 }
 void pattern() {
     PanelPattern cuts{30, 80, 5, 2, false, 0, 0, 4};
-    verify(std::get<Floor>(generate_floor(room, cuts)), 94 * 80);
+    verify(std::get<PatternGeometry>(generate_pattern(room, cuts)), 94 * 80);
     cuts.minimum_cut_mm = 4.1;
-    auto trimmed = std::get<Floor>(generate_floor(room, cuts));
+    auto trimmed = std::get<PatternGeometry>(generate_pattern(room, cuts));
     CHECK(trimmed.discarded_pieces == 1 && trimmed.occupied_tiles == 3);
     verify(trimmed, 90 * 80);
     // Only the 5 mm remnant below the hole fails. Both side pieces
     // survive because each is a single connected panel.
     Boundary split{room[0], rect(20, 5, 60, 30)};
-    auto pieces = std::get<Floor>(generate_floor(split, {32, 80, 5, 2, false, 0, 0, 10}));
+    auto pieces =
+        std::get<PatternGeometry>(generate_pattern(split, {32, 80, 5, 2, false, 0, 0, 10}));
     CHECK(pieces.discarded_pieces == 1 && pieces.occupied_tiles == 3);
     verify(pieces, 96 * 80 - 56 * 30 - 32 * 5);
     cuts.minimum_cut_mm = 31;
-    CHECK(std::get<FloorError>(generate_floor(room, cuts)) == FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern(room, cuts)) == PatternError::empty);
     for (double bad : {-1.0, 10001.0, double(NAN), double(INFINITY)})
-        CHECK(std::get<FloorError>(generate_floor(room, {30, 80, 5, 2, false, 0, 0, bad})) ==
-              FloorError::invalid_dimensions);
+        CHECK(std::get<PatternError>(generate_pattern(room, {30, 80, 5, 2, false, 0, 0, bad})) ==
+              PatternError::invalid_dimensions);
     for (double bad : {-100001.0, 100001.0, double(NAN), double(INFINITY)})
-        CHECK(std::get<FloorError>(generate_floor(room, {30, 80, 5, 2, false, bad})) ==
-              FloorError::invalid_dimensions);
+        CHECK(std::get<PatternError>(generate_pattern(room, {30, 80, 5, 2, false, bad})) ==
+              PatternError::invalid_dimensions);
     for (int u = -16; u <= 16; u += 4)
         for (int v = -19; v <= 19; v += 3) {
             PanelPattern p{10, 6, 5, 2, true, double(u), double(v)};
@@ -123,19 +124,19 @@ void pattern() {
                 for (int x = 0; x < 100; ++x)
                     if (mod(y - v, 8) < 6 && mod(x - u + (mod(y - v, 16) >= 8 ? 6 : 0), 12) < 10)
                         ++area;
-            auto a = std::get<Floor>(generate_floor(room, p));
+            auto a = std::get<PatternGeometry>(generate_pattern(room, p));
             verify(a, area);
             p.origin_u_mm += 12;
             p.origin_v_mm -= 16;
-            CHECK(std::get<Floor>(generate_floor(room, p)).mesh == a.mesh);
+            CHECK(std::get<PatternGeometry>(generate_pattern(room, p)).mesh == a.mesh);
         }
-    const FloorV1 g{30, 39, 5, 2, true};
-    const auto f = std::get<Floor>(generate_floor(room, g));
+    const PanelPattern g{30, 39, 5, 2, true};
+    const auto f = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(f.occupied_tiles == 8);
     verify(f, 188 * 39);
     CHECK(f.mesh.vertices[32] == Point{0, 41, 0});
     CHECK(f.mesh.vertices[34].x == 14);
-    CHECK(f.mesh == std::get<Floor>(generate_floor(room, g)).mesh);
+    CHECK(f.mesh == std::get<PatternGeometry>(generate_pattern(room, g)).mesh);
     // Independent integer sampling oracle for aligned and staggered layouts.
     for (int width = 3; width < 20; ++width) {
         for (bool offset : {false, true}) {
@@ -149,33 +150,33 @@ void pattern() {
                     if (y % 8 < 6 && (half + shift) % (2 * (width + 2)) < 2 * width)
                         ++area;
                 }
-            verify(std::get<Floor>(generate_floor(b, {double(width), 6, 5, 2, offset})),
+            verify(std::get<PatternGeometry>(generate_pattern(b, {double(width), 6, 5, 2, offset})),
                    area / 2.0);
         }
     }
 }
 void distribution() {
     PanelPattern p{30, 18, 5, 2, true};
-    const auto legacy = std::get<Floor>(generate_floor(room, p));
+    const auto legacy = std::get<PatternGeometry>(generate_pattern(room, p));
     auto& dist = p.distribution;
     dist.pattern = PatternId::half;
     p.stagger = false;
-    CHECK(std::get<Floor>(generate_floor(room, p)).mesh == legacy.mesh);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, p)).mesh == legacy.mesh);
     CHECK(row_shift(PatternId::third, 0, -1, 320) == 213);
     CHECK(row_shift(PatternId::third, 0, 1, 320) == 106);
     CHECK(row_shift(PatternId::third, 0, 3, 320) == 0);
     dist.pattern = PatternId::third;
     // 30+30+30+4, 19.4+30+30+14.6, 8.7+30+30+25.3, then repeat.
-    const auto thirds = std::get<Floor>(generate_floor(room, p));
+    const auto thirds = std::get<PatternGeometry>(generate_pattern(room, p));
     verify(thirds, 4 * 94 * 18);
     CHECK(thirds.mesh.vertices.at(34) == Point{19.4, 20, 0});
     CHECK(thirds.mesh.vertices.at(66) == Point{8.7, 40, 0});
     dist.pattern = PatternId::random_rows;
     dist.seed = 73;
-    auto rows = std::get<Floor>(generate_floor(room, p));
-    CHECK(rows.mesh == std::get<Floor>(generate_floor(room, p)).mesh);
+    auto rows = std::get<PatternGeometry>(generate_pattern(room, p));
+    CHECK(rows.mesh == std::get<PatternGeometry>(generate_pattern(room, p)).mesh);
     dist.seed = 74;
-    CHECK(!(rows.mesh == std::get<Floor>(generate_floor(room, p)).mesh));
+    CHECK(!(rows.mesh == std::get<PatternGeometry>(generate_pattern(room, p)).mesh));
     p = {8, 6, 5, 2};
     dist = {PatternId::aligned, 42, 50, 80};
     // Lock signed-key behavior for saved seeds across compiler builds.
@@ -184,7 +185,7 @@ void distribution() {
     const auto below = sample_panel(dist, {-3, -2}, 50);
     CHECK(left.present && left.height == 12 && !below.present && below.height == 31);
     CHECK(sample_panel({PatternId::aligned, 42, 100, 100}, {-3, 2}, 1).height == 1);
-    auto distributed = std::get<Floor>(generate_floor(room, p));
+    auto distributed = std::get<PatternGeometry>(generate_pattern(room, p));
     std::size_t count = 0;
     for (int y = 0; y < 10; ++y)
         for (int x = 0; x < 10; ++x) {
@@ -201,18 +202,19 @@ void distribution() {
             ++count;
         }
     CHECK(count > 20 && count < 80 && distributed.occupied_tiles == count);
-    CHECK(distributed.mesh == std::get<Floor>(generate_floor(room, p)).mesh);
+    CHECK(distributed.mesh == std::get<PatternGeometry>(generate_pattern(room, p)).mesh);
     dist.height_variation_percent = 0;
-    verify(std::get<Floor>(generate_floor(room, p)), static_cast<double>(count) * 48);
+    verify(std::get<PatternGeometry>(generate_pattern(room, p)), static_cast<double>(count) * 48);
     dist.density_percent = 0;
-    CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern(room, p)) == PatternError::empty);
     for (auto bad :
          {Distribution{PatternId(21)}, Distribution{PatternId(-2)},
           Distribution{PatternId::half, -1}, Distribution{PatternId::half, 1000001},
           Distribution{PatternId::half, 0, 101}, Distribution{PatternId::half, 0, -1},
           Distribution{PatternId::half, 0, 50, 101}, Distribution{PatternId::half, 0, 50, -1}}) {
         dist = bad;
-        CHECK(std::get<FloorError>(generate_floor(room, p)) == FloorError::invalid_dimensions);
+        CHECK(std::get<PatternError>(generate_pattern(room, p)) ==
+              PatternError::invalid_dimensions);
     }
 }
 void expanded() {
@@ -220,20 +222,20 @@ void expanded() {
     auto& dist = p.distribution;
     dist.pattern = PatternId::checker;
     Boundary b{rect(0, 0, 40, 40)};
-    auto checkers = std::get<Floor>(generate_floor(b, p));
+    auto checkers = std::get<PatternGeometry>(generate_pattern(b, p));
     CHECK(checkers.occupied_tiles == 4);
     verify(checkers, 4 * 18 * 8);
     CHECK(checkers.mesh.vertices[8] == Point{20, 10, 0});
     dist.pattern = PatternId::basket;
-    auto weave = std::get<Floor>(generate_floor(b, p));
+    auto weave = std::get<PatternGeometry>(generate_pattern(b, p));
     CHECK(weave.occupied_tiles == 8);
     verify(weave, 8 * 18 * 8);
     CHECK(weave.mesh.vertices[2] == Point{18, 0, 0});
     CHECK(weave.mesh.vertices[18] == Point{28, 0, 0});
     b.push_back(rect(3, 3, 4, 4));
-    verify(std::get<Floor>(generate_floor(b, p)), 8 * 18 * 8 - 16);
+    verify(std::get<PatternGeometry>(generate_pattern(b, p)), 8 * 18 * 8 - 16);
     p.origin_u_mm = -20;
-    auto opposite = std::get<Floor>(generate_floor(b, p));
+    auto opposite = std::get<PatternGeometry>(generate_pattern(b, p));
     verify(opposite, 8 * 18 * 8 - 16);
     CHECK(opposite.mesh != weave.mesh);
     p.origin_u_mm = 0;
@@ -243,7 +245,7 @@ void expanded() {
     CHECK(row_shift(PatternId::zigzag, 0, 2, 200) == 133);
     CHECK(row_shift(PatternId::zigzag, 0, 3, 200) == 66);
 }
-double area(const Floor& f) {
+double area(const PatternGeometry& f) {
     double total = 0;
     for (auto [i, j, k] : f.mesh.triangles) {
         auto a = f.mesh.vertices[i], b = f.mesh.vertices[j], c = f.mesh.vertices[k];
@@ -282,48 +284,49 @@ void polygon() {
     split.minimum_cut_mm = 10;
     // Endpoints of the sloped hole leave the middle board split into two strips.
     Boundary cut{room.front(), {{20, 5}, {80, 5}, {80, 35}, {20, 36}}};
-    const auto pieces = std::get<Floor>(generate_floor(cut, split));
+    const auto pieces = std::get<PatternGeometry>(generate_pattern(cut, split));
     CHECK(pieces.discarded_pieces == 1 && pieces.occupied_tiles == 3);
     verify(pieces, 96 * 80 - 56 * 30.5 - 32 * 5);
 
     Boundary concave{{{0, 0}, {100, 0}, {100, 80}, {50, 50}, {0, 80}},
                      {{20, 20}, {40, 20}, {30, 40}}};
-    auto f = std::get<Floor>(generate_floor(concave, single));
+    auto f = std::get<PatternGeometry>(generate_pattern(concave, single));
     verify(f, 6300);
     std::reverse(concave[0].begin(), concave[0].end());
     std::swap(concave[0], concave[1]);
-    CHECK(std::get<Floor>(generate_floor(concave, single)).mesh == f.mesh);
-    verify(std::get<Floor>(generate_floor({{{0, 0}, {30, 40}, {80, 0}}}, single)), 1600);
-    CHECK(std::get<Error>(generate_floor({{{0, 0}, {40, 40}, {40, 0}, {0, 40}}})) ==
+    CHECK(std::get<PatternGeometry>(generate_pattern(concave, single)).mesh == f.mesh);
+    verify(std::get<PatternGeometry>(generate_pattern({{{0, 0}, {30, 40}, {80, 0}}}, single)),
+           1600);
+    CHECK(std::get<Error>(generate_pattern({{{0, 0}, {40, 40}, {40, 0}, {0, 40}}})) ==
           Error::intersection);
-    CHECK(std::get<Error>(generate_floor({room.front(), {{50, 10}, {90, 20}, {100, 30}}})) ==
+    CHECK(std::get<Error>(generate_pattern({room.front(), {{50, 10}, {90, 20}, {100, 30}}})) ==
           Error::intersection);
     PanelPattern g{18, 8, 5, 1, false, 2, -3};
     for (int id = 0; id < 20; ++id) {
         g.distribution.pattern = PatternId(id);
         for (double angle : {0., 15.5, -32., 45., 90., 177.25}) {
             g.angle_degrees = angle;
-            auto result = generate_floor(concave, g);
-            if (!std::holds_alternative<Floor>(result))
+            auto result = generate_pattern(concave, g);
+            if (!std::holds_alternative<PatternGeometry>(result))
                 std::cerr << "Pattern " << id << " angle " << angle << " failed\n";
-            CHECK(std::holds_alternative<Floor>(result));
-            auto& panels = std::get<Floor>(result);
+            CHECK(std::holds_alternative<PatternGeometry>(result));
+            auto& panels = std::get<PatternGeometry>(result);
             const double measured = area(panels);
             CHECK(measured > 2000 && measured < 6300);
             verify(panels, measured);
             g.angle_degrees += 360;
-            CHECK(std::get<Floor>(generate_floor(concave, g)).mesh == panels.mesh);
+            CHECK(std::get<PatternGeometry>(generate_pattern(concave, g)).mesh == panels.mesh);
         }
     }
     g.angle_degrees = NAN;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
     g.angle_degrees = 12;
-    CHECK(std::get<FloorError>(generate_floor(room, g, 1)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 1)) == PatternError::budget);
     g.distribution.pattern = PatternId::diagonal;
-    auto diagonal = std::get<Floor>(generate_floor(room, g));
+    auto diagonal = std::get<PatternGeometry>(generate_pattern(room, g));
     g.angle_degrees += 45;
     g.distribution.pattern = PatternId::aligned;
-    CHECK(std::get<Floor>(generate_floor(room, g)).mesh == diagonal.mesh);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).mesh == diagonal.mesh);
     // A large footprint averages the narrow joint losses and catches
     // duplicated or missing courses independent of triangle winding.
     for (int id = 8; id < 20; ++id) {
@@ -331,12 +334,12 @@ void polygon() {
         g.width_mm = 60;
         g.depth_mm = 20;
         g.gap_mm = 0.1;
-        auto full = std::get<Floor>(generate_floor({rect(-200, -200, 400, 400)}, g));
+        auto full = std::get<PatternGeometry>(generate_pattern({rect(-200, -200, 400, 400)}, g));
         CHECK(area(full) > (id >= 18 ? 156000 : 157000) && area(full) < 160000);
     }
 }
 // Independent closed-solid check, including collapsed silhouette edges and vertical cuts.
-double solid(const Floor& f) {
+double solid(const PatternGeometry& f) {
     CHECK(valid_triangles(f.mesh));
     CHECK(f.visible.size() == f.mesh.triangles.size());
     std::map<std::pair<unsigned, unsigned>, int> edges;
@@ -361,19 +364,19 @@ void openings() {
     auto g = single;
     auto& o = g.openings;
     o.cuts = {{CutKind::door, 10, 0, 20, 45, {}}, {CutKind::window, 45, 20, 25, 30, {}}};
-    verify(std::get<Floor>(generate_floor(room, g)), 8000 - 900 - 750);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 8000 - 900 - 750);
     o.border = 2;
     o.clearance = 1;
-    verify(std::get<Floor>(generate_floor(room, g)), 96 * 76 - 22 * 44 - 27 * 32);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 96 * 76 - 22 * 44 - 27 * 32);
     auto reversed = room;
     std::reverse(reversed.front().begin(), reversed.front().end());
-    verify(std::get<Floor>(generate_floor(reversed, g)), 96 * 76 - 22 * 44 - 27 * 32);
+    verify(std::get<PatternGeometry>(generate_pattern(reversed, g)), 96 * 76 - 22 * 44 - 27 * 32);
     o.clearance = 0;
     o.border = 0;
     o.cuts.push_back({CutKind::spline, 78, 10, 1, 1, {{-1, 2}, {9, 2}, {4, 12}}});
-    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 6300 * 5) < 1e-5);
+    CHECK(std::abs(solid(std::get<PatternGeometry>(generate_pattern(room, g))) - 6300 * 5) < 1e-5);
     auto invalid = [&] {
-        return std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_openings;
+        return std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_openings;
     };
     o.cuts.back().u = 50;
     o.cuts.back().v = 25;
@@ -392,7 +395,7 @@ void openings() {
     CHECK(invalid());
     o.cuts.clear();
     o.clearance = 2;
-    verify(std::get<Floor>(generate_floor({rect(20, 20, 10, 20), room.front()}, g)),
+    verify(std::get<PatternGeometry>(generate_pattern({rect(20, 20, 10, 20), room.front()}, g)),
            8000 - 14 * 24);
     o.clearance = 0;
     o.cuts = {{CutKind::spline, 15, 12, 1, 1, {{0, 0}, {10, 10}, {0, 10}, {10, 0}}}};
@@ -402,26 +405,27 @@ void openings() {
     o.cuts = {{CutKind::window, 100, 10, 1, 1, {}}};
     CHECK(invalid());
     o.cuts = {{CutKind::door, 60, 0, 10, 15, {}}, {CutKind::door, 10, 0, 10, 20, {}}};
-    verify(std::get<Floor>(generate_floor(room, g)), 8000 - 150 - 200);
-    CHECK(std::get<FloorError>(generate_floor(room, g, 1)) == FloorError::budget);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 8000 - 150 - 200);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 1)) == PatternError::budget);
     o.cuts = {{CutKind::window, 35, 20, 30, 30, {}}};
     g.path.enabled = true;
     g.path.height = 80;
-    auto bent = std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g));
+    auto bent = std::get<PatternGeometry>(generate_pattern({{{0, 0}, {50, 0}, {50, 50}}}, g));
     CHECK(std::abs(solid(bent) - 7100 * 5) < 1e-4);
     CHECK(bent.mesh.vertices ==
-          std::get<Floor>(generate_floor({{{0, 0}, {50, 0}, {50, 50}}}, g)).mesh.vertices);
+          std::get<PatternGeometry>(generate_pattern({{{0, 0}, {50, 0}, {50, 50}}}, g))
+              .mesh.vertices);
 }
 void continuity_tests() {
     auto stepped = single;
     Boundary wallOutline{{{0, 0}, {50, 0}, {50, 10}, {75, 10}, {100, 10}, {100, 80}, {0, 80}}};
     stepped.openings.cuts = {{CutKind::door, 60, 0, 30, 45, {}}};
-    verify(std::get<Floor>(generate_floor(wallOutline, stepped)), 7500 - 30 * 35);
+    verify(std::get<PatternGeometry>(generate_pattern(wallOutline, stepped)), 7500 - 30 * 35);
     std::reverse(wallOutline.front().begin(), wallOutline.front().end());
-    verify(std::get<Floor>(generate_floor(wallOutline, stepped)), 7500 - 30 * 35);
+    verify(std::get<PatternGeometry>(generate_pattern(wallOutline, stepped)), 7500 - 30 * 35);
     stepped.openings.cuts.front().u = 40;
-    CHECK(std::get<FloorError>(generate_floor(wallOutline, stepped)) ==
-          FloorError::invalid_openings);
+    CHECK(std::get<PatternError>(generate_pattern(wallOutline, stepped)) ==
+          PatternError::invalid_openings);
     // A 400 mm closed loop has 398 mm of developed wall and a 2 mm seam.
     auto g = single;
     g.width_mm = 500;
@@ -441,9 +445,9 @@ void continuity_tests() {
         double firstVolume = 0;
         for (double seam : {0., 12.5, 25., 100.}) {
             g.path.seam = seam;
-            auto result = generate_floor(loop, g);
-            CHECK(std::holds_alternative<Floor>(result));
-            auto volume = solid(std::get<Floor>(result));
+            auto result = generate_pattern(loop, g);
+            CHECK(std::holds_alternative<PatternGeometry>(result));
+            auto volume = solid(std::get<PatternGeometry>(result));
             // The sloping head becomes a nonplanar quad at a miter. Check the
             // exact area before sweep and rotational invariance afterwards.
             if (!sloped)
@@ -476,7 +480,7 @@ void continuity_tests() {
     cuts = {{CutKind::window, 380, 20, 45, 30, {}}};
     cuts.push_back({CutKind::window, 10, 25, 10, 20, {}});
     auto invalid = [&] {
-        CHECK(std::get<FloorError>(generate_floor(loop, g)) == FloorError::invalid_openings);
+        CHECK(std::get<PatternError>(generate_pattern(loop, g)) == PatternError::invalid_openings);
     };
     invalid();
     cuts = {{CutKind::door, 375, 0, 400, 40, {}}};
@@ -510,19 +514,19 @@ void continuity_tests() {
         return conform({}, sheet, target, cfg, report, 64u << 20, nullptr, &cache);
     };
     auto wall = render();
-    CHECK(std::holds_alternative<Floor>(wall));
-    auto& part = std::get<Floor>(wall);
+    CHECK(std::holds_alternative<PatternGeometry>(wall));
+    auto& part = std::get<PatternGeometry>(wall);
     CHECK(report.placed == 1 && solid(part) > 0 && part.surfaces.size() == 1);
     for (int channel : {0, 3})
         CHECK(part.surfaces[0].map(channel).triangles.size() == part.mesh.triangles.size());
-    CHECK(std::get<Floor>(render()).mesh == part.mesh && report.reused);
+    CHECK(std::get<PatternGeometry>(render()).mesh == part.mesh && report.reused);
 
     // A centered sample on a 3:4 ridge must lie on both offset planes.
     target = {{{{0, 0, 0}, {50, 0, 37.5}, {100, 0, 0}, {0, 80, 0}, {50, 80, 37.5}, {100, 80, 0}},
                {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}}},
               {}};
     sheet.width_mm = 125;
-    auto roof = std::get<Floor>(render());
+    auto roof = std::get<PatternGeometry>(render());
     CHECK(solid(roof) > 0);
     bool crest = false;
     for (auto p : roof.mesh.vertices)
@@ -539,7 +543,7 @@ void continuity_tests() {
     target.mesh.vertices[4] = {50, 80, 0};
     target.mesh.vertices[2] = {0, 0, 1};
     target.mesh.vertices[5] = {0, 80, 1};
-    CHECK(std::holds_alternative<Floor>(render()));
+    CHECK(std::holds_alternative<PatternGeometry>(render()));
     CHECK(!report.problem_folds.empty());
     cfg.diagnostics = false;
     CHECK(report.corner_fallbacks > 0 && report.corner_samples == report.corner_fallbacks &&
@@ -548,7 +552,7 @@ void continuity_tests() {
     target.mesh.vertices[4] = {30, 80, 22.5};
     target.mesh.vertices[2] = {100, 0, -30};
     target.mesh.vertices[5] = {100, 80, -30};
-    auto cut = std::get<Floor>(render());
+    auto cut = std::get<PatternGeometry>(render());
     CHECK(solid(cut) > 0 && cut.mesh.triangles.size() > 12);
     bool ridge = false;
     for (auto tri : cut.mesh.triangles) {
@@ -592,19 +596,19 @@ void continuity_tests() {
         double x = slope ? 107.5 : (v.x > 0 ? 37.5 : 0);
         v = {.8 * x - .6 * v.y, .6 * x + .8 * v.y, slope ? -52.5 : 0};
     }
-    auto diagonal = std::get<Floor>(render());
+    auto diagonal = std::get<PatternGeometry>(render());
     CHECK(solid(diagonal) > 0);
     bool raised = false;
     for (auto v : diagonal.mesh.vertices)
         if (std::abs(.8 * v.x + .6 * v.y - (37.5 + 5. / 3)) < 1e-6 && std::abs(v.z - 5) < 1e-6)
             raised = true;
     CHECK(raised);
-    CHECK(std::get<Floor>(render()).mesh == diagonal.mesh && report.reused);
+    CHECK(std::get<PatternGeometry>(render()).mesh == diagonal.mesh && report.reused);
     // Orthogonal planes meet at the origin, with distinct boundary rays.
     target = {{{{0, 0, 0}, {80, 0, 0}, {0, 80, 0}, {0, 0, 80}, {60, 0, 40}},
                {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}}},
               {}};
-    auto corner = std::get<Floor>(render());
+    auto corner = std::get<PatternGeometry>(render());
     CHECK(report.corner_samples > 0 && report.corner_fallbacks == 0 &&
           report.max_corner_error_mm < 1e-6);
     CHECK(std::any_of(corner.mesh.vertices.begin(), corner.mesh.vertices.end(), [](auto v) {
@@ -613,7 +617,7 @@ void continuity_tests() {
     cfg.subdivisions = 0;
     target.mesh.vertices.push_back({60, -40, 40});
     target.mesh.triangles.push_back({0, 4, 5});
-    auto four = std::get<Floor>(render());
+    auto four = std::get<PatternGeometry>(render());
     CHECK(solid(four) > 0);
     CHECK(report.corner_samples > 0 && report.corner_fallbacks == 0 &&
           report.max_corner_error_mm > 1);
@@ -637,19 +641,19 @@ void continuity_tests() {
           {80, 80, 0}},
          {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 5}, {1, 6, 7}, {1, 7, 2}, {3, 8, 9}, {3, 9, 4}}},
         {}};
-    auto lower = [](const Floor& floor) {
+    auto lower = [](const PatternGeometry& geometryResult) {
         std::vector<std::array<int, 3>> result;
-        for (auto v : floor.mesh.vertices)
+        for (auto v : geometryResult.mesh.vertices)
             if (v.y < 19.999)
                 result.push_back({int(std::round(v.x * 100)), int(std::round(v.y * 100)),
                                   int(std::round(v.z * 100))});
         std::sort(result.begin(), result.end());
         return result;
     };
-    auto reference = lower(std::get<Floor>(render()));
+    auto reference = lower(std::get<PatternGeometry>(render()));
     target.mesh.vertices[8] = {40, 40, 40};
     target.mesh.vertices[9] = {40, 80, 40};
-    auto tab = std::get<Floor>(render());
+    auto tab = std::get<PatternGeometry>(render());
     CHECK(!reference.empty() && lower(tab) == reference && solid(tab) > 0);
     cfg.subdivisions = 2;
     target = original;
@@ -658,7 +662,7 @@ void continuity_tests() {
     target = {{{{0, 0, 0}, {62.5, 0, 0}, {125, 0, 0}, {0, 80, 0}, {62.5, 80, 0}, {125, 80, 0}},
                {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}}},
               {}};
-    auto flat = std::get<Floor>(render());
+    auto flat = std::get<PatternGeometry>(render());
     CHECK(flat.mesh != roof.mesh && flat.surfaces.size() == 1);
     for (int channel : {0, 3})
         CHECK(flat.surfaces.front().map(channel) == roof.surfaces.front().map(channel));
@@ -666,11 +670,11 @@ void continuity_tests() {
     target = {{{{0, 0, 0}, {100, 0, 0}, {0, 100, 0}, {10, 10, 10}, {20, 10, 10}, {10, 20, 10}},
                {{0, 1, 2}, {3, 4, 5}}},
               {}};
-    CHECK(std::get<FloorError>(render()) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(render()) == PatternError::invalid_target);
     CHECK(report.overlap_a == 1 && report.overlap_b == 2 && cache == saved);
     target.selected = {1, 0};
     cfg.selected = true;
-    CHECK(std::holds_alternative<Floor>(render()) && !report.overlap_a);
+    CHECK(std::holds_alternative<PatternGeometry>(render()) && !report.overlap_a);
 }
 void direct_tests() {
     TargetMesh t{{{{0, 0, 0}, {100, 0, 0}, {100, 80, 0}, {0, 80, 0}}, {{0, 1, 2}, {0, 2, 3}}},
@@ -688,8 +692,8 @@ void direct_tests() {
     p.subdivisions = 3;
     auto run = [&](Boundary domain = Boundary{}) {
         auto result = conform(domain, g, t, p, r, 64 * 1024 * 1024, nullptr, &cache);
-        CHECK(std::holds_alternative<Floor>(result));
-        return std::get<Floor>(std::move(result));
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        return std::get<PatternGeometry>(std::move(result));
     };
     auto near = [](double a, double b) { return std::abs(a - b) < .001; };
     auto tri = run();
@@ -703,8 +707,8 @@ void direct_tests() {
     int checks = 0;
     exec.poll = [&] { return ++checks == 2; };
     t.selected[1] = 1;
-    CHECK(std::get<FloorError>(conform({}, g, t, p, r, 64000000, &monitor, &cache)) ==
-          FloorError::cancelled);
+    CHECK(std::get<PatternError>(conform({}, g, t, p, r, 64000000, &monitor, &cache)) ==
+          PatternError::cancelled);
     CHECK(cache == previous);
     t.selected[1] = 0;
     p.exact = true;
@@ -721,7 +725,7 @@ void direct_tests() {
     p.tolerance = 100;
     CHECK(solid(run()) > 0 && r.refined == 0 && r.reused);
     p.preserve = true;
-    CHECK(std::get<FloorError>(conform({}, g, t, p, r)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(conform({}, g, t, p, r)) == PatternError::invalid_target);
     t = planarTarget;
     t.mesh.vertices[1].z = t.mesh.vertices[2].z = 30;
     p.align = true;
@@ -772,18 +776,18 @@ void direct_tests() {
     CHECK(near(solid(run()), 4000));
     t.mesh.triangles.push_back(t.mesh.triangles[0]);
     t.selected.push_back(1);
-    CHECK(std::get<FloorError>(conform({}, g, t, p, r)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(conform({}, g, t, p, r)) == PatternError::invalid_target);
     t.mesh.triangles.pop_back();
     t.selected.pop_back();
     p.exact = false;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection);
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::no_projection);
     CHECK(r.marks.size() == 1 && r.marks[0].state == Coverage::missed);
     auto badMask = single;
     badMask.clip_after = true;
     badMask.projection_mask.emplace_back();
-    CHECK(std::get<FloorError>(generate_floor(room, badMask)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(generate_pattern(room, badMask)) == PatternError::invalid_target);
     badMask.projection_mask = {{{0, 0}, {1, 0}, {0, 1e30}}};
-    CHECK(std::get<FloorError>(generate_floor(room, badMask)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(generate_pattern(room, badMask)) == PatternError::invalid_target);
     // Compare the intersection of two sloping edges with its integral.
     // The target rises from zero, the layout falls to zero. Their crossing
     // must create a sweep column even when neither input has a knot there.
@@ -809,8 +813,8 @@ void projection_tests() {
     auto g = single;
     auto run = [&]() {
         auto result = conform(room, g, t, p, r);
-        CHECK(std::holds_alternative<Floor>(result));
-        return std::get<Floor>(std::move(result));
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        return std::get<PatternGeometry>(std::move(result));
     };
     auto rigid = run();
     CHECK(r.placed == 1 && r.faces == 2 && r.multiple == 0);
@@ -835,7 +839,7 @@ void projection_tests() {
     p.align = false;
     CHECK(std::abs(solid(run()) - 40000) < 1e-5);
     p.selected = true;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection &&
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::no_projection &&
           r.missed == 1);
     g.width_mm = 49;
     g.depth_mm = 39;
@@ -844,7 +848,7 @@ void projection_tests() {
     CHECK(r.placed > 0 && r.missed > 0 && r.placed + r.missed == 4);
     CHECK(subset.surfaces.size() == r.placed);
     p.distance = 1;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::no_projection &&
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::no_projection &&
           r.distant > 0);
     p = {};
     t.mesh.vertices.insert(t.mesh.vertices.end(),
@@ -855,11 +859,11 @@ void projection_tests() {
     for (auto v : near.mesh.vertices)
         CHECK(v.z <= 1e-6 && v.z >= -5.00001);
     p.subdivisions = 4;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::invalid_target);
     p = {};
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r, 1)) == FloorError::budget);
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r, 1)) == PatternError::budget);
     t.mesh.triangles.front()[0] = 99;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::invalid_target);
 
     // Curved strip with more than one BVH level, a crest inside a single panel,
     // a UV seam and multiple refinement levels.
@@ -881,8 +885,8 @@ void projection_tests() {
     p.align = false;
     Inspection trace;
     auto projected = conform(room, g, t, p, r, 64 * 1024 * 1024, &trace);
-    CHECK(std::holds_alternative<Floor>(projected));
-    auto& arch = std::get<Floor>(projected);
+    CHECK(std::holds_alternative<PatternGeometry>(projected));
+    auto& arch = std::get<PatternGeometry>(projected);
     CHECK(r.faces == 32 && r.placed == 1 && r.multiple == 0);
     CHECK(trace.probes.size() == 1 && trace.probes[0].end == 768);
     CHECK(arch.surfaces.front().uv.triangles.size() == 768);
@@ -899,11 +903,11 @@ void projection_tests() {
     CHECK(run().mesh != aligned.mesh);
     p.selected = true;
     t.selected.resize(32);
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target &&
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::invalid_target &&
           r.faces == 0);
     g.path.enabled = true;
     p.selected = false;
-    CHECK(std::get<FloorError>(conform(room, g, t, p, r)) == FloorError::invalid_target);
+    CHECK(std::get<PatternError>(conform(room, g, t, p, r)) == PatternError::invalid_target);
 }
 void bending() {
     Boundary elbow{{{0, 0}, {50, 0}, {50, 50}}};
@@ -911,9 +915,9 @@ void bending() {
     g.path.enabled = true;
     g.path.height = 80;
     auto run = [&](const Boundary& path) {
-        auto result = generate_floor(path, g);
-        CHECK(std::holds_alternative<Floor>(result));
-        auto output = std::get<Floor>(std::move(result));
+        auto result = generate_pattern(path, g);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        auto output = std::get<PatternGeometry>(std::move(result));
         CHECK(solid(output) > 0);
         return output;
     };
@@ -1004,12 +1008,12 @@ void bending() {
     g.width_mm = 220;
     for (double seam : {0., .5, 12.5, 50., 99.5, 100.}) {
         g.path.seam = seam;
-        auto loopFloor = run(loop);
-        CHECK(near(solid(loopFloor), (200 - 8 * trim - (seam == 12.5 ? 2 : 0)) * 80 * 5));
+        auto loopPattern = run(loop);
+        CHECK(near(solid(loopPattern), (200 - 8 * trim - (seam == 12.5 ? 2 : 0)) * 80 * 5));
     }
     g.path.closed = false;
     g.path.split_angle = 0;
-    CHECK(std::get<FloorError>(generate_floor(elbow, g)) == FloorError::invalid_path);
+    CHECK(std::get<PatternError>(generate_pattern(elbow, g)) == PatternError::invalid_path);
     g.path.split_angle = 35;
     g.path.corner_gap = -1;
     CHECK(!g.path.valid());
@@ -1017,7 +1021,7 @@ void bending() {
     g.path.bend = Bend(3);
     CHECK(!g.path.valid());
     g.path.bend = Bend::rigid;
-    CHECK(std::get<FloorError>(generate_floor(elbow, g, 1)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(elbow, g, 1)) == PatternError::budget);
 }
 // Scrub a closed, non-circular wall through the seam in both directions. Keep
 // the same execution object so stale swept pieces or UV charts are observable.
@@ -1045,11 +1049,12 @@ void seam_edits() {
             Mesh first;
             for (double seam : {0., .01, 24.999, 25., 25.001, 79.25, 99.99, 100., 0.}) {
                 g.path.seam = seam;
-                auto warm = generate_floor(loop, g, 64u << 20, &trace);
-                auto cold = generate_floor(loop, g);
-                CHECK(std::holds_alternative<Floor>(warm) && std::holds_alternative<Floor>(cold));
-                auto& a = std::get<Floor>(warm);
-                auto& b = std::get<Floor>(cold);
+                auto warm = generate_pattern(loop, g, 64u << 20, &trace);
+                auto cold = generate_pattern(loop, g);
+                CHECK(std::holds_alternative<PatternGeometry>(warm) &&
+                      std::holds_alternative<PatternGeometry>(cold));
+                auto& a = std::get<PatternGeometry>(warm);
+                auto& b = std::get<PatternGeometry>(cold);
                 CHECK(solid(a) > 0 && a.mesh == b.mesh && a.visible == b.visible &&
                       a.normals == b.normals && a.smoothing == b.smoothing &&
                       a.surfaces == b.surfaces && !a.surfaces.empty());
@@ -1063,10 +1068,10 @@ void seam_edits() {
         }
     }
     g.openings.cuts.front().u = -10;
-    CHECK(std::holds_alternative<FloorError>(generate_floor(loop, g, 64u << 20, &trace)));
+    CHECK(std::holds_alternative<PatternError>(generate_pattern(loop, g, 64u << 20, &trace)));
     g.openings.cuts.front().u = 170;
-    CHECK(std::get<Floor>(generate_floor(loop, g, 64u << 20, &trace)).mesh ==
-          std::get<Floor>(generate_floor(loop, g)).mesh);
+    CHECK(std::get<PatternGeometry>(generate_pattern(loop, g, 64u << 20, &trace)).mesh ==
+          std::get<PatternGeometry>(generate_pattern(loop, g)).mesh);
 }
 void paths() {
     auto g = single;
@@ -1076,9 +1081,9 @@ void paths() {
     Inspection trace;
     trace.layer = 1;
     auto run = [&](const Boundary& path) {
-        auto result = generate_floor(path, g, 64 * 1024 * 1024, &trace);
-        CHECK(std::holds_alternative<Floor>(result));
-        auto output = std::get<Floor>(std::move(result));
+        auto result = generate_pattern(path, g, 64 * 1024 * 1024, &trace);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        auto output = std::get<PatternGeometry>(std::move(result));
         CHECK(solid(output) > 0);
         return output;
     };
@@ -1171,10 +1176,10 @@ void paths() {
     source.projection = Projection::xyz;
     run(corner);
     CHECK(trace.probes.back().reading.weight > developed);
-    CHECK(std::get<FloorError>(generate_floor(corner, g, 100)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(corner, g, 100)) == PatternError::budget);
     for (auto bad : {Ring{{0, 0}, {0, 0}}, Ring{{0, 0}, {80, 80}, {80, 0}, {0, 80}},
                      Ring{{0, 0}, {100, 0}, {1, 0}}, Ring{{0, 0}, {1, 0}, {1, 1}}})
-        CHECK(std::get<FloorError>(generate_floor({bad}, g)) == FloorError::invalid_path);
+        CHECK(std::get<PatternError>(generate_pattern({bad}, g)) == PatternError::invalid_path);
     g.stack.rows.clear();
     g.path.join = Join::miter;
     g.width_mm = 24;
@@ -1228,7 +1233,7 @@ void procedural() {
     repeat.phase = -1;
     CHECK(repeat.index({-1, 4}) == 0);
     repeat.count = 17;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
     repeat.count = 3;
     repeat.step.x = NAN;
     CHECK(!repeat.valid());
@@ -1237,45 +1242,45 @@ void procedural() {
     repeat.step = {2, 1, 7};
     g.width_mm = 18;
     g.depth_mm = 18;
-    auto first = std::get<Floor>(generate_floor(room, g));
+    auto first = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(first.occupied_tiles == 20);
     CHECK(std::find(first.mesh.vertices.begin(), first.mesh.vertices.end(), Point{2, 21, 7}) !=
           first.mesh.vertices.end());
     repeat.phase = -2;
-    CHECK(std::get<Floor>(generate_floor(room, g)).mesh == first.mesh);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).mesh == first.mesh);
     repeat.omit[1] = true;
-    verify(std::get<Floor>(generate_floor(room, g)), 3240);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 3240);
     repeat.omit[0] = true;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::empty);
     repeat = {};
     repeat.count = 1;
     repeat.extra[0] = {400, -200, 0};
-    verify(std::get<Floor>(generate_floor(room, g)), 6480);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 6480);
     g = single;
     g.gap_mm = 500;
     auto& l = g.stack.rows.emplace_back();
     l.move = {-30, 0, 0};
-    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 40000) < 1e-6);
+    CHECK(std::abs(solid(std::get<PatternGeometry>(generate_pattern(room, g))) - 40000) < 1e-6);
     g.clip_after = true;
-    verify(std::get<Floor>(generate_floor(room, g)), 5600);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 5600);
     g.minimum_cut_mm = 71;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::empty);
     g.minimum_cut_mm = 0;
     l.move = {600, 0, 0};
-    verify(std::get<Floor>(generate_floor(room, g)), 8000);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 8000);
     l.move = {};
     l.turn = {30, 0, 0};
-    auto tilt = std::get<Floor>(generate_floor(room, g));
+    auto tilt = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(std::abs(solid(tilt) - 40000) < 1e-5);
     l.move.y = -38.75;
-    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 20000) < 1e-5);
+    CHECK(std::abs(solid(std::get<PatternGeometry>(generate_pattern(room, g))) - 20000) < 1e-5);
     l.move = {};
     l.turn = {0, 90, 0};
-    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 40000) < 1e-5);
+    CHECK(std::abs(solid(std::get<PatternGeometry>(generate_pattern(room, g))) - 40000) < 1e-5);
     l.turn = {17, 23, 11};
     l.scale = {-30, -35, 20};
-    CHECK(std::abs(solid(std::get<Floor>(generate_floor(room, g))) - 21840) < 1e-5);
-    CHECK(std::get<Floor>(generate_floor(room, g)).mesh.triangles.size() == 12);
+    CHECK(std::abs(solid(std::get<PatternGeometry>(generate_pattern(room, g))) - 21840) < 1e-5);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).mesh.triangles.size() == 12);
     // A plane through the center of a centrally symmetric prism halves its volume.
     // Aim the center at the bottom boundary even when the extrusion points down.
     l.scale = {-50, -50, 0};
@@ -1285,25 +1290,25 @@ void procedural() {
         Frame f;
         CHECK(g.stack.evaluate({}, {50, 40, 0}, {0, 0}, {100, 80}, f));
         l.move.y = -40 - f.z.y * 2.5;
-        auto half = generate_floor(room, g);
-        if (!std::holds_alternative<Floor>(half))
+        auto half = generate_pattern(room, g);
+        if (!std::holds_alternative<PatternGeometry>(half))
             std::cerr << "tilt " << i << " failed\n";
-        CHECK(std::holds_alternative<Floor>(half));
-        auto volume = solid(std::get<Floor>(half));
+        CHECK(std::holds_alternative<PatternGeometry>(half));
+        auto volume = solid(std::get<PatternGeometry>(half));
         CHECK(std::abs(volume - 5000) < 1e-5);
     }
     l.move = {};
     l.turn = {};
     l.scale = {50, 50, 0};
     Boundary opening{room.front(), rect(20, 25, 60, 30)};
-    verify(std::get<Floor>(generate_floor(opening, g)), 6200);
-    CHECK(std::get<FloorError>(generate_floor(room, g, 1)) == FloorError::budget);
+    verify(std::get<PatternGeometry>(generate_pattern(opening, g)), 6200);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 1)) == PatternError::budget);
     l.turn = {0, 0, 180};
     l.scale = {0, 0, 0};
-    verify(std::get<Floor>(generate_floor(opening, g)), 6200);
+    verify(std::get<PatternGeometry>(generate_pattern(opening, g)), 6200);
     l.turn = {0, 0, 0};
     g.distribution.pattern = PatternId::triangles;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
     l.turn = {17, 23, 11};
     l.scale = {15, -10, 20};
     g.width_mm = 27;
@@ -1314,17 +1319,17 @@ void procedural() {
     g.repeat.step = {1, -2, 3};
     for (int id = 0; id < 20; ++id) {
         g.distribution.pattern = PatternId(id);
-        auto result = generate_floor(opening, g);
-        if (!std::holds_alternative<Floor>(result))
+        auto result = generate_pattern(opening, g);
+        if (!std::holds_alternative<PatternGeometry>(result))
             std::cerr << "post clip failed " << id << '\n';
-        CHECK(std::holds_alternative<Floor>(result));
-        const auto& f = std::get<Floor>(result);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        const auto& f = std::get<PatternGeometry>(result);
         CHECK(solid(f) > 0);
         for (auto p : f.mesh.vertices) {
             CHECK(p.x >= -1e-6 && p.x <= 100.000001 && p.y >= -1e-6 && p.y <= 80.000001);
             CHECK(p.x <= 20.000001 || p.x >= 79.999999 || p.y <= 25.000001 || p.y >= 54.999999);
         }
-        CHECK(f.mesh == std::get<Floor>(generate_floor(opening, g)).mesh);
+        CHECK(f.mesh == std::get<PatternGeometry>(generate_pattern(opening, g)).mesh);
     }
 }
 // Opt-in benchmark. A timing result never decides whether the test passes.
@@ -1343,11 +1348,11 @@ void execution_tests(bool benchmark) {
     Execution execution;
     trace.execution = &execution;
     auto run = [&](Inspection* inspect) {
-        auto result = generate_floor(domain, g, 64 * 1024 * 1024, inspect);
-        CHECK(std::holds_alternative<Floor>(result));
-        return std::get<Floor>(std::move(result));
+        auto result = generate_pattern(domain, g, 64 * 1024 * 1024, inspect);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        return std::get<PatternGeometry>(std::move(result));
     };
-    auto match = [](const Floor& a, const Floor& b) {
+    auto match = [](const PatternGeometry& a, const PatternGeometry& b) {
         CHECK(a.mesh == b.mesh && a.visible == b.visible && a.normals == b.normals &&
               a.smoothing == b.smoothing && a.rim_chart == b.rim_chart);
         CHECK(a.occupied_tiles == b.occupied_tiles && a.discarded_pieces == b.discarded_pieces &&
@@ -1383,9 +1388,9 @@ void execution_tests(bool benchmark) {
         info.execution = &task;
         auto verifySweep = [&](bool reuse) {
             auto before = std::chrono::steady_clock::now();
-            auto hot = std::get<Floor>(generate_floor(path, curved, 64u << 20, &info));
+            auto hot = std::get<PatternGeometry>(generate_pattern(path, curved, 64u << 20, &info));
             auto end = std::chrono::steady_clock::now();
-            auto cold = std::get<Floor>(generate_floor(path, curved));
+            auto cold = std::get<PatternGeometry>(generate_pattern(path, curved));
             match(hot, cold);
             CHECK((task.stats.sweeps_reused > 0) == reuse &&
                   task.stats.retained <= task.cache_limit);
@@ -1415,8 +1420,8 @@ void execution_tests(bool benchmark) {
             requested = Clock::now();
             return true;
         };
-        CHECK(std::get<FloorError>(generate_floor(path, curved, 64u << 20, &info)) ==
-              FloorError::cancelled);
+        CHECK(std::get<PatternError>(generate_pattern(path, curved, 64u << 20, &info)) ==
+              PatternError::cancelled);
         const auto returned = Clock::now();
         CHECK(requested != Clock::time_point{} && task.stats.sweeps_reused == 100);
         if (benchmark)
@@ -1527,8 +1532,8 @@ void execution_tests(bool benchmark) {
     std::stop_source stop;
     execution.stop = stop.get_token();
     stop.request_stop();
-    CHECK(std::get<FloorError>(generate_floor(domain, g, 100000000, &trace)) ==
-          FloorError::cancelled);
+    CHECK(std::get<PatternError>(generate_pattern(domain, g, 100000000, &trace)) ==
+          PatternError::cancelled);
     execution.stop = {};
     auto owner = std::this_thread::get_id();
     int polls = 0;
@@ -1537,12 +1542,12 @@ void execution_tests(bool benchmark) {
         return ++polls >= 22;
     };
     g.edges.width = 1.5;
-    CHECK(std::get<FloorError>(generate_floor(domain, g, 100000000, &trace)) ==
-          FloorError::cancelled);
+    CHECK(std::get<PatternError>(generate_pattern(domain, g, 100000000, &trace)) ==
+          PatternError::cancelled);
     CHECK(cached == execution.cache);
     execution.poll = {};
     g.edges.width = 1;
-    CHECK(std::get<FloorError>(generate_floor(domain, g, 500, &trace)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(domain, g, 500, &trace)) == PatternError::budget);
     g.repeat.count = 4;
     g.repeat.extra[1].z = 4;
     auto changed = run(&trace);
@@ -1574,14 +1579,14 @@ void execution_tests(bool benchmark) {
     CHECK(batch.prototypes.size() == 1 && batch.placements.size() == 960);
     for (auto& instance : batch.placements)
         CHECK(instance.prototype == 0);
-    auto boxes = std::get<Floor>(proxies(identical, trace, 32));
+    auto boxes = std::get<PatternGeometry>(proxies(identical, trace, 32));
     CHECK(boxes.occupied_tiles == 32 && boxes.mesh.triangles.size() == 384 && solid(boxes) > 0);
-    CHECK(std::get<FloorError>(instances(identical, trace, 20)) == FloorError::work_limit);
-    CHECK(std::get<FloorError>(proxies(identical, trace, 0)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(instances(identical, trace, 20)) == PatternError::work_limit);
+    CHECK(std::get<PatternError>(proxies(identical, trace, 0)) == PatternError::invalid_dimensions);
     auto malformed = trace;
     malformed.probes.front().first = 1;
-    CHECK(std::get<FloorError>(instances(identical, malformed)) == FloorError::invalid_mesh);
-    CHECK(std::get<FloorError>(proxies(identical, malformed, 32)) == FloorError::invalid_mesh);
+    CHECK(std::get<PatternError>(instances(identical, malformed)) == PatternError::invalid_mesh);
+    CHECK(std::get<PatternError>(proxies(identical, malformed, 32)) == PatternError::invalid_mesh);
     auto plan = plan_detail(identical, trace, 1 << 20);
     CHECK(plan.groups.size() == 1 && plan.count == 960 && plan.bytes > 0);
     CHECK(plan.groups.front().first_faces.back() == 959 * 12);
@@ -1627,7 +1632,7 @@ void execution_tests(bool benchmark) {
     }
     identical.visible[0] ^= 1;
     CHECK(plan_detail(identical, trace, 1 << 20).groups.size() == 2);
-    CHECK(std::get<FloorError>(instances(identical, trace, 960, 1)) == FloorError::work_limit);
+    CHECK(std::get<PatternError>(instances(identical, trace, 960, 1)) == PatternError::work_limit);
     CHECK(std::get<Instances>(instances(identical, trace)).prototypes.size() == 2);
     g.repeat = {};
     execution.preview_limit = 24;
@@ -1666,9 +1671,9 @@ void sustained_edits(bool benchmark) {
         size_t first = 0;
         for (int step = 0; step < rounds; ++step) {
             g.repeat.extra[phase].z = step % 2 ? 10 : 1;
-            const auto result = generate_floor(domain, g, 64u << 20, &trace);
-            const auto cold = generate_floor(domain, g);
-            CHECK(std::get<Floor>(result).mesh == std::get<Floor>(cold).mesh);
+            const auto result = generate_pattern(domain, g, 64u << 20, &trace);
+            const auto cold = generate_pattern(domain, g);
+            CHECK(std::get<PatternGeometry>(result).mesh == std::get<PatternGeometry>(cold).mesh);
             CHECK(run.stats.retained <= run.cache_limit);
             if (step == (phase ? 0 : 1))
                 first = run.stats.reused;
@@ -1680,7 +1685,7 @@ void sustained_edits(bool benchmark) {
         CHECK(run.stats.reused > first && run.stats.generated > 0);
     }
     run.cache_limit = 0;
-    CHECK(std::holds_alternative<Floor>(generate_floor(domain, g, 64u << 20, &trace)));
+    CHECK(std::holds_alternative<PatternGeometry>(generate_pattern(domain, g, 64u << 20, &trace)));
     CHECK(!run.cache && !run.stats.retained && !run.stats.reused);
 }
 // A small custom tetrahedron alternates with a much larger mapped panel.
@@ -1725,11 +1730,12 @@ void pressure_tests(int steps) {
                                        : 0;
         const Point p{double(50 + step * 97 % 1500), double(20 + step * 43 % 760), 0};
         field.guides = {{p, p}};
-        auto result = generate_floor(domain, g, 64u << 20, &trace);
-        auto reference = generate_floor(domain, g);
-        CHECK(std::holds_alternative<Floor>(result) && std::holds_alternative<Floor>(reference));
-        auto& hot = std::get<Floor>(result);
-        auto& cold = std::get<Floor>(reference);
+        auto result = generate_pattern(domain, g, 64u << 20, &trace);
+        auto reference = generate_pattern(domain, g);
+        CHECK(std::holds_alternative<PatternGeometry>(result) &&
+              std::holds_alternative<PatternGeometry>(reference));
+        auto& hot = std::get<PatternGeometry>(result);
+        auto& cold = std::get<PatternGeometry>(reference);
         CHECK(hot.mesh == cold.mesh && hot.normals == cold.normals && hot.visible == cold.visible &&
               hot.smoothing == cold.smoothing && hot.surfaces.size() == cold.surfaces.size());
         for (size_t i = 0; i < hot.surfaces.size(); ++i)
@@ -1749,9 +1755,9 @@ void single_benchmark() {
     using Clock = std::chrono::steady_clock;
     PanelPattern g{95, 95, 12, 5};
     const Boundary domain{rect(0, 0, 40000, 25000)};
-    CHECK(std::get<FloorError>(generate_floor(domain, g, 1u << 20)) == FloorError::budget);
-    CHECK(std::get<FloorError>(generate_floor({rect(0, 0, 40000, 40000)}, g)) ==
-          FloorError::work_limit);
+    CHECK(std::get<PatternError>(generate_pattern(domain, g, 1u << 20)) == PatternError::budget);
+    CHECK(std::get<PatternError>(generate_pattern({rect(0, 0, 40000, 40000)}, g)) ==
+          PatternError::work_limit);
     g.repeat.count = 1;
     Execution run;
     run.cache_limit = 128u << 20;
@@ -1761,22 +1767,22 @@ void single_benchmark() {
         Inspection trace;
         trace.execution = &run;
         auto start = Clock::now();
-        auto result = generate_floor(domain, g, 64u << 20, &trace);
+        auto result = generate_pattern(domain, g, 64u << 20, &trace);
         auto built = Clock::now();
-        CHECK(std::holds_alternative<Floor>(result));
-        auto& floor = std::get<Floor>(result);
-        auto plan = plan_detail(floor, trace, 32u << 20);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        auto& geometryResult = std::get<PatternGeometry>(result);
+        auto plan = plan_detail(geometryResult, trace, 32u << 20);
         auto end = Clock::now();
         CHECK(plan.count == 100000 && plan.groups.size() == 1 &&
-              floor.mesh.triangles.size() == 1200000);
-        CHECK(plan_detail(floor, trace, 1u << 20).groups.empty());
+              geometryResult.mesh.triangles.size() == 1200000);
+        CHECK(plan_detail(geometryResult, trace, 1u << 20).groups.empty());
         if (pass) {
-            CHECK(run.stats.reused == 100000 && baseline == floor.mesh);
+            CHECK(run.stats.reused == 100000 && baseline == geometryResult.mesh);
             builds.push_back(std::chrono::duration<double, std::milli>(built - start).count());
             plans.push_back(std::chrono::duration<double, std::milli>(end - built).count());
             continue;
         } else
-            baseline = std::move(floor.mesh);
+            baseline = std::move(geometryResult.mesh);
         std::cout << "100000 panels pass " << pass << ", build ms "
                   << std::chrono::duration<double, std::milli>(built - start).count()
                   << ", plan ms " << std::chrono::duration<double, std::milli>(end - built).count()
@@ -1802,13 +1808,13 @@ void single_benchmark() {
         const Point p = index ? Point{21000, 13700, 0} : Point{18700, 11300, 0};
         layer.guides = {{p, p}};
         if (pass < 2)
-            references[index] = std::get<Floor>(generate_floor(domain, g)).mesh;
+            references[index] = std::get<PatternGeometry>(generate_pattern(domain, g)).mesh;
         Inspection trace;
         trace.execution = &run;
         auto begin = Clock::now();
-        auto hot = generate_floor(domain, g, 64u << 20, &trace);
+        auto hot = generate_pattern(domain, g, 64u << 20, &trace);
         auto end = Clock::now();
-        CHECK(std::get<Floor>(hot).mesh == references[index]);
+        CHECK(std::get<PatternGeometry>(hot).mesh == references[index]);
         if (pass) {
             CHECK(run.stats.field_reused == 99968 && run.stats.reused == 99976 &&
                   run.stats.merged_pages > 350 && run.stats.retained <= run.cache_limit);
@@ -1825,9 +1831,9 @@ void single_benchmark() {
         Inspection trace;
         trace.execution = &run;
         auto begin = Clock::now();
-        auto hot = generate_floor(domain, g, 64u << 20, &trace);
+        auto hot = generate_pattern(domain, g, 64u << 20, &trace);
         auto end = Clock::now();
-        CHECK(std::get<Floor>(hot).mesh == references[index] &&
+        CHECK(std::get<PatternGeometry>(hot).mesh == references[index] &&
               run.stats.retained <= run.cache_limit);
         if (pass) {
             CHECK(run.stats.field_reused > 10000 && run.stats.generated > 50000);
@@ -1845,7 +1851,7 @@ void scale_benchmark() {
     PanelPattern g{95, 95, 12, 5};
     g.repeat.count = 1;
     const Boundary domain{rect(0, 0, 10000, 10000)};
-    std::vector<Floor> layouts;
+    std::vector<PatternGeometry> layouts;
     std::vector<double> build, planning;
     std::size_t triangles = 0, estimate = 0;
     for (int i = 0; i < 10; ++i) {
@@ -1854,17 +1860,17 @@ void scale_benchmark() {
         execution.cache_limit = 0;
         trace.execution = &execution;
         auto begin = Clock::now();
-        auto result = generate_floor(domain, g, 64u << 20, &trace);
+        auto result = generate_pattern(domain, g, 64u << 20, &trace);
         auto generated = Clock::now();
-        CHECK(std::holds_alternative<Floor>(result));
-        auto& floor = layouts.emplace_back(std::get<Floor>(std::move(result)));
-        auto plan = plan_detail(floor, trace, 32u << 20);
+        CHECK(std::holds_alternative<PatternGeometry>(result));
+        auto& geometryResult = layouts.emplace_back(std::get<PatternGeometry>(std::move(result)));
+        auto plan = plan_detail(geometryResult, trace, 32u << 20);
         auto end = Clock::now();
         CHECK(plan.count == 10000 && plan.groups.size() == 1 &&
-              floor.mesh.triangles.size() == 120000);
+              geometryResult.mesh.triangles.size() == 120000);
         if (i)
-            CHECK(floor.mesh == layouts.front().mesh);
-        triangles += floor.mesh.triangles.size();
+            CHECK(geometryResult.mesh == layouts.front().mesh);
+        triangles += geometryResult.mesh.triangles.size();
         estimate += plan.bytes;
         build.push_back(std::chrono::duration<double, std::milli>(generated - begin).count());
         planning.push_back(std::chrono::duration<double, std::milli>(end - generated).count());
@@ -1889,8 +1895,8 @@ void spatial_tests() {
     Execution run;
     trace.execution = &run;
     auto verify = [&](bool fast) {
-        auto hot = std::get<Floor>(generate_floor(area, g, 64u << 20, &trace));
-        auto cold = std::get<Floor>(generate_floor(area, g));
+        auto hot = std::get<PatternGeometry>(generate_pattern(area, g, 64u << 20, &trace));
+        auto cold = std::get<PatternGeometry>(generate_pattern(area, g));
         CHECK(hot.mesh == cold.mesh && hot.visible == cold.visible);
         CHECK((run.stats.field_reused > 0) == fast);
         CHECK(trace.probes.size() == 1000 && trace.probes.back().end == hot.mesh.triangles.size());
@@ -1914,7 +1920,7 @@ void spatial_tests() {
     verify(true);
     g.origin_u_mm = 1;
     l.radius = 240;
-    CHECK(std::holds_alternative<Floor>(generate_floor(area, g, 64u << 20, &trace)));
+    CHECK(std::holds_alternative<PatternGeometry>(generate_pattern(area, g, 64u << 20, &trace)));
     CHECK(!run.stats.field_reused);
     g.origin_u_mm = 0;
     run.cache_limit = 4096;
@@ -2017,7 +2023,7 @@ void viewport_tests() {
     g.edges.explicit_normals = true;
     g.surface.maps[0].mode = Mapping::panel;
     auto domain = Boundary{rect(0, 0, 3200, 2400)};
-    auto ref = std::get<Floor>(generate_floor(domain, g));
+    auto ref = std::get<PatternGeometry>(generate_pattern(domain, g));
     auto wait = [](auto& task) {
         CHECK(task != nullptr);
         auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -2027,14 +2033,14 @@ void viewport_tests() {
     };
     PreviewStamp stamp{12, 34, 56};
     CollisionFrame frame;
-    frame.floor =
-        std::get<Floor>(generate_floor(room, PanelPattern{23, 18, 5, 2}, 64u << 20, &frame.trace));
+    frame.geometryResult = std::get<PatternGeometry>(
+        generate_pattern(room, PanelPattern{23, 18, 5, 2}, 64u << 20, &frame.trace));
     auto firstScan = start_scan(stamp, CollisionFrame(frame));
     wait(firstScan);
     CHECK(!firstScan->take_scan({13, 34, 56}));
     auto prior = firstScan->take_scan(stamp);
     CHECK(prior && prior->complete && !prior->trace.pairs && !firstScan->take_scan(stamp));
-    for (auto& v : frame.floor.mesh.vertices)
+    for (auto& v : frame.geometryResult.mesh.vertices)
         if (v.x < 24)
             v.x += 4;
     auto edited = start_scan(stamp, CollisionFrame(frame), prior);
@@ -2058,18 +2064,18 @@ void viewport_tests() {
     Inspection trace;
     trace.execution = &exec;
     exec.preview_limit = 96;
-    CHECK(std::holds_alternative<Floor>(generate_floor(domain, g, 64000000, &trace)));
+    CHECK(std::holds_alternative<PatternGeometry>(generate_pattern(domain, g, 64000000, &trace)));
     auto ticket = start_refinement(stamp, domain, g, exec);
     g.thickness_mm = 40;
     wait(ticket);
-    FloorResult result = FloorError::cancelled;
+    PatternResult result = PatternError::cancelled;
     CHECK(!ticket->take({13, 34, 56}, domain, exec, result));
     CHECK(!ticket->take({12, 35, 56}, domain, exec, result));
     CHECK(!ticket->take({12, 34, 57}, domain, exec, result));
     CHECK(!ticket->take(stamp, room, exec, result));
     CHECK(ticket->take(stamp, domain, exec, result));
     CHECK(!ticket->take(stamp, domain, exec, result));
-    auto& actual = std::get<Floor>(result);
+    auto& actual = std::get<PatternGeometry>(result);
     CHECK(actual.mesh == ref.mesh && actual.normals == ref.normals &&
           actual.visible == ref.visible);
     CHECK(actual.surfaces.size() == ref.surfaces.size() && exec.stats.reused > 0);
@@ -2087,7 +2093,7 @@ void viewport_tests() {
     CHECK(!layered->matches(g));
     wait(layered);
     CHECK(layered->take(stamp, domain, exec, result));
-    CHECK(std::get<Floor>(result).mesh.vertices.front().z >= 33);
+    CHECK(std::get<PatternGeometry>(result).mesh.vertices.front().z >= 33);
     g.stack.rows.clear();
     TargetMesh target{
         {{{0, 0, 0}, {3200, 0, 0}, {3200, 2400, 50}, {0, 2400, 50}}, {{0, 1, 2}, {0, 2, 3}}},
@@ -2098,7 +2104,7 @@ void viewport_tests() {
     PanelPattern projected{195, 195, 10, 5};
     ProjectionReport expected, report;
     std::shared_ptr<ProjectionCache> index;
-    auto cold = std::get<Floor>(
+    auto cold = std::get<PatternGeometry>(
         conform(domain, projected, target, cfg, expected, 64u << 20, nullptr, &index));
     auto stale = target;
     stale.mesh.vertices[0].z += 15;
@@ -2120,7 +2126,7 @@ void viewport_tests() {
     CHECK(!async->take(stamp, domain, exec, result));
     CHECK(async->take(stamp, domain, exec, result, &report));
     CHECK(report.reused && report.placed == expected.placed && report.faces == expected.faces &&
-          std::get<Floor>(result).mesh == cold.mesh);
+          std::get<PatternGeometry>(result).mesh == cold.mesh);
     auto invalid = start_refinement(stamp, {}, g, exec);
     wait(invalid);
     CHECK(!invalid->take(stamp, {}, exec, result));
@@ -2161,7 +2167,7 @@ void projection_benchmark() {
             auto duration =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                     .count();
-            auto* data = std::get_if<Floor>(&result);
+            auto* data = std::get_if<PatternGeometry>(&result);
             CHECK(data && report.faces == 204800 && report.placed == 1600 && !report.missed &&
                   !report.multiple && valid_triangles(data->mesh));
             return std::pair{duration, std::move(data->mesh)};
@@ -2200,11 +2206,11 @@ void inspection_benchmark() {
     std::vector<double> direct, warm;
     auto measure = [&](Inspection* trace, std::vector<double>& times) {
         auto start = std::chrono::steady_clock::now();
-        auto result = generate_floor(square, pattern, 64 * 1024 * 1024, trace);
+        auto result = generate_pattern(square, pattern, 64 * 1024 * 1024, trace);
         times.push_back(
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                 .count());
-        return std::get<Floor>(std::move(result));
+        return std::get<PatternGeometry>(std::move(result));
     };
     for (int i = 0; i <= 7; ++i) {
         row.radius = 300 + i * 100;
@@ -2224,8 +2230,8 @@ void inspection_benchmark() {
     std::cout << "4096 panels, 256 segments, median of 7 radius edits (ms): direct "
               << median(direct) << ", reused " << median(warm) << '\n';
 }
-Floor strips(size_t count) {
-    Floor out;
+PatternGeometry strips(size_t count) {
+    PatternGeometry out;
     for (size_t i = 0; i < count; ++i) {
         double x = double(i) * 3;
         auto n = unsigned(out.mesh.vertices.size());
@@ -2249,9 +2255,9 @@ void collision_benchmark() {
                   << " bytes\n";
     }
     trace.reset();
-    auto result =
-        generate_floor({rect(0, 0, 40000, 25000)}, PanelPattern{95, 95, 12, 5}, 64u << 20, &trace);
-    auto& panels = std::get<Floor>(result);
+    auto result = generate_pattern({rect(0, 0, 40000, 25000)}, PanelPattern{95, 95, 12, 5},
+                                   64u << 20, &trace);
+    auto& panels = std::get<PatternGeometry>(result);
     CHECK(panels.occupied_tiles == 100000);
     auto start = Clock::now();
     trace.analyze(panels, 32000000, 2, 0, false, true);
@@ -2261,7 +2267,7 @@ void collision_benchmark() {
               << " ms, tests " << trace.triangle_tests << "\n";
     CHECK(trace.box_panels == 100000);
     CollisionFrame prior;
-    prior.floor.mesh = panels.mesh;
+    prior.geometryResult.mesh = panels.mesh;
     prior.trace.probes = trace.probes;
     prior.complete = true;
     prior.gap = 2;
@@ -2348,9 +2354,9 @@ void indexed_checks() {
 }
 void precise_checks() {
     indexed_checks();
-    auto box = std::get<Floor>(generate_floor(room, single));
+    auto box = std::get<PatternGeometry>(generate_pattern(room, single));
     CHECK(box.mesh.triangles.size() == 12);
-    Floor test;
+    PatternGeometry test;
     Inspection trace;
     auto append = [&](Point p, Point size, bool separate = true) {
         if (separate) {
@@ -2379,7 +2385,7 @@ void precise_checks() {
     test = {};
     trace.reset();
     // Real cutout with an inner wall. The insert is 3 mm from the nearest rim.
-    test = std::get<Floor>(generate_floor({room[0], rect(20, 10, 60, 60)}, single));
+    test = std::get<PatternGeometry>(generate_pattern({room[0], rect(20, 10, 60, 60)}, single));
     trace.probes.emplace_back().end = test.mesh.triangles.size();
     append({23, 20, 1}, {30, 20, 3});
     CHECK(scan() == 0 && trace.self_intersections == 0);
@@ -2439,7 +2445,9 @@ void inspection() {
     g.depth_mm = 19;
     g.repeat.fit = true;
     g.repeat.gap_v_mm = 4;
-    auto run = [&] { return std::get<Floor>(generate_floor(room, g, 64 * 1024 * 1024, &trace)); };
+    auto run = [&] {
+        return std::get<PatternGeometry>(generate_pattern(room, g, 64 * 1024 * 1024, &trace));
+    };
     auto fit = run();
     CHECK(fit.occupied_tiles == 16);
     CHECK(std::abs(solid(fit) - 94 * 68 * 5) < 1e-6);
@@ -2463,7 +2471,7 @@ void inspection() {
     layer.radius = 50;
     auto changed = run();
     CHECK(changed.mesh != weighted.mesh && trace.cache.hits == 16 && !trace.cache.misses);
-    CHECK(changed.mesh == std::get<Floor>(generate_floor(room, g)).mesh);
+    CHECK(changed.mesh == std::get<PatternGeometry>(generate_pattern(room, g)).mesh);
     layer.guides[0].a.x = 15;
     auto moved = run();
     CHECK(trace.cache.misses == 16 && changed.mesh != moved.mesh);
@@ -2508,8 +2516,8 @@ void inspection() {
     CHECK(trace.pairs == 0);
     // AABB overlap without solid contact. Long parallel slats separate on their short axis.
     layer.scale = {50, -70, 0};
-    auto slats =
-        std::get<Floor>(generate_floor({rect(0, 0, 100, 17)}, g, 64 * 1024 * 1024, &trace));
+    auto slats = std::get<PatternGeometry>(
+        generate_pattern({rect(0, 0, 100, 17)}, g, 64 * 1024 * 1024, &trace));
     trace.analyze(slats);
     CHECK(slats.occupied_tiles == 4 && trace.pairs == 0 && !trace.incomplete);
     layer = {};
@@ -2570,7 +2578,7 @@ void edges() {
     g.surface.maps[0].mode = Mapping::panel;
     g.surface.weighted = true;
     g.surface.palette[0] = {8, 1};
-    auto out = std::get<Floor>(generate_floor(room, g));
+    auto out = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(out.mesh.triangles.size() == 20 && out.mesh.vertices.size() == 12);
     CHECK(std::abs(solid(out) - (40000 - 180 + 4. / 3)) < 1e-6);
     CHECK(out.surfaces[0].uv.triangles.size() == 20);
@@ -2579,12 +2587,12 @@ void edges() {
     e.profile = EdgeProfile::bevel;
     e.depth = 2;
     e.bottom = true;
-    auto bevel = std::get<Floor>(generate_floor(room, g));
+    auto bevel = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(std::abs(solid(bevel) - (40000 - 4 * (180 - 4. / 3))) < 1e-6);
     e.profile = EdgeProfile::round;
     e.segments = 6;
     e.smooth = e.explicit_normals = true;
-    auto round = std::get<Floor>(generate_floor(room, g));
+    auto round = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(solid(round) > solid(out) && solid(round) < 40000);
     CHECK(round.mesh.triangles.size() == 108 && round.normals.size() == 108);
     CHECK(round.smoothing.size() == 108 && round.reduced_edges == 0);
@@ -2608,7 +2616,7 @@ void edges() {
     }
     CHECK(shared.size() == 56);
     e.bias = 100;
-    auto flat = std::get<Floor>(generate_floor(room, g));
+    auto flat = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(flat.mesh == round.mesh && flat.smoothing == round.smoothing &&
           flat.normals != round.normals);
     for (auto& n : flat.normals)
@@ -2616,16 +2624,16 @@ void edges() {
     e.bias = 0;
     auto hole = room;
     hole.push_back(rect(20, 15, 60, 30));
-    auto cut = std::get<Floor>(generate_floor(hole, g));
+    auto cut = std::get<PatternGeometry>(generate_pattern(hole, g));
     CHECK(cut.hard_edges == 0 && solid(cut) > 0);
-    CHECK(cut.mesh == std::get<Floor>(generate_floor(hole, g)).mesh);
+    CHECK(cut.mesh == std::get<PatternGeometry>(generate_pattern(hole, g)).mesh);
     e.width = 100;
-    CHECK(std::get<Floor>(generate_floor(room, g)).reduced_edges == 1);
-    CHECK(std::get<FloorError>(generate_floor(room, g, 200)) == FloorError::budget);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).reduced_edges == 1);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 200)) == PatternError::budget);
     e.width = 1;
     g.stack.rows.emplace_back().turn = {5, 10, 20};
     g.clip_after = true;
-    auto tilt = std::get<Floor>(generate_floor(room, g));
+    auto tilt = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(solid(tilt) > 0 && tilt.hard_edges > 0 && tilt.hard_edges == tilt.occupied_tiles);
     g.clip_after = false;
     g.width_mm = 24;
@@ -2634,7 +2642,7 @@ void edges() {
     g.surface.maps[1].mode = Mapping::continuous;
     for (int id = 0; id < 20; ++id) {
         g.distribution.pattern = PatternId(id);
-        auto sample = std::get<Floor>(generate_floor(hole, g));
+        auto sample = std::get<PatternGeometry>(generate_pattern(hole, g));
         CHECK(solid(sample) > 0);
         for (auto& range : sample.surfaces)
             for (int ch : {0, 1}) {
@@ -2653,12 +2661,12 @@ void edges() {
     CHECK(!e.valid());
     e.segments = 4;
     e.bias = -1;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
 }
 void surfaces() {
     auto g = single;
     auto& s = g.surface;
-    auto original = std::get<Floor>(generate_floor(room, g));
+    auto original = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(original.surfaces.empty());
     s.maps[0] = {Mapping::continuous, {50, 20, 0}};
     s.maps[1] = {Mapping::panel, {100, 80, 0}};
@@ -2666,7 +2674,7 @@ void surfaces() {
     s.weighted = true;
     CHECK(!s.valid());
     s.palette[0] = {4, 1};
-    auto mapped = std::get<Floor>(generate_floor(room, g));
+    auto mapped = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(mapped.mesh == original.mesh && mapped.surfaces.size() == 1);
     auto& r = mapped.surfaces.front();
     CHECK(r.map(2).vertices.empty() && r.uv.vertices.size() == 24 && r.materials.size() == 12);
@@ -2689,14 +2697,16 @@ void surfaces() {
                   std::abs(uv(3).y - (3 + p.x / 80)) < 1e-10);
         }
     }
-    CHECK(std::get<FloorError>(generate_floor(room, g, 750)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 750)) == PatternError::budget);
     s.maps[0].jitter = {1, 2, 20};
     s.maps[0].offset.z = 45;
-    auto random = std::get<Floor>(generate_floor(room, g));
+    auto random = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(random.surfaces[0].uv != r.uv && random.surfaces[0].map(1) == r.map(1));
-    CHECK(random.surfaces[0].uv == std::get<Floor>(generate_floor(room, g)).surfaces[0].uv);
+    CHECK(random.surfaces[0].uv ==
+          std::get<PatternGeometry>(generate_pattern(room, g)).surfaces[0].uv);
     ++s.seed;
-    CHECK(random.surfaces[0].uv != std::get<Floor>(generate_floor(room, g)).surfaces[0].uv);
+    CHECK(random.surfaces[0].uv !=
+          std::get<PatternGeometry>(generate_pattern(room, g)).surfaces[0].uv);
     s.palette[1] = {10, 3};
     auto cut = room;
     cut.push_back(rect(20, 25, 60, 30));
@@ -2707,7 +2717,7 @@ void surfaces() {
         g.width_mm = 24;
         g.depth_mm = 12;
         g.angle_degrees = 19;
-        auto f = std::get<Floor>(generate_floor(cut, g));
+        auto f = std::get<PatternGeometry>(generate_pattern(cut, g));
         std::size_t first = 0;
         for (auto& range : f.surfaces) {
             CHECK(range.first_face == first);
@@ -2733,7 +2743,7 @@ void surfaces() {
     s.weighted = true;
     s.palette[0] = {4, 1};
     s.palette[1] = {10, 3};
-    auto mixed = std::get<Floor>(generate_floor(room, g));
+    auto mixed = std::get<PatternGeometry>(generate_pattern(room, g));
     int hit = 0;
     for (auto& row : mixed.surfaces)
         hit += row.materials[0] == 3;
@@ -2743,7 +2753,7 @@ void surfaces() {
     g.depth_mm = 80;
     g.gap_mm = 2;
     s.maps[0] = {Mapping::panel, {32, 80, 0}};
-    auto split = std::get<Floor>(generate_floor({room[0], rect(20, 5, 60, 30)}, g));
+    auto split = std::get<PatternGeometry>(generate_pattern({room[0], rect(20, 5, 60, 30)}, g));
     CHECK(split.surfaces.size() == 3);
     auto& center = split.surfaces[1];
     bool below = false, above = false;
@@ -2768,7 +2778,7 @@ void surfaces() {
     s.maps[0].size.x = 25;
     s.maps[3].jitter.z = 100;
     CHECK(!s.valid());
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
 }
 void variants() {
     PanelPattern g;
@@ -2791,7 +2801,8 @@ void variants() {
     swept.path.enabled = true;
     swept.path.height = 40;
     swept.thickness_mm = 2;
-    auto captured = std::get<Floor>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept));
+    auto captured =
+        std::get<PatternGeometry>(generate_pattern({{{0, 0}, {25, 0}, {25, 25}}}, swept));
     CHECK(captured.surfaces.size() == 1 && captured.mesh.triangles.size() == 6);
     auto& skin = captured.surfaces.front();
     CHECK(skin.materials == std::vector<std::uint16_t>({6, 6, 6, 9, 9, 9}));
@@ -2808,14 +2819,15 @@ void variants() {
         }
     CHECK(seamA && seamB);
     swept.path.bend = Bend::rigid;
-    auto rigidCapture = std::get<Floor>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept));
+    auto rigidCapture =
+        std::get<PatternGeometry>(generate_pattern({{{0, 0}, {25, 0}, {25, 25}}}, swept));
     CHECK(rigidCapture.mesh.triangles.size() == 2 &&
           rigidCapture.surfaces.front().materials == e.materials);
     auto a = rigidCapture.mesh.vertices[0], b = rigidCapture.mesh.vertices[1];
     CHECK(std::abs(std::hypot(a.x - b.x, a.y - b.y) - 40) < 1e-6);
     swept.path.split_corners = true;
-    CHECK(std::get<FloorError>(generate_floor({{{0, 0}, {25, 0}, {25, 25}}}, swept)) ==
-          FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern({{{0, 0}, {25, 0}, {25, 25}}}, swept)) ==
+          PatternError::empty);
     auto& other = e.alternatives.emplace_back(e);
     other.weight = 1;
     other.materials = {16, 19};
@@ -2831,29 +2843,29 @@ void variants() {
     }
     CHECK(hits > 2300 && hits < 2700 && changed > 3000);
     e.weight = 0;
-    auto result = std::get<Floor>(generate_floor(room, g));
+    auto result = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(result.surfaces.size() == 4);
     for (std::size_t i = 0; i < 4; ++i) {
         auto& range = result.surfaces[i];
         CHECK(range.first_face == 2 * i && range.materials == other.materials && range.uv == e.uv);
     }
-    CHECK(std::get<FloorError>(generate_floor(room, g, 900)) == FloorError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 900)) == PatternError::budget);
     g.surface.maps[0].mode = Mapping::panel;
     g.surface.maps[2].mode = Mapping::continuous;
     g.surface.weighted = true;
     g.surface.palette[0] = {45, 1};
-    auto preserved = std::get<Floor>(generate_floor(room, g));
+    auto preserved = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(preserved.surfaces[0].uv == e.uv && preserved.surfaces[0].materials == other.materials);
     CHECK(!preserved.surfaces[0].map(2).vertices.empty());
     g.surface.replace_ids = true;
-    auto idsOnly = std::get<Floor>(generate_floor(room, g));
+    auto idsOnly = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(idsOnly.surfaces[0].uv == e.uv && idsOnly.surfaces[0].materials[1] == 44);
     g.surface.replace_ids = false;
     g.surface.replace_uv = true;
-    auto mapOnly = std::get<Floor>(generate_floor(room, g));
+    auto mapOnly = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(mapOnly.surfaces[0].materials == other.materials && mapOnly.surfaces[0].uv != e.uv);
     g.surface.replace_ids = true;
-    auto replaced = std::get<Floor>(generate_floor(room, g));
+    auto replaced = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(replaced.surfaces[0].uv != e.uv && replaced.surfaces[0].materials[1] == 44);
     other.weight = 0;
     CHECK(!m.valid());
@@ -2881,7 +2893,7 @@ void variants() {
 void motifs() {
     PanelPattern g;
     g.distribution.pattern = PatternId::motif;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::invalid_dimensions);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::invalid_dimensions);
     auto& m = g.motif;
     m.width = 50;
     m.depth = 40;
@@ -2894,15 +2906,15 @@ void motifs() {
     b.size = {30, 18, 5};
     b.angle = 90;
     m.elements = {a, b};
-    auto panels = std::get<Floor>(generate_floor(room, g));
+    auto panels = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(panels.occupied_tiles == 8);
     verify(panels, 4 * (20 * 36 + 30 * 18));
     m.elements[0].variation = {25, 40, 50};
-    auto variant = std::get<Floor>(generate_floor(room, g));
+    auto variant = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(variant.mesh != panels.mesh && solid(variant) > 0);
-    CHECK(variant.mesh == std::get<Floor>(generate_floor(room, g)).mesh);
+    CHECK(variant.mesh == std::get<PatternGeometry>(generate_pattern(room, g)).mesh);
     g.distribution.seed = 17;
-    CHECK(variant.mesh != std::get<Floor>(generate_floor(room, g)).mesh);
+    CHECK(variant.mesh != std::get<PatternGeometry>(generate_pattern(room, g)).mesh);
     auto dims = m.elements[0].dimensions({-3, 6}, 17);
     CHECK(dims.x >= 15 && dims.x <= 20 && dims.y >= 21.6 && dims.y <= 36 && dims.z >= 2.5 &&
           dims.z <= 5);
@@ -2916,33 +2928,33 @@ void motifs() {
     e.mesh.triangles = {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}};
     e.visible = {7, 7, 7, 7};
     CHECK(!m.valid() && normalize_element(e.mesh) && m.valid());
-    auto tiles = std::get<Floor>(generate_floor(room, g));
+    auto tiles = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(tiles.occupied_tiles == 4 && tiles.mesh.triangles.size() == 16);
     CHECK(std::abs(solid(tiles) - 4 * 50 * 40 * 10 / 6.) < 1e-5);
     auto holed = room;
     holed.push_back(rect(10, 10, 5, 5));
-    CHECK(std::get<Floor>(generate_floor(holed, g)).occupied_tiles == 3);
+    CHECK(std::get<PatternGeometry>(generate_pattern(holed, g)).occupied_tiles == 3);
     auto notched =
         Boundary{{{0, 0}, {100, 0}, {100, 80}, {0, 80}, {0, 30}, {15, 30}, {15, 20}, {0, 20}}};
-    CHECK(std::get<Floor>(generate_floor(notched, g)).occupied_tiles == 3);
-    CHECK(std::get<FloorError>(generate_floor(room, g, 50)) == FloorError::budget);
+    CHECK(std::get<PatternGeometry>(generate_pattern(notched, g)).occupied_tiles == 3);
+    CHECK(std::get<PatternError>(generate_pattern(room, g, 50)) == PatternError::budget);
     auto& l = g.stack.rows.emplace_back();
     l.move = {10, 0, 0};
-    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 4);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).occupied_tiles == 4);
     g.clip_after = true;
-    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 2);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).occupied_tiles == 2);
     l.move = {50, 0, 0};
-    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 4);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).occupied_tiles == 4);
     l.move = {};
     l.turn = {10, 20, 25};
     e.size = {20, 15, 10};
-    auto posed = std::get<Floor>(generate_floor(room, g));
+    auto posed = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(std::abs(solid(posed) - 2000) < 1e-6);
     g.repeat.count = 2;
     g.repeat.omit[1] = true;
-    CHECK(std::get<Floor>(generate_floor(room, g)).occupied_tiles == 2);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).occupied_tiles == 2);
     g.angle_degrees = 18;
-    CHECK(std::holds_alternative<Floor>(generate_floor(room, g)));
+    CHECK(std::holds_alternative<PatternGeometry>(generate_pattern(room, g)));
     e.visible[0] = 8;
     CHECK(!m.valid());
     e.visible[0] = 7;
@@ -2951,7 +2963,7 @@ void motifs() {
     e = a;
     m.width = 0.1;
     m.depth = 0.1;
-    CHECK(std::get<FloorError>(generate_floor(room, g)) == FloorError::work_limit);
+    CHECK(std::get<PatternError>(generate_pattern(room, g)) == PatternError::work_limit);
     e.variation.z = 100;
     CHECK(!m.valid());
     e = a;
@@ -2962,22 +2974,22 @@ void motifs() {
 }
 void layers() {
     PanelPattern g = single;
-    auto original = std::get<Floor>(generate_floor(room, g)).mesh;
+    auto original = std::get<PatternGeometry>(generate_pattern(room, g)).mesh;
     auto& stack = g.stack;
     stack.rows.emplace_back();
     auto& l = stack.rows.front();
     l.kind = SourceKind::spline;
     l.muted = true;
-    CHECK(std::get<Floor>(generate_floor(room, g)).mesh == original);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).mesh == original);
     l.muted = false;
     l.chance = 0;
-    CHECK(std::get<Floor>(generate_floor(room, g)).mesh == original);
+    CHECK(std::get<PatternGeometry>(generate_pattern(room, g)).mesh == original);
     l.chance = 100;
     CHECK(!stack.valid());
     l.guides = {{{0, 0, 15}, {0, 100, 15}}};
     l.radius = 100;
     l.scale = {0, 0, -50};
-    verify(std::get<Floor>(generate_floor(room, g)), 8000, 3.75);
+    verify(std::get<PatternGeometry>(generate_pattern(room, g)), 8000, 3.75);
     Frame pose;
     auto sample = [&](Point p, PanelKey k = {0, 0}) {
         return stack.evaluate(k, p, {0, 0}, {100, 80}, pose);
@@ -3038,7 +3050,7 @@ void layers() {
     stack.surface = {};
     l = Layer{};
     l.turn.x = 90;
-    auto tilted = std::get<Floor>(generate_floor(room, g));
+    auto tilted = std::get<PatternGeometry>(generate_pattern(room, g));
     CHECK(valid_triangles(tilted.mesh));
     CHECK(std::abs(std::max_element(tilted.mesh.vertices.begin(), tilted.mesh.vertices.end(),
                                     [](Point a, Point b) { return a.z < b.z; })
@@ -3060,7 +3072,7 @@ void layers() {
     CHECK(!stack.valid());
 }
 void shading_pressure(bool benchmark) {
-    Floor panel;
+    PatternGeometry panel;
     auto& mesh = panel.mesh;
     constexpr unsigned side = 160;
     for (unsigned y = 0; y <= side; ++y)
@@ -3074,7 +3086,7 @@ void shading_pressure(bool benchmark) {
         }
     EdgeSettings opts;
     opts.smooth = opts.explicit_normals = true;
-    FloorError reason{};
+    PatternError reason{};
     std::vector<double> times;
     for (int iteration = 0; iteration < (benchmark ? 21 : 1); ++iteration) {
         panel.smoothing.clear();
@@ -3096,7 +3108,7 @@ void shading_pressure(bool benchmark) {
     }
     // A fan can fill every slot in the local corner buffer. Reject the next face.
     for (unsigned spokes : {128u, 129u}) {
-        Floor fan;
+        PatternGeometry fan;
         fan.mesh.vertices.push_back({0, 0, 0});
         for (unsigned i = 0; i < spokes; ++i) {
             auto theta = 2 * std::acos(-1.) * i / spokes;
@@ -3110,7 +3122,7 @@ void shading_pressure(bool benchmark) {
             for (auto& face : fan.normals)
                 CHECK(face[0].z > .999999);
         } else
-            CHECK(!ok && reason == FloorError::work_limit);
+            CHECK(!ok && reason == PatternError::work_limit);
     }
     // Stop independently during adjacency, smoothing and weighted normal construction.
     for (int cutoff : {1, 210, 410}) {
@@ -3120,18 +3132,20 @@ void shading_pressure(bool benchmark) {
         int polls = 0;
         CHECK(!detail::shade(panel, 0, 0, opts, budget, work, reason,
                              [&] { return ++polls == cutoff; }));
-        CHECK(reason == FloorError::cancelled && polls == cutoff);
+        CHECK(reason == PatternError::cancelled && polls == cutoff);
     }
     std::sort(times.begin(), times.end());
     std::cout << "Shading 51200 faces median ms " << times[times.size() / 2] << std::endl;
 }
 void limits() {
-    CHECK(std::get<FloorError>(generate_floor(room, single, 1)) == FloorError::budget);
-    CHECK(std::get<FloorError>(generate_floor(room, {0.1, 0.1, 1, 0.1})) == FloorError::work_limit);
-    CHECK(std::get<Error>(generate_floor({Ring(129)})) == Error::limit);
-    CHECK(std::get<Error>(generate_floor({rect(100000, 0, 1, 2)})) == Error::limit);
-    CHECK(std::get<FloorError>(generate_floor({{{0, 5}, {5, 5}, {5, 0}, {6, 0}, {6, 6}, {0, 6}}},
-                                              {1, 1, 5, 10})) == FloorError::empty);
+    CHECK(std::get<PatternError>(generate_pattern(room, single, 1)) == PatternError::budget);
+    CHECK(std::get<PatternError>(generate_pattern(room, {0.1, 0.1, 1, 0.1})) ==
+          PatternError::work_limit);
+    CHECK(std::get<Error>(generate_pattern({Ring(129)})) == Error::limit);
+    CHECK(std::get<Error>(generate_pattern({rect(100000, 0, 1, 2)})) == Error::limit);
+    CHECK(
+        std::get<PatternError>(generate_pattern({{{0, 5}, {5, 5}, {5, 0}, {6, 0}, {6, 6}, {0, 6}}},
+                                                {1, 1, 5, 10})) == PatternError::empty);
 }
 } // namespace
 int main(int argc, char** argv) {

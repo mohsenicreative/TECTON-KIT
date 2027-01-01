@@ -4,7 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
-#include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/pattern.hpp>
 namespace tectonkit {
 struct Probe {
     Point center;
@@ -32,15 +32,15 @@ struct Inspection {
     void reset();
     void prepare(const LayerStack&);
     // Inspect complete generated panels. Resolve in increasing minimum X order.
-    void analyze(const Floor&, std::size_t work = 8000000, double clearance = 0,
+    void analyze(const PatternGeometry&, std::size_t work = 8000000, double clearance = 0,
                  double minimum_mm3 = 0, bool resolve = false, bool precise = false,
                  std::size_t index_budget = 16u << 20, const CollisionFrame* previous = nullptr);
-    // Requires the matching generated floor and ordered probes. No edits on incomplete scans.
-    bool compact(Floor&);
+    // Requires the matching generated geometry and ordered probes. No edits on incomplete scans.
+    bool compact(PatternGeometry&);
 };
 // Only a complete non-removing inspection can serve as a negative-result cache.
 struct CollisionFrame {
-    Floor floor;
+    PatternGeometry geometryResult;
     Inspection trace;
     double gap = 0, minimum = 0;
     bool complete = false;

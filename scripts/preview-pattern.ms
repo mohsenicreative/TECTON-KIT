@@ -7,9 +7,9 @@
 (
     if objects.count != 0 or maxFileName != "" do throw "Use a new empty scene"
     fileIn ((getFilenamePath (getSourceFileName())) + "load-max2027.ms")
-    local newFloor = globalVars.get #TectonFloor
+    local newPattern = globalVars.get #TectonPattern
     local mm = units.decodeValue "1mm"
-    local room = splineShape name:"TK_Desktop_Floor"
+    local room = splineShape name:"TK_Desktop_Pattern"
     local rings = #(
         #([0,0,0],[3200,0,0],[3200,1300,0],[2000,1300,0],[2000,2100,0],[0,2100,0]),
         #([450,450,0],[950,450,0],[950,950,0],[450,950,0]),
@@ -23,7 +23,7 @@
     )
     updateShape room
     room.wirecolor = color 109 185 185
-    addModifier room (newFloor widthMM:500 depthMM:250 thicknessMM:40 gapMM:12 stagger:false)
+    addModifier room (newPattern widthMM:500 depthMM:250 thicknessMM:40 gapMM:12 stagger:false)
     select room
     max modify mode
     modPanel.setCurrentObject room.modifiers[1]

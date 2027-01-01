@@ -45,12 +45,13 @@ struct Instance {
     Point translation;
 };
 struct Instances {
-    std::vector<Floor> prototypes;
+    std::vector<PatternGeometry> prototypes;
     std::vector<Instance> placements;
 };
 // Group identical translated panels, retaining UV, shading and face attributes.
-std::variant<Instances, FloorError> instances(const Floor&, const Inspection&,
-                                              std::size_t limit = panel_candidate_limit,
-                                              std::size_t prototype_limit = panel_candidate_limit);
-std::variant<Floor, FloorError> proxies(const Floor&, const Inspection&, std::size_t max_boxes);
+std::variant<Instances, PatternError>
+instances(const PatternGeometry&, const Inspection&, std::size_t limit = panel_candidate_limit,
+          std::size_t prototype_limit = panel_candidate_limit);
+std::variant<PatternGeometry, PatternError> proxies(const PatternGeometry&, const Inspection&,
+                                                    std::size_t max_boxes);
 } // namespace tectonkit

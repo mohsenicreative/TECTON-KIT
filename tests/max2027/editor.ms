@@ -7,7 +7,7 @@
     local here=getFilenamePath (getSourceFileName())
     fileIn (here+"..\\..\\scripts\\load-max2027.ms")
     local mm=units.decodeValue "1mm"
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     local board=rectangle name:"TK_EditorProbe" width:(400*mm) length:(400*mm)
     local layout=makePattern widthMM:95 depthMM:95 gapMM:5
     addModifier board layout

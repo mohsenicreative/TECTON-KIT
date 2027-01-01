@@ -487,9 +487,9 @@ class Preview final : public TriObject {
     void discard() { usable = false; }
 
   public:
-    Preview(const Floor& source, const Inspection& trace, int budgetMB, const Floor& boxes,
-            double scale, double z, int axis, int limit, std::shared_ptr<Counters> counters,
-            std::shared_ptr<Cache> buffers)
+    Preview(const PatternGeometry& source, const Inspection& trace, int budgetMB,
+            const PatternGeometry& boxes, double scale, double z, int axis, int limit,
+            std::shared_ptr<Counters> counters, std::shared_ptr<Cache> buffers)
         : cache(buffers), stats(counters), threshold(limit) {
         if (budgetMB > 0 && budgetMB <= 256)
             plan = std::make_shared<DetailPlan>(plan_detail(source, trace, size_t(budgetMB) << 20));
@@ -756,9 +756,10 @@ class Preview final : public TriObject {
     }
 };
 } // namespace
-TriObject* make_preview(const Floor& source, const Inspection& trace, int budgetMB,
-                        const Floor& boxes, double scale, double z, int axis, int threshold,
-                        std::shared_ptr<Counters> counters, std::shared_ptr<Cache> cache) {
+TriObject* make_preview(const PatternGeometry& source, const Inspection& trace, int budgetMB,
+                        const PatternGeometry& boxes, double scale, double z, int axis,
+                        int threshold, std::shared_ptr<Counters> counters,
+                        std::shared_ptr<Cache> cache) {
     if (boxes.mesh.vertices.empty() || boxes.mesh.vertices.size() % 8 ||
         boxes.mesh.vertices.size() > 160000 || !counters || !cache || !(scale > 0) || axis < 0 ||
         axis > 2)

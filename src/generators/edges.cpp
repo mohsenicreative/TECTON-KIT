@@ -7,7 +7,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
-#include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/pattern.hpp>
 namespace tectonkit {
 bool EdgeSettings::valid() const noexcept {
     return profile >= EdgeProfile::off && profile <= EdgeProfile::round && width >= .01 &&
@@ -37,7 +37,7 @@ struct Corner {
     unsigned links = 0, base = 0;
 };
 } // namespace
-EdgeResult rim(Floor& out, const Cap& cap, const std::vector<bool>& keep, double height,
+EdgeResult rim(PatternGeometry& out, const Cap& cap, const std::vector<bool>& keep, double height,
                const EdgeSettings& s, std::size_t& budget) {
     double lo = 0, hi = height;
     if (!cap.heights.empty()) {
@@ -193,15 +193,15 @@ EdgeResult rim(Floor& out, const Cap& cap, const std::vector<bool>& keep, double
     return EdgeResult::built;
 }
 
-bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings& s,
-           std::size_t& budget, std::size_t& work, FloorError& failure,
+bool shade(PatternGeometry& out, std::size_t first, std::size_t start, const EdgeSettings& s,
+           std::size_t& budget, std::size_t& work, PatternError& failure,
            const std::function<bool()>& stop) {
     if (!s.smooth && !s.explicit_normals)
         return true;
     auto cancelledAt = [&](size_t i) {
         if (!i || i % 256 || !stop || !stop())
             return false;
-        failure = FloorError::cancelled;
+        failure = PatternError::cancelled;
         return true;
     };
     const auto& mesh = out.mesh;
@@ -210,7 +210,7 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
         return true;
     auto bytes = sizeof(std::uint32_t) + (s.explicit_normals ? sizeof(std::array<Point, 3>) : 0);
     if (count > budget / bytes) {
-        failure = FloorError::budget;
+        failure = PatternError::budget;
         return false;
     }
     budget -= count * bytes;
@@ -228,7 +228,7 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
         auto p = mesh.vertices[tri[0]];
         auto n = unit(cross(sub(mesh.vertices[tri[1]], p), sub(mesh.vertices[tri[2]], p)));
         if (dot(n, n) < .9) {
-            failure = FloorError::invalid_mesh;
+            failure = PatternError::invalid_mesh;
             return false;
         }
         normals[i] = n;
@@ -245,7 +245,7 @@ bool shade(Floor& out, std::size_t first, std::size_t start, const EdgeSettings&
     std::vector<std::uint32_t> banned(count);
     for (auto& list : adjacent) {
         if (list.size() > 128 || list.size() * list.size() > work) {
-            failure = FloorError::work_limit;
+            failure = PatternError::work_limit;
             return false;
         }
         work -= list.size() * list.size();

@@ -7,7 +7,7 @@
     local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     local mm=units.decodeValue "1mm"
     local roof=mesh name:"TK_Target" vertices:(for p in #([-1200,-800,0],[0,-800,600],[1200,-800,0],[-1200,800,0],[0,800,600],[1200,800,0]) collect (p*mm)) faces:#([1,2,5],[1,5,4],[2,3,6],[2,6,5])
     roof.pos=[200,0,100]*mm

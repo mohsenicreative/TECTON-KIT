@@ -7,7 +7,7 @@
     local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
-    local makeGrid = globalVars.get #TectonGrid
+    local makeGrid = globalVars.get #TectonPanelGrid
     if not (loadMaxFile (folder + "\\physical.max") quiet:true) do throw "Reopen failed"
     local obj = getNodeByName "TK_Physical"
     local cam = getNodeByName "TK_View"

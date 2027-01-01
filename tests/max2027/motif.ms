@@ -14,7 +14,7 @@
         format "Legacy v7 passed\n"
         resetMaxFile #noPrompt
     )
-    local makePattern = globalVars.get #TectonFloor
+    local makePattern = globalVars.get #TectonPattern
     local mm=units.decodeValue "1mm"
     local room=rectangle name:"TK_Motif" width:(900*mm) length:(600*mm)
     local pat=makePattern patternID:20

@@ -36,7 +36,7 @@ struct DetailPlan {
     std::vector<DetailGroup> groups;
     std::size_t bytes = 0, count = 0;
 };
-DetailPlan plan_detail(const Floor&, const Inspection&, std::size_t budget) noexcept;
+DetailPlan plan_detail(const PatternGeometry&, const Inspection&, std::size_t budget) noexcept;
 struct PreviewStamp {
     unsigned long long revision;
     unsigned owner;
@@ -57,7 +57,7 @@ class Refinement {
     ProjectionReport report;
     std::shared_ptr<ProjectionCache> projection;
     Execution run;
-    FloorResult result = FloorError::cancelled;
+    PatternResult result = PatternError::cancelled;
     friend class RefinementQueue;
     void compute() noexcept;
 
@@ -76,7 +76,7 @@ class Refinement {
     }
     void cancel() noexcept { stop.request_stop(); }
     bool ready() const noexcept { return finished.load(); }
-    bool take(PreviewStamp expected, const planar::Boundary&, Execution&, FloorResult&,
+    bool take(PreviewStamp expected, const planar::Boundary&, Execution&, PatternResult&,
               ProjectionReport* = nullptr);
 };
 std::shared_ptr<Refinement> start_refinement(PreviewStamp, const planar::Boundary&,

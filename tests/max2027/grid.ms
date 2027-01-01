@@ -7,9 +7,9 @@
     if (maxVersion())[1] != 29000 do throw "Expected Max 2027"
     local env = dotNetClass "System.Environment"
     if (env.GetEnvironmentVariable "TK_TEST_DIR") == undefined or objects.count != 0 do throw "Run only in an empty Batch test process"
-    if globalVars.isGlobal #TectonGrid do throw "TectonGrid already present before test"
+    if globalVars.isGlobal #TectonPanelGrid do throw "TectonPanelGrid already present before test"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
-    local makeGrid = globalVars.get #TectonGrid
+    local makeGrid = globalVars.get #TectonPanelGrid
     local obj = makeGrid name:"TK_Smoke"
     local mm = units.decodeValue "1mm"
     local m = snapshotAsMesh obj

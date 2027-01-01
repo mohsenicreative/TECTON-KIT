@@ -14,7 +14,7 @@
         resetMaxFile #noPrompt
     )
     local mm=units.decodeValue "1mm"
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     -- Capture a real procedural node and then an edited mesh. Neither is needed for placement.
     local modSample=makePattern() -- Resolve the deferred plug-in before requesting its interface.
     local tools=globalVars.get #TectonMotifs

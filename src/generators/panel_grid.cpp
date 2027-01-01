@@ -6,7 +6,7 @@
 #include <iterator>
 #include <limits>
 #include <new>
-#include <tectonkit/generators/grid.hpp>
+#include <tectonkit/generators/panel_grid.hpp>
 #include <utility>
 
 namespace tectonkit {
@@ -18,26 +18,26 @@ constexpr double max_mm = 1e8;
 bool dimension(double mm) { return mm >= 0.001 && mm <= max_mm; }
 } // namespace
 
-std::variant<Mesh, GridError> generate_grid(GridV1 g, std::size_t payload_budget) {
+std::variant<Mesh, PanelGridError> generate_panel_grid(PanelGrid g, std::size_t payload_budget) {
     if (!g.columns || !g.rows || !dimension(g.width_mm) || !dimension(g.depth_mm) ||
         !dimension(g.thickness_mm) || !dimension(g.gap_mm)) {
-        return GridError::invalid_input;
+        return PanelGridError::invalid_input;
     }
     const auto count = std::uint64_t{g.columns} * g.rows;
     if (count > (std::uint64_t{1} << 32) / 8)
-        return GridError::index_limit;
+        return PanelGridError::index_limit;
     const double dx = g.width_mm + g.gap_mm, dy = g.depth_mm + g.gap_mm;
     if ((g.columns - 1) * dx + g.width_mm > max_mm || (g.rows - 1) * dy + g.depth_mm > max_mm)
-        return GridError::extent_limit;
+        return PanelGridError::extent_limit;
     Mesh mesh;
     if (count > payload_budget / panel_bytes || count > mesh.vertices.max_size() / 8 ||
         count > mesh.triangles.max_size() / 12)
-        return GridError::budget;
+        return PanelGridError::budget;
     try {
         mesh.vertices.reserve(static_cast<std::size_t>(count) * 8);
         mesh.triangles.reserve(static_cast<std::size_t>(count) * 12);
     } catch (const std::bad_alloc&) {
-        return GridError::allocation;
+        return PanelGridError::allocation;
     }
     for (std::uint32_t row = 0; row < g.rows; ++row) {
         for (std::uint32_t col = 0; col < g.columns; ++col) {
@@ -52,7 +52,7 @@ std::variant<Mesh, GridError> generate_grid(GridV1 g, std::size_t payload_budget
         }
     }
     if (!valid_triangles(mesh))
-        return GridError::invalid_mesh;
-    return std::variant<Mesh, GridError>{std::move(mesh)};
+        return PanelGridError::invalid_mesh;
+    return std::variant<Mesh, PanelGridError>{std::move(mesh)};
 }
 } // namespace tectonkit

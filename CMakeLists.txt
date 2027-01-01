@@ -37,7 +37,7 @@ target_include_directories(tecton_core PUBLIC include)
 tecton_defaults(tecton_core)
 
 add_library(tecton_generators STATIC
-    src/generators/grid.cpp
+    src/generators/panel_grid.cpp
     src/generators/execution.cpp
     src/generators/viewport.cpp
     src/generators/distribution.cpp
@@ -47,7 +47,7 @@ add_library(tecton_generators STATIC
     src/generators/inspection.cpp
     src/generators/edges.cpp
     src/generators/layers.cpp
-    src/generators/floor.cpp
+    src/generators/pattern.cpp
     src/generators/motif.cpp
     src/generators/surface.cpp
     src/generators/polygon.cpp
@@ -62,16 +62,16 @@ if(TECTON_MAX2027)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(floor_tests tests/floor.cpp)
-    target_link_libraries(floor_tests PRIVATE tecton_generators)
-    tecton_defaults(floor_tests)
+    add_executable(pattern_tests tests/pattern.cpp)
+    target_link_libraries(pattern_tests PRIVATE tecton_generators)
+    tecton_defaults(pattern_tests)
     foreach(suite IN ITEMS clipping invalid pattern distribution openings path seam_edits continuity bending conform direct execution sustained pressure shading viewport inspection edges expanded polygon layers procedural motifs variants surfaces limits)
-        add_test(NAME floor.${suite} COMMAND floor_tests ${suite})
+        add_test(NAME pattern.${suite} COMMAND pattern_tests ${suite})
     endforeach()
-    add_executable(grid_tests tests/grid.cpp)
-    target_link_libraries(grid_tests PRIVATE tecton_generators)
-    tecton_defaults(grid_tests)
+    add_executable(panel_grid_tests tests/panel_grid.cpp)
+    target_link_libraries(panel_grid_tests PRIVATE tecton_generators)
+    tecton_defaults(panel_grid_tests)
     foreach(suite IN ITEMS geometry validation limits determinism)
-        add_test(NAME grid.${suite} COMMAND grid_tests ${suite})
+        add_test(NAME panel_grid.${suite} COMMAND panel_grid_tests ${suite})
     endforeach()
 endif()

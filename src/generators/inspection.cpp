@@ -402,10 +402,10 @@ struct SolidCheck {
 } // namespace
 // Sweep in X, reject by Y/Z, then test face normals and edge cross products.
 // Each candidate is a single convex envelope. Concavities may produce warnings.
-void Inspection::analyze(const Floor& floor, std::size_t work, double clearance, double minimum_mm3,
-                         bool resolve, bool precise, size_t index_budget,
+void Inspection::analyze(const PatternGeometry& geometryResult, std::size_t work, double clearance,
+                         double minimum_mm3, bool resolve, bool precise, size_t index_budget,
                          const CollisionFrame* previous) try {
-    const auto& mesh = floor.mesh;
+    const auto& mesh = geometryResult.mesh;
     pairs = self_intersections = triangle_tests = indexed_faces = scratch_bytes = 0;
     reused_panels = index_hits = box_panels = 0;
     conflict_edges.clear();
@@ -446,7 +446,7 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
         if (precise && previous && previous->complete && previous->gap == clearance &&
             i < previous->trace.probes.size()) {
             auto& prior = previous->trace.probes[i];
-            auto& old = previous->floor.mesh;
+            auto& old = previous->geometryResult.mesh;
             box.clean = !prior.conflict && prior.first == p.first && prior.end == p.end &&
                         prior.end <= old.triangles.size();
             for (auto k = p.first; box.clean && k < p.end; ++k) {
@@ -581,11 +581,11 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
 void CollisionFrame::scan(Execution& run, const CollisionFrame* previous) {
     complete = false;
     trace.execution = &run;
-    trace.analyze(floor, 32000000, gap, minimum, false, true, 16u << 20, previous);
+    trace.analyze(geometryResult, 32000000, gap, minimum, false, true, 16u << 20, previous);
     trace.execution = nullptr;
     complete = !trace.incomplete && !run.cancelled();
 }
-bool Inspection::compact(Floor& f) {
+bool Inspection::compact(PatternGeometry& f) {
     if (incomplete || cancelled(this))
         return false;
     auto& m = f.mesh;

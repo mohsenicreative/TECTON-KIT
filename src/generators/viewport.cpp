@@ -69,11 +69,11 @@ std::vector<Cluster> partition_preview(Cluster boxes) {
     split(split, boxes.begin(), boxes.end());
     return out;
 }
-DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t budget) noexcept
-    try {
+DetailPlan plan_detail(const PatternGeometry& geometryResult, const Inspection& trace,
+                       std::size_t budget) noexcept try {
     constexpr std::size_t placement_bytes = 128,
                           corner_bytes = 6 * 3 * sizeof(float) + sizeof(unsigned);
-    if (!budget || floor.mesh.triangles.size() > 2500000)
+    if (!budget || geometryResult.mesh.triangles.size() > 2500000)
         return {};
     // Packed geometry also needs at least one triangle per nonempty probe,
     // which costs more than a placement. Skip grouping if neither mode fits.
@@ -86,7 +86,7 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
                 --remaining;
             }
     }
-    auto grouped = instances(floor, trace, panel_candidate_limit, 128);
+    auto grouped = instances(geometryResult, trace, panel_candidate_limit, 128);
     auto* data = std::get_if<Instances>(&grouped);
     DetailPlan out;
     auto material = [](const SurfaceData& surface) -> int {
@@ -115,22 +115,23 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
     } else {
         // An SDK instance UV override is constant over a mesh. Preserve unique UV
         // transforms by packing corner streams into bounded batches per material.
-        if (!data && std::get<FloorError>(grouped) != FloorError::work_limit)
+        if (!data && std::get<PatternError>(grouped) != PatternError::work_limit)
             return {};
-        if (!valid_triangles(floor.mesh) ||
-            floor.mesh.triangles.size() > budget / (3 * corner_bytes))
+        if (!valid_triangles(geometryResult.mesh) ||
+            geometryResult.mesh.triangles.size() > budget / (3 * corner_bytes))
             return {};
         std::map<int, std::size_t> slots;
         size_t face = 0, surface = 0;
         for (auto& p : trace.probes) {
             if (p.first == p.end)
                 continue;
-            if (p.first != face || p.end <= face || p.end > floor.mesh.triangles.size() ||
+            if (p.first != face || p.end <= face || p.end > geometryResult.mesh.triangles.size() ||
                 ++out.count > panel_candidate_limit)
                 return {};
             int id = 0;
-            if (surface < floor.surfaces.size() && floor.surfaces[surface].first_face == face) {
-                auto& range = floor.surfaces[surface++];
+            if (surface < geometryResult.surfaces.size() &&
+                geometryResult.surfaces[surface].first_face == face) {
+                auto& range = geometryResult.surfaces[surface++];
                 if (!range.materials.empty() && range.materials.size() != p.end - face)
                     return {};
                 id = material(range);
@@ -147,8 +148,8 @@ DetailPlan plan_detail(const Floor& floor, const Inspection& trace, std::size_t 
             while (face < p.end)
                 group.packed_faces.push_back(face++);
         }
-        if (face != floor.mesh.triangles.size() || surface != floor.surfaces.size() ||
-            out.count <= out.groups.size())
+        if (face != geometryResult.mesh.triangles.size() ||
+            surface != geometryResult.surfaces.size() || out.count <= out.groups.size())
             return {};
     }
     for (auto& group : out.groups) {
@@ -210,17 +211,17 @@ void Refinement::compute() noexcept {
             result = conform(input, pattern, target, settings, report, 64u << 20, &trace,
                              run.cache_limit ? &index : nullptr);
         } else
-            result = generate_floor(input, pattern, 64u << 20, &trace);
+            result = generate_pattern(input, pattern, 64u << 20, &trace);
     } catch (...) {
-        result = FloorError::allocation;
+        result = PatternError::allocation;
     }
     finished.store(true);
 }
 bool Refinement::take(PreviewStamp expected, const planar::Boundary& rings, Execution& dest,
-                      FloorResult& output, ProjectionReport* details) {
+                      PatternResult& output, ProjectionReport* details) {
     if (projecting != (details != nullptr) || !ready() || stop.stop_requested() ||
         stamp != expected || input != rings || consumed.exchange(true) ||
-        !std::holds_alternative<Floor>(result))
+        !std::holds_alternative<PatternGeometry>(result))
         return false;
     if (details)
         *details = std::move(report);

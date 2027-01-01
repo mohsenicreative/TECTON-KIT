@@ -126,7 +126,7 @@ WorkerPool& pool() {
 }
 struct Piece {
     detail::Job job;
-    Floor floor;
+    PatternGeometry geometryResult;
     std::size_t cost = 0, work = 0, footprint = 0;
 };
 template <class T> std::size_t storage(const std::vector<T>& v) { return v.capacity() * sizeof(T); }
@@ -137,7 +137,7 @@ std::size_t bytes(const SurfaceData& s) {
         n += bytes(s.map(i));
     return n;
 }
-std::size_t bytes(const Floor& f) {
+std::size_t bytes(const PatternGeometry& f) {
     auto n = bytes(f.mesh) + storage(f.surfaces) + storage(f.visible) + storage(f.rim_chart) +
              storage(f.normals) + storage(f.smoothing);
     for (auto& s : f.surfaces)
@@ -147,19 +147,19 @@ std::size_t bytes(const Floor& f) {
 template <class T> void append(std::vector<T>& dst, const std::vector<T>& src) {
     dst.insert(dst.end(), src.begin(), src.end());
 }
-void accumulate_counts(Floor& dst, const Floor& src) {
+void accumulate_counts(PatternGeometry& dst, const PatternGeometry& src) {
     dst.occupied_tiles += src.occupied_tiles;
     dst.discarded_pieces += src.discarded_pieces;
     dst.hard_edges += src.hard_edges;
     dst.reduced_edges += src.reduced_edges;
 }
-void append_surfaces(Floor& dst, const Floor& src, size_t first) {
+void append_surfaces(PatternGeometry& dst, const PatternGeometry& src, size_t first) {
     for (const auto& range : src.surfaces) {
         dst.surfaces.push_back(range);
         dst.surfaces.back().first_face += first;
     }
 }
-void append(Floor& dst, const Floor& src) {
+void append(PatternGeometry& dst, const PatternGeometry& src) {
     auto vertex = static_cast<unsigned>(dst.mesh.vertices.size());
     auto first = dst.mesh.triangles.size();
     append(dst.mesh.vertices, src.mesh.vertices);
@@ -284,8 +284,8 @@ class PanelCache {
 std::shared_ptr<const void> detail::panel_token(const Execution& run, size_t slot) {
     return run.cache && slot < run.cache->pieces.size() ? run.cache->pieces[slot] : nullptr;
 }
-void detail::merge_panel(Floor& dst, const Floor& src) { append(dst, src); }
-size_t detail::panel_bytes(const Floor& floor) { return bytes(floor); }
+void detail::merge_panel(PatternGeometry& dst, const PatternGeometry& src) { append(dst, src); }
+size_t detail::panel_bytes(const PatternGeometry& geometryResult) { return bytes(geometryResult); }
 // When only part of the cache fits, enumerate the lattice normally and
 // check the exact position and ring before borrowing an archived panel.
 bool detail::borrow_job(const Inspection& trace, const std::vector<FieldRegion>& dirty,
@@ -301,11 +301,11 @@ bool detail::borrow_job(const Inspection& trace, const std::vector<FieldRegion>&
 }
 // A complete cache is an ordered spatial layout. Empty rings in replay mode
 // borrow the corresponding immutable piece without allocating another ring.
-std::optional<FloorResult> detail::replay_layout(const PanelPattern& g, const planar::Boundary& b,
-                                                 planar::Point2 lo, planar::Point2 hi,
-                                                 std::size_t budget, Inspection& trace,
-                                                 const Build& build,
-                                                 std::vector<FieldRegion>& partial) {
+std::optional<PatternResult> detail::replay_layout(const PanelPattern& g, const planar::Boundary& b,
+                                                   planar::Point2 lo, planar::Point2 hi,
+                                                   std::size_t budget, Inspection& trace,
+                                                   const Build& build,
+                                                   std::vector<FieldRegion>& partial) {
     auto& run = *trace.execution;
     const auto* old = run.cache.get();
     if (!old || !run.cache_limit || run.preview_limit || trace.layer || old->fields.rows.empty() ||
@@ -324,7 +324,7 @@ std::optional<FloorResult> detail::replay_layout(const PanelPattern& g, const pl
         trace.probes.reserve(jobs.size());
     for (size_t i = 0; i < jobs.size(); ++i) {
         if (i % 128 == 0 && run.cancelled())
-            return FloorResult{FloorError::cancelled};
+            return PatternResult{PatternError::cancelled};
         const auto& prior = old->pieces[i]->job;
         if (trace.capture)
             trace.probes.push_back({prior.anchor, {}});
@@ -338,19 +338,19 @@ std::optional<FloorResult> detail::replay_layout(const PanelPattern& g, const pl
     }
     return run_jobs(g, b, jobs, budget, trace, build, true);
 }
-FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
-                             std::vector<Job>& jobs, std::size_t budget, Inspection& trace,
-                             const Build& build, bool replay) try {
+PatternResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
+                               std::vector<Job>& jobs, std::size_t budget, Inspection& trace,
+                               const Build& build, bool replay) try {
     auto& run = *trace.execution;
     run.stats = {};
     if (run.cancelled())
-        return FloorError::cancelled;
+        return PatternError::cancelled;
     if (jobs.empty())
-        return FloorError::empty;
+        return PatternError::empty;
     if (jobs.size() > panel_candidate_limit)
-        return FloorError::work_limit;
+        return PatternError::work_limit;
     if (trace.capture && jobs.size() != trace.probes.size())
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     auto old = run.cache;
     if (!run.cache_limit || (old && !old->matches(g, b)))
         old.reset();
@@ -366,7 +366,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     run.stats.sampled = stride > 1;
     for (std::size_t i = 0; i < jobs.size(); ++i) {
         if (i % 256 == 0 && run.cancelled())
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         if (!jobs[i].active || (activeIndex++ % stride) != 0)
             continue;
         if (replay && jobs[i].ring.empty()) {
@@ -383,7 +383,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     constexpr std::size_t maxWork = 16000000;
     std::atomic<std::size_t> cursor = 0, cost = 0, work = 0;
     std::atomic<int> error = -1;
-    auto fail = [&](FloorError reason) {
+    auto fail = [&](PatternError reason) {
         int none = -1;
         error.compare_exchange_strong(none, int(reason));
     };
@@ -394,7 +394,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             };
             while (error.load() < 0) {
                 if (run.stop.stop_requested() || (owner && run.cancelled())) {
-                    fail(FloorError::cancelled);
+                    fail(PatternError::cancelled);
                     break;
                 }
                 auto base = cursor.fetch_add(8);
@@ -404,37 +404,38 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                     if (error.load() >= 0)
                         return;
                     if (run.stop.stop_requested()) {
-                        fail(FloorError::cancelled);
+                        fail(PatternError::cancelled);
                         return;
                     }
                     auto i = todo[j];
                     auto piece = std::make_shared<Piece>();
                     piece->job = std::move(jobs[i]);
                     auto bytesLeft = budget, workLeft = maxWork;
-                    auto reason = FloorError::work_limit;
-                    if (!build(piece->job, piece->floor, bytesLeft, workLeft, reason, stop)) {
+                    auto reason = PatternError::work_limit;
+                    if (!build(piece->job, piece->geometryResult, bytesLeft, workLeft, reason,
+                               stop)) {
                         fail(reason);
                         return;
                     }
-                    piece->footprint =
-                        sizeof(Piece) + storage(piece->job.ring) + bytes(piece->floor) + 32;
+                    piece->footprint = sizeof(Piece) + storage(piece->job.ring) +
+                                       bytes(piece->geometryResult) + 32;
                     piece->cost = budget - bytesLeft;
                     piece->work = maxWork - workLeft;
                     if (cost.fetch_add(piece->cost) > bytesLeft) {
-                        fail(FloorError::budget);
+                        fail(PatternError::budget);
                         return;
                     }
                     if (work.fetch_add(piece->work) > workLeft) {
-                        fail(FloorError::work_limit);
+                        fail(PatternError::work_limit);
                         return;
                     }
                     results[i] = std::move(piece);
                 }
             }
         } catch (const std::bad_alloc&) {
-            fail(FloorError::allocation);
+            fail(PatternError::allocation);
         } catch (...) {
-            fail(FloorError::invalid_mesh);
+            fail(PatternError::invalid_mesh);
         }
     };
     if (!todo.empty()) {
@@ -452,10 +453,10 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         }
         auto count = worker_limit(logical, run.workers, run.maximum, todo.size(), scratch);
         if (!pool().dispatch(count, ceiling, run, [&] { worker(true); }, [&] { worker(false); }))
-            return FloorError::cancelled;
+            return PatternError::cancelled;
     }
     if (error.load() >= 0)
-        return FloorError(error.load());
+        return PatternError(error.load());
     run.stats.generated = todo.size();
     // Dispatch has joined every helper. Only sampled previews still need
     // unshown jobs for cache matching during assembly.
@@ -469,18 +470,18 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     std::size_t vertices = 0, faces = 0, normals = 0, smoothing = 0, surfaces = 0, rim = 0;
     for (std::size_t i = 0; i < results.size(); ++i) {
         if (i % 256 == 0 && run.cancelled())
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         if (const auto& item = results[i]) {
             if (item->cost > budget)
-                return FloorError::budget;
+                return PatternError::budget;
             if (item->work > remaining)
-                return FloorError::work_limit;
+                return PatternError::work_limit;
             budget -= item->cost;
             remaining -= item->work;
             demand += item->footprint;
             smallest = std::min(smallest, item->footprint);
             largest = std::max(largest, item->footprint);
-            const auto& f = item->floor;
+            const auto& f = item->geometryResult;
             vertices += f.mesh.vertices.size();
             faces += f.mesh.triangles.size();
             normals += f.normals.size();
@@ -490,8 +491,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         }
     }
     if (vertices > UINT32_MAX)
-        return FloorError::work_limit;
-    Floor out;
+        return PatternError::work_limit;
+    PatternGeometry out;
     out.mesh.vertices.reserve(vertices);
     out.mesh.triangles.reserve(faces);
     out.visible.reserve(faces);
@@ -552,7 +553,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         for (int round = mixed ? 0 : 1; round < 2; ++round)
             for (int pass = history ? 0 : 1; pass <= (history ? 2 : 1); ++pass)
                 if (!select(pass, round == 0))
-                    return FloorError::cancelled;
+                    return PatternError::cancelled;
     }
     // A page can slice face-aligned channels. Surface maps stay panel-local.
     const bool pageable = stride == 1 && (!normals || normals == faces) &&
@@ -563,7 +564,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         reused.resize(std::min(old->pages.size(), results.size() / page_size));
     for (std::size_t i = 0; i < results.size(); ++i) {
         if (i % 64 == 0 && run.cancelled())
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         auto page = i / page_size;
         if (i % page_size == 0 && page < reused.size()) {
             auto& block = old->pages[page];
@@ -583,12 +584,12 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         }
         auto first = faceCursor;
         if (auto& item = results[i]) {
-            faceCursor += item->floor.mesh.triangles.size();
+            faceCursor += item->geometryResult.mesh.triangles.size();
             if (i < copiedUntil) {
-                append_surfaces(out, item->floor, first);
-                accumulate_counts(out, item->floor);
+                append_surfaces(out, item->geometryResult, first);
+                accumulate_counts(out, item->geometryResult);
             } else
-                append(out, item->floor);
+                append(out, item->geometryResult);
             if (next && !next->pieces[i] &&
                 item->footprint <= run.cache_limit - run.stats.retained) {
                 next->pieces[i] = item;
@@ -615,13 +616,13 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         results[i].reset();
     }
     if (run.cancelled())
-        return FloorError::cancelled;
+        return PatternError::cancelled;
     if (!out.occupied_tiles)
-        return FloorError::empty;
+        return PatternError::empty;
     if (!valid_triangles(out.mesh))
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     if (run.cancelled())
-        return FloorError::cancelled;
+        return PatternError::cancelled;
     // Retain pieces first. Spare budget can accelerate assembly of dense layouts.
     if (next && pageable && results.size() >= page_size &&
         (!next->fields.rows.empty() || surfaces || normals || smoothing || rim) &&
@@ -637,7 +638,7 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
             size_t v = 0, t = 0;
             for (size_t j = 0; j < next->pages.size(); ++j) {
                 if (run.cancelled())
-                    return FloorError::cancelled;
+                    return PatternError::cancelled;
                 const auto base = v, first = t;
                 bool complete = true;
                 for (size_t k = j * page_size; k < (j + 1) * page_size; ++k) {
@@ -645,8 +646,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                         complete = false;
                         break;
                     }
-                    v += next->pieces[k]->floor.mesh.vertices.size();
-                    t += next->pieces[k]->floor.mesh.triangles.size();
+                    v += next->pieces[k]->geometryResult.mesh.vertices.size();
+                    t += next->pieces[k]->geometryResult.mesh.triangles.size();
                 }
                 if (!complete)
                     break;
@@ -693,17 +694,17 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     run.cache = std::move(next);
     return out;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
 
 namespace {
-bool identical(const Floor& a, const Floor& b) {
+bool identical(const PatternGeometry& a, const PatternGeometry& b) {
     return a.mesh == b.mesh && a.visible == b.visible && a.smoothing == b.smoothing &&
            a.normals == b.normals && a.surfaces.size() == b.surfaces.size() &&
            (a.surfaces.empty() || static_cast<const SurfaceData&>(a.surfaces[0]) ==
                                       static_cast<const SurfaceData&>(b.surfaces[0]));
 }
-std::size_t signature(const Floor& f) {
+std::size_t signature(const PatternGeometry& f) {
     std::size_t code = 0;
     auto mix = [&](auto v) {
         code ^= std::hash<decltype(v)>{}(v) + std::size_t(0x9e3779b9) + (code << 6) + (code >> 2);
@@ -738,14 +739,15 @@ std::size_t signature(const Floor& f) {
     return code;
 }
 } // namespace
-std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& trace,
-                                              std::size_t limit, std::size_t prototype_limit) try {
+std::variant<Instances, PatternError> instances(const PatternGeometry& f, const Inspection& trace,
+                                                std::size_t limit,
+                                                std::size_t prototype_limit) try {
     Instances out;
     auto count = f.mesh.triangles.size();
     if (!valid_triangles(f.mesh) || count != f.visible.size() ||
         (!f.normals.empty() && f.normals.size() != count) ||
         (!f.smoothing.empty() && f.smoothing.size() != count))
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     out.placements.reserve(std::min({trace.probes.size(), limit, size_t(panel_candidate_limit)}));
     std::map<std::size_t, std::vector<std::size_t>> buckets;
     std::size_t face = 0, surface = 0, previous = 0;
@@ -753,9 +755,9 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
         if (probe.first == probe.end)
             continue;
         if (probe.first != face || probe.end > count || probe.end < face)
-            return FloorError::invalid_mesh;
+            return PatternError::invalid_mesh;
         if (out.placements.size() >= std::min<std::size_t>(limit, panel_candidate_limit))
-            return FloorError::work_limit;
+            return PatternError::work_limit;
         auto origin = f.mesh.vertices[f.mesh.triangles[face][0]];
         // Consecutive translated panels usually have the same source index order.
         // Verify every corner and attribute before bypassing remapping and hashing.
@@ -797,7 +799,7 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
                 ++surface;
             continue;
         }
-        Floor part;
+        PatternGeometry part;
         part.occupied_tiles = 1;
         if (surface < f.surfaces.size() && f.surfaces[surface].first_face == face) {
             part.surfaces.push_back(f.surfaces[surface++]);
@@ -830,27 +832,27 @@ std::variant<Instances, FloorError> instances(const Floor& f, const Inspection& 
             }
         if (id == out.prototypes.size()) {
             if (id >= prototype_limit)
-                return FloorError::work_limit;
+                return PatternError::work_limit;
             candidates.push_back(id);
             out.prototypes.push_back(std::move(part));
         }
         out.placements.push_back({id, origin});
     }
     if (face != count || surface != f.surfaces.size())
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     return out;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
-std::variant<Floor, FloorError> proxies(const Floor& f, const Inspection& trace,
-                                        std::size_t cap) try {
+std::variant<PatternGeometry, PatternError> proxies(const PatternGeometry& f,
+                                                    const Inspection& trace, std::size_t cap) try {
     if (!cap || cap > 65536 || !valid_triangles(f.mesh))
-        return FloorError::invalid_dimensions;
-    Floor out;
+        return PatternError::invalid_dimensions;
+    PatternGeometry out;
     auto n = std::count_if(trace.probes.begin(), trace.probes.end(),
                            [](auto& p) { return p.end > p.first; });
     if (!n)
-        return FloorError::empty;
+        return PatternError::empty;
     auto step = (std::size_t(n) + cap - 1) / cap;
     const auto boxes = (std::size_t(n) + step - 1) / step;
     out.mesh.vertices.reserve(boxes * 8);
@@ -862,7 +864,7 @@ std::variant<Floor, FloorError> proxies(const Floor& f, const Inspection& trace,
         if (p.first == p.end)
             continue;
         if (p.first != cursor || p.end < p.first || p.end > f.mesh.triangles.size())
-            return FloorError::invalid_mesh;
+            return PatternError::invalid_mesh;
         if (!group)
             low = high = f.mesh.vertices[f.mesh.triangles[p.first][0]];
         for (; cursor < p.end; ++cursor)
@@ -896,9 +898,9 @@ std::variant<Floor, FloorError> proxies(const Floor& f, const Inspection& trace,
         ++out.occupied_tiles;
     }
     if (cursor != f.mesh.triangles.size() || !valid_triangles(out.mesh))
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     return out;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
 } // namespace tectonkit

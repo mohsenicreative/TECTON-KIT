@@ -31,8 +31,8 @@
 #include <stdmat.h>
 #include <tectonkit/generators/conform.hpp>
 #include <tectonkit/generators/execution.hpp>
-#include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/inspection.hpp>
+#include <tectonkit/generators/pattern.hpp>
 #include <tectonkit/generators/viewport.hpp>
 #include <triobj.h>
 #include <units.h>
@@ -40,8 +40,8 @@
 static_assert(MAX_VERSION_MAJOR == 29 && _ITERATOR_DEBUG_LEVEL == 0);
 namespace {
 HINSTANCE module;
-const Class_ID floor_id(1525034328, 472489234);
-constexpr auto floorName = L"Tecton Floor";
+const Class_ID patternClassId(1525034328, 472489234);
+constexpr auto patternName = L"Tecton Pattern";
 enum Field {
     width = 0,
     depth = 1,
@@ -247,11 +247,11 @@ class Descriptor final : public ClassDesc2 {
   public:
     int IsPublic() override { return TRUE; }
     void* Create(BOOL) override;
-    const MCHAR* ClassName() override { return floorName; }
-    const MCHAR* NonLocalizedClassName() override { return floorName; }
-    const MCHAR* InternalName() override { return L"TectonFloor"; }
+    const MCHAR* ClassName() override { return patternName; }
+    const MCHAR* NonLocalizedClassName() override { return patternName; }
+    const MCHAR* InternalName() override { return L"TectonPattern"; }
     SClass_ID SuperClassID() override { return OSM_CLASS_ID; }
-    Class_ID ClassID() override { return floor_id; }
+    Class_ID ClassID() override { return patternClassId; }
     const MCHAR* Category() override { return L"TECTON KIT"; }
     HINSTANCE HInstance() override { return module; }
 };
@@ -605,9 +605,11 @@ struct ConversionCache {
     static size_t bytes(size_t nv, size_t nf) {
         return nv * (sizeof(Point3) + sizeof(tectonkit::Point)) + nf * sizeof(Face);
     }
-    static std::shared_ptr<ConversionCache> prepare(std::shared_ptr<ConversionCache> old,
-                                                    const tectonkit::Floor& floor) noexcept try {
-        const auto nv = floor.mesh.vertices.size(), nf = floor.mesh.triangles.size();
+    static std::shared_ptr<ConversionCache>
+    prepare(std::shared_ptr<ConversionCache> old,
+            const tectonkit::PatternGeometry& geometryResult) noexcept try {
+        const auto nv = geometryResult.mesh.vertices.size(),
+                   nf = geometryResult.mesh.triangles.size();
         MEMORYSTATUSEX info{};
         info.dwLength = sizeof(info);
         if (nf < 4096 || bytes(nv, nf) > (64u << 20) || !GlobalMemoryStatusEx(&info) ||
@@ -627,15 +629,16 @@ struct ConversionCache {
         return {};
     }
 };
-bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z, int axis,
-             ConversionCache* cache = nullptr, const tectonkit::Execution* run = nullptr) {
+bool convert(const tectonkit::PatternGeometry& geometryResult, Mesh& target, double scale, double z,
+             int axis, ConversionCache* cache = nullptr,
+             const tectonkit::Execution* run = nullptr) {
     // Reject inconsistent side arrays before writing to SDK-owned buffers.
-    const auto facesCount = floor.mesh.triangles.size();
-    if (floor.visible.size() != facesCount ||
-        (!floor.smoothing.empty() && floor.smoothing.size() != facesCount) ||
-        (!floor.normals.empty() && floor.normals.size() != facesCount))
+    const auto facesCount = geometryResult.mesh.triangles.size();
+    if (geometryResult.visible.size() != facesCount ||
+        (!geometryResult.smoothing.empty() && geometryResult.smoothing.size() != facesCount) ||
+        (!geometryResult.normals.empty() && geometryResult.normals.size() != facesCount))
         return false;
-    for (const auto& range : floor.surfaces) {
+    for (const auto& range : geometryResult.surfaces) {
         if (range.first_face > facesCount || range.materials.size() > facesCount - range.first_face)
             return false;
         for (int channel = 0; channel < tectonkit::SurfaceSettings::channels; ++channel) {
@@ -648,8 +651,8 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
                         return false;
         }
     }
-    const int nv = static_cast<int>(floor.mesh.vertices.size());
-    const int nf = static_cast<int>(floor.mesh.triangles.size());
+    const int nv = static_cast<int>(geometryResult.mesh.vertices.size());
+    const int nf = static_cast<int>(geometryResult.mesh.triangles.size());
     if (!target.setNumVerts(nv) || !target.setNumFaces(nf))
         return false;
     const bool compatible = cache && cache->scale == scale && cache->axis == axis && cache->z == z;
@@ -663,7 +666,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
     for (int i = 0; i < nv; ++i) {
         if (run && i % 8192 == 0 && run->cancelled())
             return false;
-        const auto& p = floor.mesh.vertices[i];
+        const auto& p = geometryResult.mesh.vertices[i];
         if (compatible && cache->source[i] == p) {
             target.verts[i] = cache->vertices[i];
             ++cache->reusedVertices;
@@ -684,7 +687,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         }
     }
     for (int i = 0; i < nf; ++i) {
-        auto [a, b, c] = floor.mesh.triangles[i];
+        auto [a, b, c] = geometryResult.mesh.triangles[i];
         if (run && i % 8192 == 0 && run->cancelled())
             return false;
         if (a >= unsigned(nv) || b >= unsigned(nv) || c >= unsigned(nv))
@@ -692,8 +695,10 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         if (compatible && !dirty[a] && !dirty[b] && !dirty[c]) {
             const Face& old = cache->faces[i];
             if (old.v[0] == a && old.v[1] == b && old.v[2] == c &&
-                old.smGroup == (floor.smoothing.empty() ? 0 : floor.smoothing[i]) &&
-                (old.getEdgeVis(0) | old.getEdgeVis(1) | old.getEdgeVis(2)) == floor.visible[i]) {
+                old.smGroup ==
+                    (geometryResult.smoothing.empty() ? 0 : geometryResult.smoothing[i]) &&
+                (old.getEdgeVis(0) | old.getEdgeVis(1) | old.getEdgeVis(2)) ==
+                    geometryResult.visible[i]) {
                 target.faces[i] = old;
                 ++cache->reusedFaces;
                 continue;
@@ -707,19 +712,19 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         auto& face = target.faces[i];
         face.setVerts(a, b, c);
         face.setMatID(0);
-        face.setSmGroup(floor.smoothing.empty() ? 0 : floor.smoothing[i]);
-        const auto mask = floor.visible[i];
+        face.setSmGroup(geometryResult.smoothing.empty() ? 0 : geometryResult.smoothing[i]);
+        const auto mask = geometryResult.visible[i];
         face.setEdgeVisFlags(mask & 1, (mask >> 1) & 1, (mask >> 2) & 1);
         // Cache the base face before applying the current material IDs.
         if (cache)
             cache->faces[i] = face;
     }
-    for (auto& range : floor.surfaces)
+    for (auto& range : geometryResult.surfaces)
         for (int i = 0; i < int(range.materials.size()); ++i)
             target.faces[int(range.first_face) + i].setMatID(range.materials[i]);
     for (int channel = 1; channel <= tectonkit::SurfaceSettings::channels; ++channel) {
         int maps = 0;
-        for (auto& range : floor.surfaces)
+        for (auto& range : geometryResult.surfaces)
             maps += int(range.map(channel - 1).vertices.size());
         if (!maps)
             continue;
@@ -735,7 +740,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
         for (int i = 0; i < nf; ++i)
             faces[i].setTVerts(0, 0, 0);
         int next = 1;
-        for (auto& range : floor.surfaces) {
+        for (auto& range : geometryResult.surfaces) {
             auto& uv = range.map(channel - 1);
             int base = next;
             for (auto p : uv.vertices)
@@ -748,7 +753,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
     }
     target.InvalidateTopologyCache();
     target.InvalidateGeomCache();
-    if (!floor.normals.empty()) {
+    if (!geometryResult.normals.empty()) {
         target.SpecifyNormals();
         auto* ns = target.GetSpecifiedNormals();
         if (!ns)
@@ -758,7 +763,7 @@ bool convert(const tectonkit::Floor& floor, Mesh& target, double scale, double z
             return false;
         for (int i = 0; i < nf; ++i)
             for (int j = 0; j < 3; ++j) {
-                const auto p = floor.normals[i][j];
+                const auto p = geometryResult.normals[i][j];
                 Point3 v(float(p.x), float(p.y), float(p.z));
                 int k = i * 3 + j;
                 ns->Normal(k) = Point3(v[(3 - axis) % 3], v[(4 - axis) % 3], v[(5 - axis) % 3]);
@@ -845,9 +850,9 @@ const wchar_t* message(int status) {
         return L"Evaluation failed. Input preserved.";
     }
 }
-int diagnose(const tectonkit::FloorResult& result) {
+int diagnose(const tectonkit::PatternResult& result) {
     using namespace tectonkit;
-    if (auto* data = std::get_if<Floor>(&result))
+    if (auto* data = std::get_if<PatternGeometry>(&result))
         return static_cast<int>(data->discarded_pieces);
     if (auto* err = std::get_if<planar::Error>(&result)) {
         switch (*err) {
@@ -861,23 +866,23 @@ int diagnose(const tectonkit::FloorResult& result) {
             return loops;
         }
     }
-    switch (std::get<FloorError>(result)) {
-    case FloorError::cancelled:
+    switch (std::get<PatternError>(result)) {
+    case PatternError::cancelled:
         return cancel_error;
-    case FloorError::invalid_target:
+    case PatternError::invalid_target:
         return target_error;
-    case FloorError::no_projection:
+    case PatternError::no_projection:
         return miss_error;
-    case FloorError::invalid_openings:
+    case PatternError::invalid_openings:
         return opening_error;
-    case FloorError::invalid_path:
+    case PatternError::invalid_path:
         return path_error;
-    case FloorError::empty:
+    case PatternError::empty:
         return empty;
-    case FloorError::budget:
-    case FloorError::work_limit:
+    case PatternError::budget:
+    case PatternError::work_limit:
         return size_limit;
-    case FloorError::invalid_dimensions:
+    case PatternError::invalid_dimensions:
         return dimensions;
     default:
         return failure;
@@ -1221,7 +1226,7 @@ void requestRedraw() {
     });
     redrawPending = true;
 }
-class FloorMod final : public Modifier {
+class PatternMod final : public Modifier {
     IParamBlock2* block = nullptr;
     void SetReference(int i, RefTargetHandle ref) override {
         if (i == 0)
@@ -1268,9 +1273,9 @@ class FloorMod final : public Modifier {
                 if (!ticket)
                     return;
                 auto* anim = Animatable::GetAnimByHandle(token);
-                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != floor_id)
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != patternClassId)
                     return;
-                auto* mod = static_cast<FloorMod*>(anim);
+                auto* mod = static_cast<PatternMod*>(anim);
                 if (mod->checking.load() != ticket)
                     return;
                 if (!ticket->ready()) {
@@ -1305,7 +1310,7 @@ class FloorMod final : public Modifier {
         ++revision;
         stopTask();
     }
-    ~FloorMod() override { stopTask(); }
+    ~PatternMod() override { stopTask(); }
     void NotifyInputChanged(const Interval& interval, PartID part, RefMessage msg,
                             ModContext* context) override {
         if (msg == REFMSG_CHANGE)
@@ -1336,9 +1341,9 @@ class FloorMod final : public Modifier {
                 if (closing)
                     return;
                 auto* anim = Animatable::GetAnimByHandle(token);
-                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != floor_id)
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != patternClassId)
                     return;
-                auto* mod = static_cast<FloorMod*>(anim);
+                auto* mod = static_cast<PatternMod*>(anim);
                 auto expected = version;
                 if (mod->queued.compare_exchange_strong(expected, 0) && mod->revision == version &&
                     mod->complete != version) {
@@ -1505,11 +1510,11 @@ class FloorMod final : public Modifier {
         }
         overlay.store(result);
     }
-    FloorMod() { descriptor.MakeAutoParamBlocks(this); }
+    PatternMod() { descriptor.MakeAutoParamBlocks(this); }
     void DeleteThis() override { delete this; }
-    void GetClassName(MSTR& s, bool) const override { s = floorName; }
-    const MCHAR* GetObjectName(bool) const override { return floorName; }
-    Class_ID ClassID() override { return floor_id; }
+    void GetClassName(MSTR& s, bool) const override { s = patternName; }
+    const MCHAR* GetObjectName(bool) const override { return patternName; }
+    Class_ID ClassID() override { return patternClassId; }
     Class_ID InputType() override { return defObjectClassID; }
     CreateMouseCallBack* GetCreateMouseCallBack() override { return nullptr; }
     ChannelMask ChannelsUsed() override {
@@ -1532,9 +1537,9 @@ class FloorMod final : public Modifier {
         descriptor.EndEditParams(ip, this, flags, next);
     }
     RefTargetHandle Clone(RemapDir& remap) override {
-        FloorMod* copy = nullptr;
+        PatternMod* copy = nullptr;
         try {
-            copy = new FloorMod();
+            copy = new PatternMod();
             copy->ReplaceReference(0, remap.CloneRef(block));
             BaseClone(this, copy, remap);
             return copy;
@@ -1790,7 +1795,7 @@ class FloorMod final : public Modifier {
                         QThread::currentThread() == app->thread();
         auto* inspection = &trace;
         const auto generationStart = tectonkit::nitrous::Clock::now();
-        tectonkit::FloorResult result;
+        tectonkit::PatternResult result;
         tectonkit::ConformSettings cfg;
         const auto* projectionTarget = project ? &target : nullptr;
         auto accept = [&](tectonkit::ProjectionReport* report) {
@@ -1838,7 +1843,7 @@ class FloorMod final : public Modifier {
             projection.store(report);
         } else {
             if (!accept(nullptr))
-                result = tectonkit::generate_floor(rings, options, 64 * 1024 * 1024, inspection);
+                result = tectonkit::generate_pattern(rings, options, 64 * 1024 * 1024, inspection);
         }
         if (spatial) {
             hits = int(trace.cache.hits);
@@ -1846,16 +1851,16 @@ class FloorMod final : public Modifier {
                 distances.store(std::make_shared<tectonkit::DistanceCache>(std::move(trace.cache)));
         }
         generationUS = tectonkit::nitrous::micros(generationStart);
-        auto* data = std::get_if<tectonkit::Floor>(&result);
+        auto* data = std::get_if<tectonkit::PatternGeometry>(&result);
         if (progressive && !run.stats.sampled) {
             progressive = false;
             detailMode = draft ? 1 : 0;
         }
         bool deferred = false;
         if (check || showProjection ||
-            (trace.layer &&
-             (data || (std::get_if<tectonkit::FloorError>(&result) &&
-                       std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty)))) {
+            (trace.layer && (data || (std::get_if<tectonkit::PatternError>(&result) &&
+                                      std::get<tectonkit::PatternError>(result) ==
+                                          tectonkit::PatternError::empty)))) {
             if (data && check) {
                 const double gap = block->GetFloat(clearanceMM, t),
                              minimum = 1000. * block->GetFloat(minVolume, t);
@@ -1871,7 +1876,7 @@ class FloorMod final : public Modifier {
                     GetCOREInterface()->GetTime() == t) {
                     try {
                         tectonkit::CollisionFrame frame;
-                        frame.floor.mesh = data->mesh;
+                        frame.geometryResult.mesh = data->mesh;
                         frame.trace.probes = trace.probes;
                         frame.trace.guides = trace.guides;
                         frame.gap = gap;
@@ -1891,7 +1896,7 @@ class FloorMod final : public Modifier {
                     if (retainCheck && !trace.incomplete) {
                         try {
                             auto frame = std::make_shared<tectonkit::CollisionFrame>();
-                            frame->floor.mesh = data->mesh;
+                            frame->geometryResult.mesh = data->mesh;
                             frame->trace.probes = trace.probes;
                             frame->gap = gap;
                             frame->minimum = minimum;
@@ -1915,10 +1920,10 @@ class FloorMod final : public Modifier {
                 publish(*snapshot, trace);
         }
         if (!data) {
-            auto* error = std::get_if<tectonkit::FloorError>(&result);
+            auto* error = std::get_if<tectonkit::PatternError>(&result);
             if (progressive && error &&
-                (*error == tectonkit::FloorError::empty ||
-                 *error == tectonkit::FloorError::no_projection))
+                (*error == tectonkit::PatternError::empty ||
+                 *error == tectonkit::PatternError::no_projection))
                 schedule(version);
             return diagnose(result);
         }
@@ -1932,16 +1937,16 @@ class FloorMod final : public Modifier {
         }
         if (proxy) {
             auto boxes = tectonkit::proxies(*data, trace, std::size_t(maxBoxes));
-            if (!std::holds_alternative<tectonkit::Floor>(boxes))
+            if (!std::holds_alternative<tectonkit::PatternGeometry>(boxes))
                 return conversion;
-            *data = std::move(std::get<tectonkit::Floor>(boxes));
+            *data = std::move(std::get<tectonkit::PatternGeometry>(boxes));
         }
         const auto destroy = [](TriObject* obj) { obj->DeleteThis(); };
         std::unique_ptr<TriObject, decltype(destroy)> output(nullptr, destroy);
         if (nitrous) {
             auto planStart = tectonkit::nitrous::Clock::now();
             auto boxes = tectonkit::proxies(*data, trace, std::size_t(maxBoxes));
-            if (auto* simple = std::get_if<tectonkit::Floor>(&boxes)) {
+            if (auto* simple = std::get_if<tectonkit::PatternGeometry>(&boxes)) {
                 auto counters = std::make_shared<tectonkit::nitrous::Counters>();
                 counters->profile = block->GetInt(profileGPU, t) != 0;
                 auto buffers = gpu.load();
@@ -2023,12 +2028,12 @@ class FloorMod final : public Modifier {
 };
 void FeedbackAccessor::Set(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue) {
     if (id == maximumPerformance && owner)
-        static_cast<FloorMod*>(owner)->allowAll = (value.i != 0);
+        static_cast<PatternMod*>(owner)->allowAll = (value.i != 0);
 }
 void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, int, TimeValue time,
                            Interval& valid) {
     valid = Interval(time, time);
-    auto* mod = static_cast<FloorMod*>(owner);
+    auto* mod = static_cast<PatternMod*>(owner);
     if (id == asyncState)
         value.i = mod ? mod->stage.load() : 0;
     else if (id == stat_meshKB)
@@ -2238,9 +2243,9 @@ struct Target {
     AnimHandle block;
     IParamBlock2* get() const {
         auto* a = Animatable::GetAnimByHandle(owner);
-        if (!a || a->ClassID() != floor_id)
+        if (!a || a->ClassID() != patternClassId)
             return nullptr;
-        auto* pb = static_cast<FloorMod*>(a)->GetParamBlock(0);
+        auto* pb = static_cast<PatternMod*>(a)->GetParamBlock(0);
         return pb && Animatable::GetHandleByAnim(pb) == block ? pb : nullptr;
     }
 };
@@ -2410,17 +2415,17 @@ class MotifTools final : public FPStaticInterface {
     FN_1(4, TYPE_BOOL, refinePreview, TYPE_REFTARG)
     END_FUNCTION_MAP
     BOOL refinePreview(RefTargetHandle owner) noexcept try {
-        if (!owner || owner->ClassID() != floor_id)
+        if (!owner || owner->ClassID() != patternClassId)
             return FALSE;
-        auto* mod = static_cast<FloorMod*>(owner);
+        auto* mod = static_cast<PatternMod*>(owner);
         return mod->refine(mod->revision.load());
     } catch (...) {
         return FALSE;
     }
     BOOL clearCaches(RefTargetHandle owner) noexcept try {
-        if (!owner || owner->ClassID() != floor_id)
+        if (!owner || owner->ClassID() != patternClassId)
             return FALSE;
-        static_cast<FloorMod*>(owner)->releaseCaches();
+        static_cast<PatternMod*>(owner)->releaseCaches();
         return TRUE;
     } catch (...) {
         return FALSE;
@@ -2433,18 +2438,18 @@ class MotifTools final : public FPStaticInterface {
             return 0;
         auto* stack = static_cast<IDerivedObject*>(obj);
         auto* first = stack->NumModifiers() ? stack->GetModifier(0) : nullptr;
-        if (!first || first->ClassID() != floor_id)
+        if (!first || first->ClassID() != patternClassId)
             return 0;
-        auto* mod = static_cast<FloorMod*>(first);
+        auto* mod = static_cast<PatternMod*>(first);
         auto* ip = GetCOREInterface();
         auto t = ip->GetTime();
         if (mod->baking.load() || mod->TestAFlag(A_PLUGIN1))
             return 0;
         std::shared_ptr<const tectonkit::Instances> plan;
-        std::shared_ptr<const FloorMod::Input> scene;
+        std::shared_ptr<const PatternMod::Input> scene;
         {
             struct Reset {
-                FloorMod* mod;
+                PatternMod* mod;
                 ~Reset() {
                     mod->baking = 0;
                     mod->preparedInstances.store(nullptr);
@@ -2510,7 +2515,7 @@ class MotifTools final : public FPStaticInterface {
         return 0;
     }
     BOOL copyLayers(RefTargetHandle from, RefTargetHandle to) noexcept try {
-        if (!from || !to || from->ClassID() != floor_id || to->ClassID() != floor_id)
+        if (!from || !to || from->ClassID() != patternClassId || to->ClassID() != patternClassId)
             return FALSE;
         auto t = GetCOREInterface()->GetTime();
         auto* src = from->GetParamBlock(0);
@@ -2571,15 +2576,15 @@ void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
             });
         if (!applied && IsWindow(hwnd))
             MessageBoxW(hwnd, L"Unable to apply motif. Check preset size and finish other edits.",
-                        floorName, MB_OK | MB_ICONWARNING);
+                        patternName, MB_OK | MB_ICONWARNING);
     }
 }
 tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValue t) {
     tectonkit::editor::Scene scene;
     auto* owner = pb.GetOwner();
-    if (!owner || owner->ClassID() != floor_id)
+    if (!owner || owner->ClassID() != patternClassId)
         return scene;
-    auto cache = static_cast<FloorMod*>(owner)->input.load();
+    auto cache = static_cast<PatternMod*>(owner)->input.load();
     if (!cache)
         return scene;
     scene.options = cache->options;
@@ -2827,16 +2832,16 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         int button = LOWORD(wp);
         if (button == PERF_CLEAR) {
             auto* owner = pb->GetOwner();
-            if (!owner || owner->ClassID() != floor_id)
+            if (!owner || owner->ClassID() != patternClassId)
                 return FALSE;
-            static_cast<FloorMod*>(owner)->releaseCaches();
+            static_cast<PatternMod*>(owner)->releaseCaches();
             return TRUE;
         }
         if (button == PERF_BAKE) {
             auto* owner = pb->GetOwner();
-            if (!owner || owner->ClassID() != floor_id)
+            if (!owner || owner->ClassID() != patternClassId)
                 return FALSE;
-            auto scene = static_cast<FloorMod*>(owner)->input.load();
+            auto scene = static_cast<PatternMod*>(owner)->input.load();
             if (!scene || !scene->handle)
                 return FALSE;
             auto handle = scene->handle;
@@ -2847,7 +2852,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                     return;
                 auto count = motifTools.bakeInstances(node);
                 if (!count)
-                    ip->DisplayTempPrompt(L"Could not bake. Use Tecton Floor at the top of the "
+                    ip->DisplayTempPrompt(L"Could not bake. Use Tecton Pattern at the top of the "
                                           L"stack and at most 4096 panels.");
             });
             return TRUE;
@@ -2882,12 +2887,12 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
     }
     if (msg == WM_TIMER && wp == timer && map && map->GetParamBlock()) {
         auto* owner = map->GetParamBlock()->GetOwner();
-        if (!owner || owner->ClassID() != floor_id)
+        if (!owner || owner->ClassID() != patternClassId)
             return FALSE;
-        const int value = static_cast<FloorMod*>(owner)->status.load();
+        const int value = static_cast<PatternMod*>(owner)->status.load();
         wchar_t line[160]{}, old[160]{};
         if (GetDlgItem(hwnd, PERF_STATUS)) {
-            auto* mod = static_cast<FloorMod*>(owner);
+            auto* mod = static_cast<PatternMod*>(owner);
             EnableWindow(GetDlgItem(hwnd, LOD_EDIT),
                          map->GetParamBlock()->GetInt(viewportQuality, t) == 4);
             EnableWindow(GetDlgItem(hwnd, LOD_SPIN),
@@ -2930,8 +2935,8 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return FALSE;
         }
         if (GetDlgItem(hwnd, CONF_STATUS)) {
-            auto report = static_cast<FloorMod*>(owner)->projection.load();
-            bool direct = static_cast<FloorMod*>(owner)->directInput.load();
+            auto report = static_cast<PatternMod*>(owner)->projection.load();
+            bool direct = static_cast<PatternMod*>(owner)->directInput.load();
             bool enabled = direct || pb->GetInt(projectOn, t) != 0;
             for (int ctrl : {CONF_ON, CONF_TARGET, CONF_CLEAR, CONF_EXACT})
                 EnableWindow(GetDlgItem(hwnd, ctrl), !direct);
@@ -2967,7 +2972,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                 SetDlgItemTextW(hwnd, CONF_STATUS, line);
             return FALSE;
         }
-        const int issue = static_cast<FloorMod*>(owner)->layerIssue.load();
+        const int issue = static_cast<PatternMod*>(owner)->layerIssue.load();
         if (value == layer_error && issue)
             swprintf_s(line, L"Layer %d: check settings, replace source or mute.", issue);
         else if (value <= 0)
@@ -2999,7 +3004,7 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
 
 void* Descriptor::Create(BOOL) {
     try {
-        return new FloorMod();
+        return new PatternMod();
     } catch (...) {
         return nullptr;
     }
@@ -3085,7 +3090,7 @@ __declspec(dllexport) int LibShutdown() noexcept try {
 } catch (...) {
     return FALSE;
 }
-__declspec(dllexport) const MCHAR* LibDescription() { return L"TECTON KIT Floor"; }
+__declspec(dllexport) const MCHAR* LibDescription() { return L"TECTON KIT Pattern"; }
 __declspec(dllexport) int LibNumberClasses() { return 1; }
 __declspec(dllexport) ClassDesc* LibClassDesc(int i) { return i == 0 ? &descriptor : nullptr; }
 __declspec(dllexport) ULONG LibVersion() { return VERSION_3DSMAX; }

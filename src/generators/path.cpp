@@ -342,15 +342,15 @@ struct FlatFrame {
 struct Sweep {
     const Route& route;
     Bend bend;
-    const Floor& flat;
-    Floor& out;
+    const PatternGeometry& flat;
+    PatternGeometry& out;
     std::size_t budget, work = 16000000;
-    FloorError failure = FloorError::budget;
+    PatternError failure = PatternError::budget;
     Inspection* inspection = nullptr;
     bool stopped() {
         if (!cancelled(inspection))
             return false;
-        failure = FloorError::cancelled;
+        failure = PatternError::cancelled;
         return true;
     }
     bool charge(std::size_t bytes) {
@@ -369,7 +369,7 @@ struct Sweep {
         };
         if (bend != Bend::flexible) {
             if (probe.end - probe.first > work) {
-                failure = FloorError::work_limit;
+                failure = PatternError::work_limit;
                 return false;
             }
             work -= probe.end - probe.first;
@@ -382,7 +382,7 @@ struct Sweep {
                 for (auto v : tri) {
                     double u = flat.mesh.vertices[v].x;
                     if (run(u) != key) {
-                        failure = FloorError::invalid_path;
+                        failure = PatternError::invalid_path;
                         return false;
                     }
                     frame.low = std::min(frame.low, u);
@@ -391,7 +391,7 @@ struct Sweep {
             }
             for (auto& entry : frames)
                 if (!entry.second.fit(route, bend)) {
-                    failure = FloorError::invalid_path;
+                    failure = PatternError::invalid_path;
                     return false;
                 }
         }
@@ -420,7 +420,7 @@ struct Sweep {
                 if (work % 256 == 0 && stopped())
                     return false;
                 if (!work) {
-                    failure = FloorError::work_limit;
+                    failure = PatternError::work_limit;
                     return false;
                 }
                 --work;
@@ -451,7 +451,7 @@ struct Sweep {
                     }
                 }
                 if (n < 3) {
-                    failure = FloorError::invalid_mesh;
+                    failure = PatternError::invalid_mesh;
                     return false;
                 }
                 std::array<unsigned, 9> indices{};
@@ -473,7 +473,7 @@ struct Sweep {
                         auto q = frame ? frame->place(p, route.shift) : route.map(p);
                         if (!(std::abs(q.x) <= 1e7 && std::abs(q.y) <= 1e7 &&
                               std::abs(q.z) <= 1e7)) {
-                            failure = FloorError::invalid_path;
+                            failure = PatternError::invalid_path;
                             return false;
                         }
                         out.mesh.vertices.push_back(q);
@@ -535,22 +535,22 @@ class SweepCache {
   public:
     struct Panel {
         std::weak_ptr<const void> source;
-        Floor floor;
+        PatternGeometry geometryResult;
         size_t budget, work;
-        size_t bytes() const { return sizeof(Panel) + 32 + detail::panel_bytes(floor); }
+        size_t bytes() const { return sizeof(Panel) + 32 + detail::panel_bytes(geometryResult); }
     };
     std::shared_ptr<const Route> route;
     Bend bend;
     EdgeSettings edges;
     std::vector<std::shared_ptr<const Panel>> panels;
 };
-FloorResult generate_path(const planar::Boundary& input, const PanelPattern& options,
-                          std::size_t budget, Inspection* inspect) try {
+PatternResult generate_path(const planar::Boundary& input, const PanelPattern& options,
+                            std::size_t budget, Inspection* inspect) try {
     if (input.size() != 1 || input[0].size() > limit)
-        return FloorError::invalid_path;
+        return PatternError::invalid_path;
     auto built = build_route(input[0], options.path, options.thickness_mm, options.gap_mm);
     if (!built)
-        return FloorError::invalid_path;
+        return PatternError::invalid_path;
     auto* run = inspect ? inspect->execution : nullptr;
     auto previous = run ? std::move(run->sweeps) : nullptr;
     auto route = std::make_shared<Route>(std::move(*built));
@@ -573,7 +573,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
             wrapGuide = true;
         for (auto& s : row.guides) {
             if (work < 2 * route->stations.size())
-                return FloorError::work_limit;
+                return PatternError::work_limit;
             work -= 2 * route->stations.size();
             s = {unwrap(s.a), unwrap(s.b)};
         }
@@ -589,10 +589,10 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         trace.cache = std::move(inspect->cache);
     }
     auto source =
-        generate_floor({{{0, 0}, {width, 0}, {width, height}, {0, height}}}, g, budget, &trace);
+        generate_pattern({{{0, 0}, {width, 0}, {width, height}, {0, height}}}, g, budget, &trace);
     if (inspect)
         inspect->cache = std::move(trace.cache);
-    auto* flat = std::get_if<Floor>(&source);
+    auto* flat = std::get_if<PatternGeometry>(&source);
     auto publish = [&] {
         if (!inspect || !inspect->capture)
             return;
@@ -607,7 +607,8 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         inspect->probes = std::move(trace.probes);
     };
     if (!flat) {
-        if (auto* error = std::get_if<FloorError>(&source); error && *error == FloorError::empty)
+        if (auto* error = std::get_if<PatternError>(&source);
+            error && *error == PatternError::empty)
             publish();
         return source;
     }
@@ -615,13 +616,13 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     size_t scanned = 0;
     for (auto p : flat->mesh.vertices) {
         if (scanned++ % 4096 == 0 && cancelled(inspect))
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         low = std::min(low, p.z);
         high = std::max(high, p.z);
     }
     if (!route->fits(low, high))
-        return FloorError::invalid_path;
-    Floor result;
+        return PatternError::invalid_path;
+    PatternGeometry result;
     result.path_length = route->length;
     result.joint_bands = route->joints.size();
     result.occupied_tiles = flat->occupied_tiles;
@@ -653,7 +654,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
     std::size_t index = 0;
     for (auto& probe : trace.probes) {
         if (cancelled(inspect))
-            return FloorError::cancelled;
+            return PatternError::cancelled;
         if (probe.first == probe.end) {
             probe.first = probe.end = result.mesh.triangles.size();
             continue;
@@ -673,9 +674,9 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
             const auto& old = previous->panels[slot];
             if (old && old->source.lock() == token) {
                 if (old->budget > sweep.budget)
-                    return FloorError::budget;
+                    return PatternError::budget;
                 if (old->work > sweep.work)
-                    return FloorError::work_limit;
+                    return PatternError::work_limit;
                 sweep.budget -= old->budget;
                 sweep.work -= old->work;
                 panel = old;
@@ -685,7 +686,8 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         if (!panel) {
             auto fresh = std::make_shared<SweepCache::Panel>();
             fresh->source = token;
-            Sweep local{*route, options.path.bend, *flat, fresh->floor, sweep.budget, sweep.work};
+            Sweep local{*route,       options.path.bend, *flat, fresh->geometryResult,
+                        sweep.budget, sweep.work};
             local.inspection = inspect;
             if (!local.panel(probe, data, options.edges))
                 return local.failure;
@@ -696,7 +698,7 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
             panel = std::move(fresh);
         }
         probe.first = result.mesh.triangles.size();
-        detail::merge_panel(result, panel->floor);
+        detail::merge_panel(result, panel->geometryResult);
         probe.end = result.mesh.triangles.size();
         auto cost = panel->bytes();
         if (cost <= run->cache_limit - run->stats.retained) {
@@ -705,12 +707,12 @@ FloorResult generate_path(const planar::Boundary& input, const PanelPattern& opt
         }
     }
     if (index != flat->surfaces.size() || !valid_triangles(result.mesh))
-        return FloorError::invalid_mesh;
+        return PatternError::invalid_mesh;
     if (run)
         run->sweeps = std::move(next);
     publish();
     return result;
 } catch (const std::bad_alloc&) {
-    return FloorError::allocation;
+    return PatternError::allocation;
 }
 } // namespace tectonkit

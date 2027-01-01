@@ -7,7 +7,7 @@
     local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     local mm=units.decodeValue "1mm"
     if not (loadMaxFile (folder+"\\bending.max") quiet:true) do throw "Load"
     local elbow=getNodeByName "TK_Elbow"

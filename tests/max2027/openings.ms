@@ -7,7 +7,7 @@
     local folder = (dotNetClass "System.Environment").GetEnvironmentVariable "TK_TEST_DIR"
     if folder == undefined or objects.count != 0 do throw "Use the Batch runner"
     fileIn ((getFilenamePath (getSourceFileName())) + "..\\..\\scripts\\load-max2027.ms")
-    local makePattern=globalVars.get #TectonFloor
+    local makePattern=globalVars.get #TectonPattern
     local mm=units.decodeValue "1mm"
     local wall=rectangle name:"TK_Wall" width:(4000*mm) length:(2600*mm)
     local pat=makePattern widthMM:4000 depthMM:2600 thicknessMM:40 gapMM:5

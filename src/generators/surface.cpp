@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <tectonkit/generators/floor.hpp>
+#include <tectonkit/generators/pattern.hpp>
 namespace tectonkit {
 bool SurfaceSettings::valid() const noexcept {
     if (seed < 0 || seed > 1000000)
@@ -55,8 +55,8 @@ struct Basis {
     }
 };
 // Use signed dominant-axis charts. Reuse indices across triangulation diagonals.
-bool project(const Floor& out, Mesh& uv, std::size_t first, std::size_t start, Basis frame,
-             const UVSettings& m, std::uint64_t state) {
+bool project(const PatternGeometry& out, Mesh& uv, std::size_t first, std::size_t start,
+             Basis frame, const UVSettings& m, std::uint64_t state) {
     const auto& mesh = out.mesh;
     auto random = [&](unsigned i) { return double(mix(state + i) >> 11) * 0x1p-52 - 1; };
     double angle = (m.size.z + m.offset.z * random(0)) * std::numbers::pi / 180;
@@ -99,9 +99,9 @@ bool project(const Floor& out, Mesh& uv, std::size_t first, std::size_t start, B
     return true;
 }
 } // namespace
-bool finish_surface(Floor& out, const SurfaceSettings& settings, PanelKey key, std::size_t first,
-                    std::size_t start, Point center, Point edge, Point tangent,
-                    const SurfaceData* source, std::size_t& budget, FloorError& failure) {
+bool finish_surface(PatternGeometry& out, const SurfaceSettings& settings, PanelKey key,
+                    std::size_t first, std::size_t start, Point center, Point edge, Point tangent,
+                    const SurfaceData* source, std::size_t& budget, PatternError& failure) {
     const auto count = out.mesh.triangles.size() - first;
     if (!count ||
         (!settings.active() && (!source || (source->materials.empty() && !source->mapped()))))
@@ -111,7 +111,7 @@ bool finish_surface(Floor& out, const SurfaceSettings& settings, PanelKey key, s
             mix(std::uint64_t(settings.seed) + 33));
     auto charge = [&](std::size_t n, std::size_t bytes) {
         if (n > budget / bytes) {
-            failure = FloorError::budget;
+            failure = PatternError::budget;
             return false;
         }
         budget -= n * bytes;
@@ -161,7 +161,7 @@ bool finish_surface(Floor& out, const SurfaceSettings& settings, PanelKey key, s
                 frame.y = cross(frame.z, frame.x);
             }
             if (!project(out, output, first, start, frame, m, mix(state + 1 + i))) {
-                failure = FloorError::invalid_mesh;
+                failure = PatternError::invalid_mesh;
                 return false;
             }
             budget += (count * 3 - output.vertices.size()) * sizeof(Point);

@@ -6,8 +6,8 @@
 #pragma once
 #include <functional>
 #include <string>
-#include <tectonkit/generators/floor.hpp>
 #include <tectonkit/generators/layers.hpp>
+#include <tectonkit/generators/pattern.hpp>
 #include <tectonkit/generators/surface.hpp>
 namespace tectonkit::editor {
 bool edit_surface(SurfaceSettings&);
