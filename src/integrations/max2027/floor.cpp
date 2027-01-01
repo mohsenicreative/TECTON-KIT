@@ -219,7 +219,8 @@ enum Field {
     checkPanels,
     resolvePanels,
     clearanceMM,
-    minVolume
+    minVolume,
+    selfCount
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -292,6 +293,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_overlapA,L"chartOverlapFaceA",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    selfCount,L"selfIntersectingPanels",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_overlapB,L"chartOverlapFaceB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_layerIssue,L"lastLayerIssue",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_autoRequests,L"autoRefineRequests",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -1327,7 +1329,7 @@ class FloorMod final : public Modifier {
     };
     struct Overlay {
         unsigned handle;
-        int pairs;
+        int pairs, self;
         std::vector<Stroke> lines;
     };
     std::atomic<std::shared_ptr<const Overlay>> overlay;
@@ -1371,6 +1373,7 @@ class FloorMod final : public Modifier {
         using namespace tectonkit;
         auto result = std::make_shared<Overlay>();
         result->handle = scene.handle;
+        result->self = trace.incomplete ? -2 : int(trace.self_intersections);
         result->pairs = trace.incomplete ? -2 : int(trace.pairs);
         auto point = [&](Point p) {
             Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
@@ -1777,7 +1780,7 @@ class FloorMod final : public Modifier {
                        std::get<tectonkit::FloorError>(result) == tectonkit::FloorError::empty)))) {
             if (data && check) {
                 trace.analyze(*data, 32000000, block->GetFloat(clearanceMM, t),
-                              1000. * block->GetFloat(minVolume, t), resolve);
+                              1000. * block->GetFloat(minVolume, t), resolve, true);
                 if (resolve && !trace.compact(*data)) {
                     publish(*snapshot, trace);
                     return run.cancelled() ? cancel_error : size_limit;
@@ -1992,12 +1995,12 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
                     : 0;
     } else if (id == guideCacheHits)
         value.i = mod ? mod->hits.load() : 0;
-    else if (id == guideLines || id == overlapPairs) {
+    else if (id == guideLines || id == overlapPairs || id == selfCount) {
         auto snapshot = mod ? mod->overlay.load() : nullptr;
         if (id == guideLines)
             value.i = snapshot ? int(snapshot->lines.size()) : 0;
         else
-            value.i = snapshot ? snapshot->pairs : -1;
+            value.i = snapshot ? (id == selfCount ? snapshot->self : snapshot->pairs) : -1;
     } else
         value.i = mod ? mod->status.load() : waiting;
 }
