@@ -4,13 +4,14 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 # Explicit full-host test. Requires an interactive Windows session and a hardware viewport.
-param([string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027", [switch]$Editor, [switch]$Composition)
+param([string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027", [switch]$Editor, [switch]$Composition, [switch]$Presentation)
 $ErrorActionPreference='Stop'
+if($Presentation){$Composition=$true}
 $root=Split-Path $PSScriptRoot
 & "$PSScriptRoot\start-max2027.ps1" -MaxRoot $MaxRoot -PrepareOnly
 $run=New-Item -ItemType Directory -Path "$root\out\max-tests\nitrous-$([guid]::NewGuid())"
 "Logs: $($run.FullName)"
-$config="$root\out\max2027\tecton-v36.ini"
+$config="$root\out\max2027\tecton-v37.ini"
 $script=if ($Editor) { "$root\tests\max2027\editor.ms" } else { "$root\tests\max2027\nitrous.ms" }
 $marker=if ($Editor) { '^TECTON_PASS editor$' } else { '^TECTON_PASS nitrous$' }
 $startup="$run\startup.ms"
@@ -41,7 +42,9 @@ if($Composition){
 }
 $child=[Diagnostics.Process]::Start($settings)
 if($Composition){
-    $monitor=Start-Process -FilePath $observer.FullName -ArgumentList "$($child.Id)" -WorkingDirectory $run.FullName -WindowStyle Hidden -PassThru
+    $probeArgs=@("$($child.Id)")
+    if($Presentation){$probeArgs+='--present'}
+    $monitor=Start-Process -FilePath $observer.FullName -ArgumentList $probeArgs -WorkingDirectory $run.FullName -WindowStyle Hidden -PassThru
 }
 "Started isolated Max process $($child.Id)"
 if(!$child.WaitForExit(180000)){throw "Timed out waiting for isolated Max process $($child.Id). Inspect $run"}
@@ -57,6 +60,13 @@ if($Composition){
     $first=$rows[0]
     $last=$rows[-1]
     $ms=1000.0*([long]$last.ticks-[long]$first.ticks)/[long]$first.frequency
+    "Process CPU ms $(([long]$last.cpu100ns-[long]$first.cpu100ns)/10000.0)"
+    if($Presentation){
+        $status=Get-Content "$run\present-status.txt" -Raw
+        $events=@(Import-Csv "$run\presents.csv" | Where-Object {[long]$_.ticks -ge $startTick -and [long]$_.ticks -le $endTick})
+        "DXGI status $status events $($events.Count)"
+        if($status -ne '0' -or !$events.Count){Write-Warning "No DXGI presentation evidence. Desktop and process timing only."}
+    }
     "Desktop samples $($rows.Count) span $ms ms refresh interval $(1000.0*[long]$first.refreshTicks/[long]$first.frequency) ms refreshes $([long]$last.refresh-[long]$first.refresh) compositions $([long]$last.compositionFrame-[long]$first.compositionFrame)"
 }
 Get-Content "$run\result.txt"
