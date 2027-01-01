@@ -343,7 +343,7 @@ In session one, frame time dropped during the last moving block, before the came
 
 The full Max 2027.1 run measured a 70 ms local edit on one modifier with 100,000 panels and 1.2 million triangles. It reused 99,976 panels. All vertex positions and triangle indices matched the uncached rebuild. The progressive burst grouped seven automatic requests into one explicit redraw. In detail, native, native and detail order the median moving frame times were 8.21, 8.70, 9.04 and 8.63 ms. These are observations from one session. See [v31](#v31-shading-and-redraws) for the variation within and across sessions.
 
-MSVC and GCC each completed all eight standalone benchmarks and 12,000 mixed-pattern edits. Each compiler passed 30 repetitions of six suites covering execution, sustained edits, pressure, shading, viewport preparation and [closed-path seam changes](paths.md). The [real editor probe](max2027.md#layer-editor-automation) checks repeated changes separately inside Max.
+MSVC and GCC each completed all eight standalone benchmarks and 12,000 mixed-pattern edits. Each compiler passed 30 repetitions of six suites covering execution, sustained edits, pressure, shading, viewport preparation and [closed-path seam changes](paths.md). The [real editor probe](max2027.md#placement-and-layer-editor-automation) checks repeated changes separately inside Max.
 
 ### v33 regression checks
 

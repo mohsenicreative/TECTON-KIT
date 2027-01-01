@@ -14,4 +14,4 @@ Resolve file-backed bitmaps through the host before requesting pixels. Keep erro
 
 ## Limits
 
-Conflict detection covers editor-visible layer data. A bitmap replaced in place, animated source contents or a changed target shape may affect output without changing the snapshot. Explicit reload discards pending changes. Other editors retain their existing commit behavior. The [host verification guide](../max2027.md#layer-editor-automation) describes the test process.
+Conflict detection covers editor-visible layer data. A bitmap replaced in place, animated source contents or a changed target shape may affect output without changing the snapshot. Explicit reload discards pending changes. Other editors retain their existing commit behavior. The [host verification guide](../max2027.md#placement-and-layer-editor-automation) describes the test process.

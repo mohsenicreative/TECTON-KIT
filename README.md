@@ -98,7 +98,7 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 | [Collision scan](docs/performance.md#v37-collision-checks) · standalone CPU | MSVC checked 100,000 clear panels in 41 ms and found 1,000 overlapping pairs in 74 ms. Separate tests verified incremental reuse and 10,000 nested boxes. |
 | Cutout clearance · standalone CPU | A panel inside a cutout passed at 3 mm clearance and was flagged at 3.01 mm. |
 | Joint clearance · Max Batch | A 21 mm clearance flagged 20 mm joints. Optional cleanup kept eight of 16 panels. |
-| [Layer editor](docs/max2027.md#layer-editor-automation) · 3ds Max 2027.1 | Two runs of 60 successive edits protected scene values after Undo and timeline changes. |
+| [Layer editor](docs/max2027.md#placement-and-layer-editor-automation) · 3ds Max 2027.1 | Two runs of 60 successive edits protected scene values after Undo and timeline changes. |
 | Closed wall · standalone CPU | Across 54 seam edits, both directions and all three bend modes matched fresh builds, including mapped surfaces and explicit normals. |
 | [Explicit normals](docs/performance.md#v31-shading-and-redraws) · standalone CPU | On 51,200 corrugated triangles, median shading time fell from 75.3 to 29.9–30.6 ms in the MSVC test. |
 | Progressive edits · 3ds Max 2027.1 | Seven automatic refinement requests shared one plug-in redraw in each of two sessions. All six surviving layouts matched uncached geometry after a deletion. |
