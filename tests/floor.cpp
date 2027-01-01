@@ -2490,6 +2490,54 @@ void layers() {
     stack.rows.resize(17);
     CHECK(!stack.valid());
 }
+void shading_pressure(bool benchmark) {
+    Floor panel;
+    auto& mesh = panel.mesh;
+    constexpr unsigned side = 160;
+    for (unsigned y = 0; y <= side; ++y)
+        for (unsigned x = 0; x <= side; ++x)
+            mesh.vertices.push_back({double(x), double(y), x % 2 ? .2 : 0.});
+    for (unsigned y = 0; y < side; ++y)
+        for (unsigned x = 0; x < side; ++x) {
+            auto a = y * (side + 1) + x, b = a + side + 1;
+            mesh.triangles.push_back({a, a + 1, b});
+            mesh.triangles.push_back({b, a + 1, b + 1});
+        }
+    EdgeSettings opts;
+    opts.smooth = opts.explicit_normals = true;
+    FloorError reason{};
+    std::vector<double> times;
+    for (int iteration = 0; iteration < (benchmark ? 21 : 1); ++iteration) {
+        panel.smoothing.clear();
+        panel.normals.clear();
+        size_t budget = 16000000, work = 16000000;
+        auto start = std::chrono::steady_clock::now();
+        CHECK(detail::shade(panel, 0, 0, opts, budget, work, reason));
+        times.push_back(
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                .count());
+        CHECK(panel.normals.size() == mesh.triangles.size());
+        for (size_t i = 0; i < panel.normals.size(); ++i)
+            for (int k = 0; k < 3; ++k) {
+                auto x = mesh.triangles[i][k] % (side + 1);
+                auto n = panel.normals[i][k];
+                CHECK(panel.smoothing[i] && std::abs(n.y) < 1e-10 && n.z > .98);
+                CHECK(std::abs(n.x / n.z - (x == 0 ? -.2 : x == side ? .2 : 0.)) < 1e-10);
+            }
+    }
+    // Stop independently during adjacency, smoothing and weighted normal construction.
+    for (int cutoff : {1, 210, 410}) {
+        panel.smoothing.clear();
+        panel.normals.clear();
+        size_t work = 16000000, budget = 16000000;
+        int polls = 0;
+        CHECK(!detail::shade(panel, 0, 0, opts, budget, work, reason,
+                             [&] { return ++polls == cutoff; }));
+        CHECK(reason == FloorError::cancelled && polls == cutoff);
+    }
+    std::sort(times.begin(), times.end());
+    std::cout << "Shading 51200 faces median ms " << times[times.size() / 2] << std::endl;
+}
 void limits() {
     CHECK(std::get<FloorError>(generate_floor(room, single, 1)) == FloorError::budget);
     CHECK(std::get<FloorError>(generate_floor(room, {0.1, 0.1, 1, 0.1})) == FloorError::work_limit);
@@ -2502,7 +2550,9 @@ void limits() {
 int main(int argc, char** argv) {
     CHECK(argc == 2);
     std::string_view suite(argv[1]);
-    if (suite == "clipping")
+    if (suite == "shading" || suite == "shading_benchmark")
+        shading_pressure(suite == "shading_benchmark");
+    else if (suite == "clipping")
         clipping();
     else if (suite == "invalid")
         invalid();
