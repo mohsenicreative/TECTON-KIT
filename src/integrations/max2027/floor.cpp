@@ -9,6 +9,7 @@
 #include "nitrous.hpp"
 #include "resource.h"
 #include "window.hpp"
+#include <AssetManagement/AssetUser.h>
 #include <MeshNormalSpec.h>
 #include <QCoreApplication>
 #include <QThread>
@@ -211,7 +212,8 @@ enum Field {
     stat_pages,
     stat_sweeps,
     stat_autoRequests,
-    stat_autoRedraws
+    stat_autoRedraws,
+    stat_layerIssue
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -283,6 +285,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_sweeps,L"sweptPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_pages,L"assemblyPagesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_fieldReuse,L"fieldSamplesReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
+    stat_layerIssue,L"lastLayerIssue",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     stat_autoRequests,L"autoRefineRequests",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_autoRedraws,L"autoRefineRedraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -857,7 +860,12 @@ bool read_image(Texmap& map, TimeValue t, tectonkit::GrayField& image,
                 std::size_t budget = tectonkit::LayerStack::pixel_limit) {
     if (map.ClassID() != Class_ID(BMTEX_CLASS_ID, 0))
         return false;
-    auto* bitmap = static_cast<BitmapTex&>(map).GetBitmap(t);
+    auto& texture = static_cast<BitmapTex&>(map);
+    MSTR resolved;
+    // Max may return a placeholder even if the source cannot be resolved.
+    if (!texture.GetMap().GetFullFilePath(resolved))
+        return false;
+    auto* bitmap = texture.GetBitmap(t);
     if (!bitmap)
         return false;
     const int width = bitmap->Width(), height = bitmap->Height();
@@ -1057,8 +1065,8 @@ bool read_target(INode* ref, INode* owner, TimeValue t, int axis, double z, doub
     return true;
 }
 bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, double z, double scale,
-                     const std::vector<Row>& rows, tectonkit::LayerStack& stack,
-                     bool draft = false) {
+                     const std::vector<Row>& rows, tectonkit::LayerStack& stack, bool draft = false,
+                     int* issue = nullptr) {
     using tectonkit::SourceKind;
     const bool solo =
         std::any_of(rows.begin(), rows.end(), [](auto& r) { return r.enabled() && r.solo; });
@@ -1067,6 +1075,8 @@ bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, doubl
     for (auto& r : rows) {
         if ((solo && !r.solo) || !r.enabled())
             continue;
+        if (issue)
+            *issue = r.slot + 1;
         if (!r.valid())
             return false;
         auto& l = stack.rows.emplace_back();
@@ -1118,6 +1128,8 @@ bool snapshot_layers(IParamBlock2& pb, TimeValue t, INode* node, int axis, doubl
             }
         }
     }
+    if (issue)
+        *issue = 0;
     return stack.valid();
 }
 
@@ -1206,7 +1218,7 @@ class FloorMod final : public Modifier {
         double z, scale;
     };
     std::atomic<std::shared_ptr<const Input>> input;
-    std::atomic<int> status{waiting};
+    std::atomic<int> status{waiting}, layerIssue{0};
     std::atomic<bool> directInput{false}, allowAll{false};
     std::atomic<unsigned long long> revision{1}, complete{0}, queued{0};
     std::atomic<std::shared_ptr<tectonkit::Refinement>> task;
@@ -1479,6 +1491,7 @@ class FloorMod final : public Modifier {
         projection.store(nullptr);
         overlay.store(nullptr);
         input.store(nullptr);
+        layerIssue = 0;
         status = evaluate(t, os, context, node);
     } catch (...) {
         status = failure;
@@ -1602,8 +1615,12 @@ class FloorMod final : public Modifier {
             Input{rings, options, node ? node->GetHandle() : 0u, axis, z, scale});
         input.store(snapshot);
         if (!rows.empty()) {
-            if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack))
+            int issue = 0;
+            if (!snapshot_layers(*block, t, node, axis, z, scale, rows, options.stack, false,
+                                 &issue)) {
+                layerIssue = issue;
                 return layer_error;
+            }
             for (auto& row : options.stack.rows)
                 if (row.world || row.kind >= tectonkit::SourceKind::image)
                     valid &= Interval(t, t);
@@ -1873,6 +1890,8 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
         value.i = mod ? mod->pagesReused.load() : 0;
     else if (id == stat_fieldReuse)
         value.i = mod ? mod->fieldReuse.load() : 0;
+    else if (id == stat_layerIssue)
+        value.i = mod ? mod->layerIssue.load() : 0;
     else if (id == stat_autoRequests)
         value.i = autoRequests.load();
     else if (id == stat_autoRedraws)
@@ -2176,6 +2195,15 @@ bool capture_element(INode* node, TimeValue t, tectonkit::Element& element) try 
     return false;
 }
 
+std::vector<Row> layer_draft(IParamBlock2& pb, TimeValue t) {
+    auto rows = read_rows(pb, t);
+    for (auto& r : rows) {
+        if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
+            r.handle = sourceNode->GetHandle();
+        r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
+    }
+    return rows;
+}
 std::wstring commit_layers(Target target, TimeValue t, const std::vector<Row>& draft) {
     try {
         auto* dest = target.get();
@@ -2324,12 +2352,7 @@ class MotifTools final : public FPStaticInterface {
         auto* dest = to->GetParamBlock(0);
         if (!src || !dest)
             return FALSE;
-        auto rows = read_rows(*src, t);
-        for (auto& row : rows) {
-            if (auto* node = src->GetINode(layerNode, t, row.slot))
-                row.handle = node->GetHandle();
-            row.file = bitmap_path(src->GetTexmap(layerMap, t, row.slot));
-        }
+        auto rows = layer_draft(*src, t);
         Target target{Animatable::GetHandleByAnim(to), Animatable::GetHandleByAnim(dest)};
         return commit_layers(target, t, rows).empty();
     } catch (...) {
@@ -2408,23 +2431,43 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     return scene;
 }
 void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
-    auto rows = read_rows(pb, t);
-    for (auto& r : rows) {
-        if (auto* sourceNode = pb.GetINode(layerNode, t, r.slot))
-            r.handle = sourceNode->GetHandle();
-        r.file = bitmap_path(pb.GetTexmap(layerMap, t, r.slot));
+    auto* current = &pb;
+    while (current) {
+        auto rows = layer_draft(*current, t);
+        std::vector<tectonkit::editor::Node> nodes;
+        for (auto& row : rows)
+            if (row.handle)
+                if (auto* n = GetCOREInterface()->GetINodeByHandle(row.handle))
+                    nodes.push_back({row.handle, n->GetName()});
+        auto scene = preview_scene(target, *current, t);
+        scene.pick = pick_for(target);
+        bool reload = false;
+        scene.reloadLayers = [&] { reload = true; };
+        scene.commit = [target, t,
+                        baseline = rows](const std::vector<Row>& draft) mutable -> std::wstring {
+            try {
+                auto* dest = target.get();
+                if (!dest)
+                    return L"The modifier was removed. Cancel this draft.";
+                if (GetCOREInterface()->GetTime() != t || baseline != layer_draft(*dest, t))
+                    return L"Frame or layers changed. Reload layers before editing further.";
+                auto result = commit_layers(target, t, draft);
+                if (result.empty()) {
+                    dest = target.get();
+                    if (dest)
+                        baseline = layer_draft(*dest, t);
+                }
+                return result;
+            } catch (...) {
+                return L"Could not verify the current layers. Reload and retry.";
+            }
+        };
+        tectonkit::editor::edit(rows, nodes, scene);
+        if (!reload)
+            break;
+        current = target.get();
+        t = GetCOREInterface()->GetTime();
     }
-    std::vector<tectonkit::editor::Node> nodes;
-    for (auto& row : rows)
-        if (row.handle)
-            if (auto* n = GetCOREInterface()->GetINodeByHandle(row.handle))
-                nodes.push_back({row.handle, n->GetName()});
-    auto scene = preview_scene(target, pb, t);
-    scene.pick = pick_for(target);
-    scene.commit = [target, t](const std::vector<Row>& draft) {
-        return commit_layers(target, t, draft);
-    };
-    tectonkit::editor::edit(rows, nodes, scene);
 }
 
 INT_PTR open_editor(Target target, int button, TimeValue t) {
@@ -2750,7 +2793,10 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                 SetDlgItemTextW(hwnd, CONF_STATUS, line);
             return FALSE;
         }
-        if (value <= 0)
+        const int issue = static_cast<FloorMod*>(owner)->layerIssue.load();
+        if (value == layer_error && issue)
+            swprintf_s(line, L"Layer %d: check settings, replace source or mute.", issue);
+        else if (value <= 0)
             swprintf_s(line, L"%ls", message(value));
         else
             swprintf_s(line, L"%ls (%d)", message(value), value);

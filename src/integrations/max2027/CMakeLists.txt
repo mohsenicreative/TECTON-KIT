@@ -19,8 +19,8 @@ function(tecton_max_plugin target source suffix)
         target_link_libraries(${target} PRIVATE "${MAX2027_SDK}/lib/x64/Release/${lib}.lib")
     endforeach()
     set_target_properties(${target} PROPERTIES SUFFIX "${suffix}"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v31"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v31")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v32"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v32")
 endfunction()
 tecton_max_plugin(TectonKit grid .dlo)
 tecton_max_plugin(TectonFloor floor .dlm)
@@ -46,7 +46,9 @@ if(BUILD_TESTING)
     target_compile_definitions(gallery_tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(gallery_tests PRIVATE tecton_gallery)
     add_test(NAME max2027.gallery COMMAND gallery_tests "${PROJECT_SOURCE_DIR}/presets")
-    set_tests_properties(max2027.gallery PROPERTIES TIMEOUT 60
+    add_test(NAME max2027.gallery_hidpi COMMAND gallery_tests "${PROJECT_SOURCE_DIR}/presets")
+    set_tests_properties(max2027.gallery max2027.gallery_hidpi PROPERTIES TIMEOUT 60
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${TECTON_QT_ROOT}/plugins"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${TECTON_QT_ROOT}/bin")
+    set_property(TEST max2027.gallery_hidpi APPEND PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=2")
 endif()
