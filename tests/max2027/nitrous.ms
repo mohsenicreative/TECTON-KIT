@@ -344,6 +344,33 @@
         timedCamera board pat cam 0 (mm*100) output
         timedCamera board pat cam 4 (mm*100) output
         if pat.previewLOD!=3 or pat.detailBufferInstances!=100000 do throw "Detail reentry"
+        -- Alternate the order within each pair, keeping the viewport and scene fixed.
+        for mode in #(0,4) do (
+            pat.viewportQuality=mode
+            completeRedraw()
+            windows.processPostedMessages()
+            local pairedClock=(dotNetClass "System.Diagnostics.Stopwatch").StartNew()
+            local moving=#()
+            local stationary=#()
+            for pairIndex=1 to 24 do (
+                for phase=1 to 2 do (
+                    local change=(mod (phase+pairIndex) 2)==0
+                    local beginFrame=pairedClock.Elapsed.TotalMilliseconds
+                    if change do cam.pos.x=((mod pairIndex 12)-6)*mm*100
+                    completeRedraw()
+                    local endDraw=pairedClock.Elapsed.TotalMilliseconds
+                    windows.processPostedMessages()
+                    local endFrame=pairedClock.Elapsed.TotalMilliseconds
+                    local samples=if change then moving else stationary
+                    append samples (endFrame-beginFrame)
+                    format "Paired sample mode % pair % moving % draw % pump %\n" mode pairIndex change (endDraw-beginFrame) (endFrame-endDraw) to:output
+                )
+            )
+            if moving.count!=24 or stationary.count!=24 do throw "Incomplete paired timings"
+            sort moving
+            sort stationary
+            format "Paired median mode % moving % stationary % ms\n" mode ((moving[12]+moving[13])/2.0) ((stationary[12]+stationary[13])/2.0) to:output
+        )
         -- Stationary control uses the same camera and message loop without a camera edit.
         local stationaryClock=(dotNetClass "System.Diagnostics.Stopwatch").StartNew()
         local stillDraw=#()
