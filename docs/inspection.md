@@ -18,7 +18,7 @@ The overlay is transient. It adds no geometry to saved or rendered meshes. The p
 
 ## Check clearances
 
-Click **Overlaps** in any of the three preview dialogs. Try a positive scale delta across neighboring panels. Red marks both members of a possible collision. This check compares the final 3D extents, face normals and edge directions after transforms. Mere contact is allowed. Split or concave pieces, openings and captured meshes can give extra warnings because each panel is tested as one envelope. Flat sheets without thickness can escape detection. A partial scan leaves some pairs unchecked. The tool never moves or deletes panels to resolve conflicts.
+Click **Overlaps** in any of the three preview dialogs. Try a positive scale delta across neighboring panels. Red marks both members of a possible collision. This check compares the final 3D extents, face normals and edge directions after transforms. Mere contact is allowed. Split or concave pieces, openings and captured meshes can give extra warnings because each panel is tested as one envelope. Flat sheets without thickness can escape detection. A partial scan leaves some pairs unchecked. This preview leaves the generated panels unchanged.
 
 ## Control preview cost
 
@@ -38,6 +38,17 @@ Open **Repeat and clipping**. These options work independently of cycle length.
 For 240 × 190 mm panels on a 1,000 × 800 mm rectangle with U and V joints of 20 and 40 mm, Fit produces four columns and four rows of 235 × 170 mm panels. A 50% shift then moves alternate rows by half the fitted 255 mm pitch. Offsets, openings and nonrectangular boundaries can still produce cuts.
 
 Separate joints and percentage shifts apply to rectangular row layouts including diagonal, checker and fractional bonds. They add to the built-in row shift. Interlocking patterns and motifs keep their native spacing. Settings remain stored when a different layout hides them. Reset clears them. The placement step precedes layer transforms and clipping.
+
+## Check finished panels
+
+1. Select the modifier and turn on **Distribution → Check 3D conflicts**. Leave **Guide slot** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout.
+2. Set **Clearance mm** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The test measures separation along candidate axes. Diagonal corner gaps can trigger conservative warnings.
+3. Set **Min vol. cm3** to flag small solids after clipping and deformation. Zero skips volume checks. Use closed meshes with consistent winding. [Minimum cut](floor.md) still controls small cuts in the flat layout.
+4. Review the marks before enabling **Remove conflicts + small**. It also enables checking. Small panels go first. Among remaining conflicts, the panel with the lower minimum X in generated coordinates wins, with generation order breaking ties. The option affects rendering and baking. Clear it to restore the layout.
+
+Both options default off. They force full evaluation, so dense scenes may respond more slowly. Each candidate includes all its pieces. A folded or concave panel can surround free space that the test treats as occupied. The tool checks different panels on this modifier only. It cannot certify a fabrication clearance.
+
+MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `resolvePanels`. Evaluate the node before reading `overlapPairs`. Check mode counts conflicting pairs. Removal mode counts the conflicts encountered while choosing survivors. Volume flags are independent of the pair count. A partial scan (−2) cannot apply a partial removal. An empty result follows the modifier’s usual empty-output behavior.
 
 ## Path layouts
 

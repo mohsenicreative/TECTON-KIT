@@ -97,3 +97,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 036](decisions/036-layer-recovery.md) describes conflict detection in the layer editor, asset resolution and slot-specific feedback.
 
 [ADR 037](decisions/037-continuity.md) describes how the developed domain handles periodic openings, overlapping triangles and shared offsets on folds.
+
+[ADR 038](decisions/038-panel-precision.md) adds crease intersections before deformation. Final panel checks use the evaluated mesh and its probe ranges. The optional cleanup pass compacts the owned result before host conversion, leaving generation caches reusable.
