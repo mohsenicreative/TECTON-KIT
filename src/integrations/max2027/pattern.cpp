@@ -2820,8 +2820,84 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
     }
     return FALSE;
 }
+// Paint the four placement illustrations at the actual control resolution. The native
+// buttons retain their window text, focus, tab navigation and BN_CLICKED handling.
+bool paint_placement(const DRAWITEMSTRUCT& draw) {
+    using tectonkit::visual::Diagram;
+    Diagram diagram;
+    switch (draw.CtlID) {
+    case PLACE_FILL:
+        diagram = Diagram::outline;
+        break;
+    case PATH_ON:
+        diagram = Diagram::path;
+        break;
+    case CONF_ON:
+        diagram = Diagram::project;
+        break;
+    case PLACE_MESH:
+        diagram = Diagram::mesh;
+        break;
+    default:
+        return false;
+    }
+    const bool mesh = draw.CtlID == PLACE_MESH;
+    const bool active =
+        mesh || GetPropW(draw.hwndItem, L"TectonActive") || (draw.itemState & ODS_SELECTED);
+    const auto dc = draw.hDC;
+    RECT box = draw.rcItem;
+    const int w = box.right - box.left, h = box.bottom - box.top;
+    bool side = draw.CtlID == CONF_ON;
+    const int iw = side ? w / 3 : w, ih = mesh || side ? h : h * 2 / 3;
+    auto image = tectonkit::visual::diagram(diagram, {iw, ih}, active);
+    if (image.isNull())
+        return false;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = iw;
+    info.bmiHeader.biHeight = -ih;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    const auto saved = SaveDC(dc);
+    if (!saved)
+        return false;
+    auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+    SetDCBrushColor(dc, active ? RGB(25, 72, 67) : RGB(32, 41, 48));
+    FillRect(dc, &box, brush);
+    StretchDIBits(dc, box.left, box.top, iw, ih, 0, 0, iw, ih, image.constBits(), &info,
+                  DIB_RGB_COLORS, SRCCOPY);
+    if (!mesh) {
+        auto caption = box;
+        if (side)
+            caption.left += iw;
+        else
+            caption.top += ih;
+        wchar_t text[64]{};
+        GetWindowTextW(draw.hwndItem, text, 64);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(239, 249, 245));
+        SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(draw.hwndItem, WM_GETFONT, 0, 0)));
+        DrawTextW(dc, text, -1, &caption, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+    SetDCBrushColor(dc, active ? RGB(107, 222, 192) : RGB(76, 95, 101));
+    FrameRect(dc, &box, brush);
+    if (active) {
+        box.top = box.bottom - std::max(2, h / 20);
+        FillRect(dc, &box, brush);
+    }
+    if (draw.itemState & ODS_FOCUS) {
+        box = draw.rcItem;
+        InflateRect(&box, -3, -3);
+        DrawFocusRect(dc, &box);
+    }
+    RestoreDC(dc, saved);
+    return true;
+}
 INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
-                               LPARAM) try {
+                               LPARAM lp) try {
+    if (msg == WM_DRAWITEM && lp && wp && paint_placement(*reinterpret_cast<DRAWITEMSTRUCT*>(lp)))
+        return TRUE;
     constexpr UINT_PTR timer = 0x544b;
     const bool refresh = GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
                          GetDlgItem(hwnd, PERF_STATUS) || GetDlgItem(hwnd, CURRENT_PATTERN) ||
@@ -2831,8 +2907,12 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         msg = WM_TIMER;
         wp = timer;
     }
-    if (msg == WM_DESTROY && refresh)
+    if (msg == WM_DESTROY && refresh) {
         KillTimer(hwnd, timer);
+        if (GetDlgItem(hwnd, STATUS_TEXT))
+            for (int ctrl : {PLACE_FILL, PATH_ON, CONF_ON})
+                RemovePropW(GetDlgItem(hwnd, ctrl), L"TectonActive");
+    }
     if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
         return FALSE;
     auto* pb = map ? map->GetParamBlock() : nullptr;
@@ -3037,9 +3117,19 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             };
             for (int ctrl : {PLACE_FILL, PATH_ON, CONF_ON})
                 show(ctrl, !direct);
-            CheckDlgButton(hwnd, PLACE_FILL, !direct && !path && !project);
-            CheckDlgButton(hwnd, PATH_ON, path);
-            CheckDlgButton(hwnd, CONF_ON, project);
+            show(PLACE_MESH, direct);
+            const auto selected = path ? PATH_ON : project ? CONF_ON : PLACE_FILL;
+            for (int ctrl : {PLACE_FILL, PATH_ON, CONF_ON}) {
+                auto button = GetDlgItem(hwnd, ctrl);
+                const bool active = ctrl == selected;
+                if (active != (GetPropW(button, L"TectonActive") != nullptr)) {
+                    if (active)
+                        SetPropW(button, L"TectonActive", button);
+                    else
+                        RemovePropW(button, L"TectonActive");
+                    InvalidateRect(button, nullptr, FALSE);
+                }
+            }
             for (int ctrl : {PATH_EDIT, RES_LABEL, RES_EDIT, RES_SPIN})
                 show(ctrl, path);
             for (int ctrl : {CONF_TARGET, CONF_CLEAR})

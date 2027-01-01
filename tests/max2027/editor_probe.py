@@ -8,8 +8,44 @@ from pathlib import Path
 import time
 import traceback
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtWidgets, QtGui
 from pymxs import runtime as rt
+
+
+def check_card(hwnd, name, selected):
+    # Ask just the native button to paint into an in-memory bitmap, even when
+    # Max is hidden. No screen capture or desktop input.
+    from ctypes import wintypes as w
+    user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    rect = w.RECT()
+    assert user.GetClientRect(w.HWND(hwnd), ctypes.byref(rect))
+    width, height = rect.right, rect.bottom
+    assert 0 < width <= 2048 and 0 < height <= 2048
+    info = (ctypes.c_int32 * 11)(40, width, -height, 1 | (32 << 16))
+    bits = ctypes.c_void_p()
+    gdi.CreateCompatibleDC.restype = gdi.CreateDIBSection.restype = ctypes.c_void_p
+    gdi.SelectObject.restype = ctypes.c_void_p
+    dc = w.HDC(gdi.CreateCompatibleDC(None))
+    assert dc
+    try:
+        bitmap = w.HBITMAP(gdi.CreateDIBSection(dc, info, 0, ctypes.byref(bits), None, 0))
+        assert bitmap
+        previous = w.HGDIOBJ(gdi.SelectObject(dc, bitmap))
+        try:
+            user.SendMessageW(w.HWND(hwnd), 0x0318, dc, 4)  # WM_PRINTCLIENT, PRF_CLIENT
+            gdi.GdiFlush()
+            data = ctypes.string_at(bits, width * height * 4)
+            image = QtGui.QImage(data, width, height, QtGui.QImage.Format_RGB32)
+            image.save(str(folder / (name + ".png")))
+            colors = {image.pixelColor(x, y).name() for y in range(height)
+                      for x in range(0, width, 2)}
+            assert ("#194843" if selected else "#202930") in colors, (name, len(colors))
+            assert "#80d6c1" in colors, name
+        finally:
+            gdi.SelectObject(dc, previous)
+            gdi.DeleteObject(bitmap)
+    finally:
+        gdi.DeleteDC(dc)
 
 
 def probe(log):
@@ -39,18 +75,26 @@ def probe(log):
             app.processEvents()
             time.sleep(0.02)
 
-    def click_mode(title):
-        handles = controls(title)
+    def card(title):
+        # The status heading also displays the active mode.
+        handles = [h for h in controls(title) if get_style(h, -16) & 0xF == 0xB]
         assert len(handles) == 1, (title, len(handles))
-        rt.windows.sendMessage(handles[0], 0x00F5, 0, 0)
+        return handles[0]
+
+    def click_mode(title):
+        rt.windows.sendMessage(card(title), 0x00F5, 0, 0)
         app.processEvents()
 
     wait_for(lambda: shown("Depth (mm)") and not shown("Tolerance (mm)"), "outline")
+    check_card(card("Fill Outline"), "outline", True)
+    check_card(card("Follow Path"), "idle", False)
     click_mode("Follow Path")
     wait_for(lambda: shown("Height (mm)") and shown("Tolerance (mm)"), "wall")
     assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
+    check_card(card("Follow Path"), "path", True)
     click_mode("Project onto Mesh")
     wait_for(lambda: shown("Selected Faces Only") and not shown("Tolerance (mm)"), "projection")
+    check_card(card("Project onto Mesh"), "projection", True)
     assert rt.execute("$.modifiers[1].conformMesh and not $.modifiers[1].followSpline")
     rt.execute("max undo")
     assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")

@@ -154,3 +154,4 @@
 #define RES_LABEL 422
 #define PLACE_HINT 423
 #define DIAG_TEXT 424
+#define PLACE_MESH 425

@@ -39,7 +39,7 @@ BEGIN
     IDS_DIAGNOSTICS "Diagnostics"
     IDS_OUTPUT "Output"
 END
-ID_PATH DIALOGEX 0, 0, 116, 152
+ID_PATH DIALOGEX 0, 0, 116, 180
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -48,18 +48,19 @@ BEGIN
     CONTROL "XY", XY_RADIO, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 28, 15, 27, 11
     CONTROL "YZ", YZ_RADIO, "Button", BS_AUTORADIOBUTTON, 57, 15, 27, 11
     CONTROL "ZX", ZX_RADIO, "Button", BS_AUTORADIOBUTTON, 86, 15, 27, 11
-    CONTROL "Fill Outline", PLACE_FILL, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_GROUP | WS_TABSTOP, 3, 30, 54, 16
-    CONTROL "Follow Path", PATH_ON, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 59, 30, 54, 16
-    CONTROL "Project onto Mesh", CONF_ON, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 3, 48, 110, 16
-    LTEXT "", PLACE_HINT, 3, 67, 110, 22
-    RTEXT "Tolerance (mm)", RES_LABEL, 1, 70, 58, 9
-    CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 68, 42, 11
-    CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 68, 8, 11
-    PUSHBUTTON "Path && Corners...", PATH_EDIT, 3, 90, 110, 16
-    CONTROL "Pick Target Mesh", CONF_TARGET, "CustButton", WS_TABSTOP, 3, 69, 79, 15
-    PUSHBUTTON "Clear", CONF_CLEAR, 84, 69, 29, 15
-    CONTROL "Selected Faces Only", CONF_SELECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 91, 108, 12
-    LTEXT "Waiting for spline or mesh input.", STATUS_TEXT, 4, 113, 108, 35
+    CONTROL "Fill Outline", PLACE_FILL, "Button", BS_OWNERDRAW | WS_GROUP | WS_TABSTOP, 3, 30, 54, 36
+    CONTROL "Follow Path", PATH_ON, "Button", BS_OWNERDRAW | WS_TABSTOP, 59, 30, 54, 36
+    CONTROL "Project onto Mesh", CONF_ON, "Button", BS_OWNERDRAW | WS_TABSTOP, 3, 68, 110, 24
+    CONTROL "Mesh input", PLACE_MESH, "Static", SS_OWNERDRAW, 3, 30, 110, 62
+    LTEXT "", PLACE_HINT, 3, 95, 110, 22
+    RTEXT "Tolerance (mm)", RES_LABEL, 1, 98, 58, 9
+    CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 96, 42, 11
+    CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 96, 8, 11
+    PUSHBUTTON "Path && Corners...", PATH_EDIT, 3, 118, 110, 16
+    CONTROL "Pick Target Mesh", CONF_TARGET, "CustButton", WS_TABSTOP, 3, 97, 79, 15
+    PUSHBUTTON "Clear", CONF_CLEAR, 84, 97, 29, 15
+    CONTROL "Selected Faces Only", CONF_SELECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 119, 108, 12
+    LTEXT "Waiting for spline or mesh input.", STATUS_TEXT, 4, 141, 108, 35
 END
 ID_PANEL DIALOGEX 0, 0, 116, 121
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
