@@ -147,6 +147,12 @@ void accumulate_counts(Floor& dst, const Floor& src) {
     dst.hard_edges += src.hard_edges;
     dst.reduced_edges += src.reduced_edges;
 }
+void append_surfaces(Floor& dst, const Floor& src, size_t first) {
+    for (const auto& range : src.surfaces) {
+        dst.surfaces.push_back(range);
+        dst.surfaces.back().first_face += first;
+    }
+}
 void append(Floor& dst, const Floor& src) {
     auto vertex = static_cast<unsigned>(dst.mesh.vertices.size());
     auto first = dst.mesh.triangles.size();
@@ -156,10 +162,7 @@ void append(Floor& dst, const Floor& src) {
             v += vertex;
         dst.mesh.triangles.push_back(tri);
     }
-    for (auto& s : src.surfaces) {
-        dst.surfaces.push_back(s);
-        dst.surfaces.back().first_face += first;
-    }
+    append_surfaces(dst, src, first);
     append(dst.normals, src.normals);
     append(dst.visible, src.visible);
     append(dst.smoothing, src.smoothing);
@@ -200,7 +203,13 @@ struct AssemblyPage {
     size_t vertex;
     Mesh mesh;
     std::vector<std::uint8_t> visible;
-    size_t footprint() const { return sizeof(*this) + 32 + bytes(mesh) + storage(visible); }
+    std::vector<std::uint32_t> smoothing;
+    std::vector<std::array<Point, 3>> normals;
+    std::vector<std::int8_t> rim;
+    size_t footprint() const {
+        return sizeof(*this) + 32 + bytes(mesh) + storage(visible) + storage(smoothing) +
+               storage(normals) + storage(rim);
+    }
 };
 class PanelCache {
   public:
@@ -222,7 +231,7 @@ class PanelCache {
           transform(!g.stack.rows.empty()), minimum(g.minimum_cut_mm) {
         if (g.stack.route)
             bands = g.stack.route->joints;
-        else if (!g.stack.rows.empty()) {
+        if (!g.stack.rows.empty()) {
             size_t bytes = 0;
             bool spatial = false;
             for (const auto& l : g.stack.rows) {
@@ -245,6 +254,9 @@ class PanelCache {
     std::size_t footprint() const {
         auto n = sizeof(*this) + storage(boundary) + storage(mask) + storage(pieces) +
                  storage(bands) + storage(motif.elements);
+        if (fields.route)
+            n += sizeof(Route) + 32 + storage(fields.route->stations) +
+                 storage(fields.route->joints);
         n += storage(fields.rows);
         for (auto& l : fields.rows)
             n += storage(l.guides) + storage(l.image.pixels);
@@ -262,6 +274,11 @@ class PanelCache {
         return n;
     }
 };
+std::shared_ptr<const void> detail::panel_token(const Execution& run, size_t slot) {
+    return run.cache && slot < run.cache->pieces.size() ? run.cache->pieces[slot] : nullptr;
+}
+void detail::merge_panel(Floor& dst, const Floor& src) { append(dst, src); }
+size_t detail::panel_bytes(const Floor& floor) { return bytes(floor); }
 // When only part of the cache fits, enumerate the lattice normally and
 // check the exact position and ring before borrowing an archived panel.
 bool detail::borrow_job(const Inspection& trace, const std::vector<FieldRegion>& dirty,
@@ -465,10 +482,12 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         else
             run.stats.retained = n;
     }
-    const bool plain = stride == 1 && !normals && !surfaces && !smoothing && !rim;
+    // A page can slice face-aligned channels. Surface maps stay panel-local.
+    const bool pageable = stride == 1 && (!normals || normals == faces) &&
+                          (!smoothing || smoothing == faces) && (!rim || rim == faces);
     size_t copiedUntil = 0, faceCursor = 0;
     std::vector<std::shared_ptr<const AssemblyPage>> reused;
-    if (plain && old)
+    if (pageable && old)
         reused.resize(std::min(old->pages.size(), results.size() / page_size));
     for (std::size_t i = 0; i < results.size(); ++i) {
         if (i % 64 == 0 && run.cancelled())
@@ -483,6 +502,9 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 append(out.mesh.vertices, block->mesh.vertices);
                 append(out.mesh.triangles, block->mesh.triangles);
                 append(out.visible, block->visible);
+                append(out.smoothing, block->smoothing);
+                append(out.normals, block->normals);
+                append(out.rim_chart, block->rim);
                 copiedUntil = i + page_size;
                 ++run.stats.merged_pages;
             }
@@ -490,9 +512,10 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         auto first = faceCursor;
         if (auto& item = results[i]) {
             faceCursor += item->floor.mesh.triangles.size();
-            if (i < copiedUntil)
+            if (i < copiedUntil) {
+                append_surfaces(out, item->floor, first);
                 accumulate_counts(out, item->floor);
-            else
+            } else
                 append(out, item->floor);
             if (next) {
                 auto n = sizeof(Piece) + storage(item->job.ring) + bytes(item->floor) + 32;
@@ -525,7 +548,8 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     if (run.cancelled())
         return FloorError::cancelled;
     // Retain pieces first. Spare budget can accelerate assembly of dense layouts.
-    if (next && plain && results.size() >= page_size && !next->fields.rows.empty() &&
+    if (next && pageable && results.size() >= page_size &&
+        (!next->fields.rows.empty() || surfaces || normals || smoothing || rim) &&
         run.cache_limit - run.stats.retained >=
             (results.size() / page_size) * sizeof(std::shared_ptr<const AssemblyPage>)) {
         const auto pieceBytes = run.stats.retained;
@@ -552,7 +576,10 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 if (!complete)
                     break;
                 auto available = run.cache_limit - run.stats.retained;
-                if ((v - base) * sizeof(Point) + (t - first) * (sizeof(Triangle) + 1) +
+                if ((v - base) * sizeof(Point) +
+                        (t - first) *
+                            (sizeof(Triangle) + 1 + (smoothing ? sizeof(uint32_t) : 0) +
+                             (normals ? sizeof(std::array<Point, 3>) : 0) + (rim ? 1 : 0)) +
                         sizeof(AssemblyPage) + 32 >
                     available)
                     break;
@@ -561,6 +588,13 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
                 else {
                     auto page = std::make_shared<AssemblyPage>();
                     page->vertex = base;
+                    if (smoothing)
+                        page->smoothing.assign(out.smoothing.begin() + first,
+                                               out.smoothing.begin() + t);
+                    if (normals)
+                        page->normals.assign(out.normals.begin() + first, out.normals.begin() + t);
+                    if (rim)
+                        page->rim.assign(out.rim_chart.begin() + first, out.rim_chart.begin() + t);
                     page->mesh.vertices.assign(out.mesh.vertices.begin() + base,
                                                out.mesh.vertices.begin() + v);
                     page->mesh.triangles.assign(out.mesh.triangles.begin() + first,

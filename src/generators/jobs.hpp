@@ -7,6 +7,9 @@
 #include <optional>
 #include <tectonkit/generators/execution.hpp>
 namespace tectonkit::detail {
+std::shared_ptr<const void> panel_token(const Execution&, size_t);
+void merge_panel(Floor&, const Floor&);
+size_t panel_bytes(const Floor&);
 struct Job {
     planar::Ring ring;
     PanelKey key;

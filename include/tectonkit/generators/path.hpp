@@ -23,7 +23,9 @@ struct PathSettings {
     bool valid() const noexcept;
 };
 struct Route {
+    bool operator==(const Route&) const = default;
     struct Station {
+        bool operator==(const Station&) const = default;
         planar::Point2 p, normal;
         double u;
     };

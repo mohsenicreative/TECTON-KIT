@@ -10,6 +10,7 @@
 
 namespace tectonkit {
 class PanelCache;
+class SweepCache;
 // Limits include the calling thread. Only explicit Maximum may use the last logical CPU.
 unsigned worker_limit(unsigned logical, unsigned requested, bool maximum, std::size_t pending,
                       std::size_t scratch = 0) noexcept;
@@ -18,7 +19,7 @@ void shutdown_workers();
 struct RunStats {
     std::size_t generated = 0, reused = 0, retained = 0, workers = 0;
     bool sampled = false;
-    std::size_t field_reused = 0, merged_pages = 0;
+    std::size_t field_reused = 0, merged_pages = 0, sweeps_reused = 0;
 };
 class Execution {
   public:
@@ -29,6 +30,7 @@ class Execution {
     std::size_t preview_limit = 0;
     std::size_t cache_limit = 16 * 1024 * 1024;
     std::shared_ptr<const PanelCache> cache;
+    std::shared_ptr<const SweepCache> sweeps;
     std::stop_token stop;
     std::function<bool()> poll;
     RunStats stats;

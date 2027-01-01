@@ -339,7 +339,8 @@ std::optional<std::vector<detail::FieldRegion>> detail::changed_regions(const La
                                                                         const LayerStack& after,
                                                                         planar::Point2 lo,
                                                                         planar::Point2 hi) {
-    if (before.route || after.route || before.surface != after.surface ||
+    if (bool(before.route) != bool(after.route) ||
+        (before.route && *before.route != *after.route) || before.surface != after.surface ||
         before.rows.size() != after.rows.size())
         return {};
     std::vector<FieldRegion> regions;
@@ -348,6 +349,9 @@ std::optional<std::vector<detail::FieldRegion>> detail::changed_regions(const La
         const auto& b = after.rows[i];
         if (a == b)
             continue;
+        // Bounds below are in developed coordinates. World samples follow the sweep.
+        if (after.route && (b.world || !after.route->unwrapped))
+            return {};
         if (b.kind == SourceKind::image) {
             if (a.id != b.id ||
                 static_cast<const LayerSettings&>(a) != static_cast<const LayerSettings&>(b) ||
