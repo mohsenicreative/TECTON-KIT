@@ -16,6 +16,8 @@ Native placement cards draw into the control rectangle on the UI thread. They sh
 
 [ADR 043](decisions/043-draft-preview.md) covers modeless editor synchronization and the temporary viewport overlay. The Qt preview sends borrowed geometry to a synchronous callback. Only copied, bounded line segments survive the call. The modeless session checks its target again before committing.
 
+[ADR 044](decisions/044-viewport-authoring.md) describes the active viewport tool and the bounded target snapshot. Input changes the dialog draft. The Max adapter draws the handle and wire layers independently. Both the thumbnail and wire preview use the CPU conformance path on eligible mesh targets.
+
 ## Planar patterns
 
 The [pattern modifier](pattern.md) projects straight shape loops into local U/V coordinates and preserves elevation along the normal. [ADR 006](decisions/006-patterns.md) describes the pattern controls and extension path. The planar core validates simple rings and selects the legacy cell path or the [general polygon path](decisions/009-polygon.md). The adapter snapshots scene references and bitmap luminance for the distribution layer stack. The [distribution stage](decisions/007-distribution.md) selects a row shift, occupancy and thickness by signed lattice key. The generator clips retained candidates to the outline and holes, filters cuts and extrudes exposed surfaces. The adapter checks host precision and publishes one native mesh or retains the input shape. [ADR 005](decisions/005-pattern.md) records the supported domain, module boundaries and persistence contract.

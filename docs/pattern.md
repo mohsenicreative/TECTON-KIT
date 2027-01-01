@@ -1,4 +1,4 @@
-# Tecton Pattern v40
+# Tecton Pattern v41
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -95,7 +95,30 @@ Open **Layout & Joints → Layout Studio**. To center a seam around a door, star
 - **Viewport** overlays sampled cyan edges on the existing mesh while the modifier is active. Turn it off to see just the committed result. **Manual** pauses automatic updates in Layout Studio until you select **Refresh**.
 - **Apply Layout** commits changed fields together. One Undo restores the previous values. **Cancel** discards the draft. If the frame, modifier or input changes, reload to discard stale edits and read the current settings.
 
-Viewport wires also work in Built-in Patterns, Pattern Editor, Repeat & Clipping, path, opening and edge previews on evaluated outlines and spline paths. They use the last evaluated input. Small details can be omitted on dense layouts. The browser and canvas sample up to 512 panels without edge finishing. Projection and direct mesh workflows retain a source layout preview. Influence Layers has its own Apply and reload controls.
+Viewport wires also work in Built-in Patterns, Pattern Editor, Repeat & Clipping, path, opening and edge previews on evaluated outlines and spline paths. They use the last evaluated input. Small details can be omitted on dense layouts. The browser and canvas sample up to 512 panels without edge finishing. On a mesh, check the **Mesh Projection** label before judging coverage. Influence Layers has its own Apply and reload controls.
+
+### Edit in the viewport
+
+1. Activate a viewport that looks toward the pattern plane. Keep Tecton Pattern active in the modifier stack.
+2. In **Layout Studio**, click **Edit in active viewport**. The cyan cross marks the U/V origin. The gold ring shows the rotation control.
+3. Drag the cross to translate, or drag the ring to rotate. Hold **Shift** for 10 mm or 15° snapping. Right-click during a drag to restore the values at the start of that drag.
+4. Turn off the tool to finish dragging. **Apply Layout** writes the draft to the scene. To change viewports, turn the tool off, activate the other view and turn it on again.
+
+![Gold rotation ring and cyan origin cross over a panel layout in the Top viewport](images/viewport-handles.png)
+
+The controls sit in the source plane, including when the cyan wires follow a sloped mesh. In an edge-on view the pointer ray can miss that plane. Use another view or the numeric fields. If the origin lies outside the viewport, zoom out or reset the draft.
+
+### Influence handles
+
+Open **Influence Layers** and select a grid, pivot or spline layer. Choose the surface frame and UV or 3D projection. For a pivot or spline, pick a valid source first. Click **Edit period in viewport** for a grid or **Edit radius in viewport** for a distance layer. Drag the gold ring and watch the numeric value and preview. Hold **Shift** to snap to 10 mm. Use **Apply** to commit.
+
+The grid ring measures one period from the source origin. A pivot ring centers on the object or helper pivot. A spline ring measures reach from its first guide point. These are distance controls. Use **Influence Weights** to inspect the full field. Switching layers or changing the source disarms the handle. World coordinates, other axis pairs, camera depth and unwrapped path layers retain numeric controls.
+
+### Projected drafts
+
+Layout Studio, the gallery, the motif canvas and shared geometry previews use the last evaluated target and projection settings. Direct mesh drafts use the target boundary. Projection respects selected faces, normal alignment, reach, offset and deformation. A missing hit or an empty face selection clears the draft wires.
+
+To bound retained memory the editor keeps targets of up to 250,000 vertices and 250,000 triangles. Larger accepted targets show **Source Only** without projected wires. The preview has a separate generation budget and may omit details or stop on a complex layout. Check the applied geometry before rendering.
 
 ## Layout controls
 
