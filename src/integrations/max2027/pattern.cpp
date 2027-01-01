@@ -2247,11 +2247,16 @@ bool apply_rows(IParamBlock2& pb, TimeValue t, const std::vector<Row>& rows) {
 struct Target {
     AnimHandle owner;
     AnimHandle block;
+    unsigned long long stamp{};
+    TimeValue frame{};
     IParamBlock2* get() const {
         auto* a = Animatable::GetAnimByHandle(owner);
         if (!a || a->ClassID() != patternClassId)
             return nullptr;
-        auto* pb = static_cast<PatternMod*>(a)->GetParamBlock(0);
+        auto* mod = static_cast<PatternMod*>(a);
+        if (stamp && (mod->revision.load() != stamp || GetCOREInterface()->GetTime() != frame))
+            return nullptr;
+        auto* pb = mod->GetParamBlock(0);
         return pb && Animatable::GetHandleByAnim(pb) == block ? pb : nullptr;
     }
 };
@@ -2645,7 +2650,7 @@ void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
     }
 }
 
-INT_PTR open_editor(Target target, int button, TimeValue t) {
+INT_PTR edit_once(Target target, int button, TimeValue t) {
     auto* pb = target.get();
     if (!pb)
         return FALSE;
@@ -2814,12 +2819,32 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
             tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id),
                                        {pb->GetFloat(width, t), pb->GetFloat(depth, t),
                                         pb->GetFloat(gap, t), pb->GetFloat(rotation_id, t)});
-        if (chosen != tectonkit::PatternId::legacy && target.get() &&
+        if (chosen != tectonkit::PatternId::legacy && target.get() && !theHold.Holding() &&
             pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
             edit_control(t, L"Select panel pattern",
                          [&] { return pb->SetValue(pattern_id, t, static_cast<int>(chosen)); });
         }
         return TRUE;
+    }
+    return FALSE;
+}
+INT_PTR open_editor(Target base, int button) {
+    namespace ui = tectonkit::editor;
+    // Layers support repeated Apply and maintain their own baseline.
+    if (button == EDIT_LAYERS)
+        return edit_once(base, button, GetCOREInterface()->GetTime());
+    while (auto* pb = base.get()) {
+        Target target = base;
+        target.frame = GetCOREInterface()->GetTime();
+        target.stamp = static_cast<PatternMod*>(pb->GetOwner())->revision.load();
+        ui::Session binding{[target] { return target.get() != nullptr; }};
+        struct Reset {
+            ~Reset() { tectonkit::editor::session = nullptr; }
+        } reset;
+        ui::session = &binding;
+        auto result = edit_once(target, button, target.frame);
+        if (!binding.reload)
+            return result;
     }
     return FALSE;
 }
@@ -2980,14 +3005,14 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return FALSE;
         Target target{Animatable::GetHandleByAnim(pb->GetOwner()), Animatable::GetHandleByAnim(pb)};
         // Return to Max before starting an editor so its rollout undo scope has ended.
-        QTimer::singleShot(0, [target, button, t] {
+        QTimer::singleShot(0, [target, button] {
             try {
                 if (auto* active = tectonkit::editor::current.data()) {
                     active->raise();
                     active->activateWindow();
                     return;
                 }
-                open_editor(target, button, t);
+                open_editor(target, button);
             } catch (...) {
             }
             auto* ip = GetCOREInterface();
