@@ -48,7 +48,9 @@ Separate joints and percentage shifts apply to rectangular row layouts including
 
 Both options default off. They force full evaluation, so dense scenes may respond more slowly. The preview dialogs keep the faster envelope check. If a panel sits inside an opening, the preview may flag it even when the finished check confirms a clear gap to the rim.
 
-Use closed, consistently oriented solids for containment. The check covers panels on the same modifier. It flags a panel when an edge pierces a nonadjacent triangle of that panel. Self-intersection warnings alone never trigger removal. Coplanar overlaps, contacts exactly on triangle boundaries and nearly degenerate geometry can escape detection. Review narrow features before fabrication.
+Use closed, consistently oriented solids for containment. The check covers panels on the same modifier. A self-intersection warning can mean that faces pierce one another, intersect along a matching chord or overlap across an area on the same plane. Two adjacent triangles can share an edge without triggering a warning. Self-intersection alone never removes a panel. Grazing contacts, ambiguous boundaries and nearly degenerate triangles can still escape detection.
+
+The explicit check builds a temporary spatial index for larger groups of triangles. When the index would exceed its 16 MiB allowance, the scan compares triangle bounds directly. A dense panel or many surrounding panels can still exhaust the work budget. Isolate a smaller part of the layout and repeat the check if the count is −2. See the [collision measurements](performance.md#v36-collision-checks).
 
 MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `resolvePanels`. Evaluate the node before reading `overlapPairs`. Check mode counts conflicting pairs. Removal mode counts the conflicts encountered while choosing survivors. Read `selfIntersectingPanels` with the explicit check enabled for the number of affected panels, counted once each. Self-intersection and volume flags are independent of the pair count. A partial scan (−2) cannot apply a partial removal. An empty result follows the modifier’s usual empty-output behavior.
 

@@ -39,6 +39,12 @@ Crease cuts stop at the endpoints of the shared edge. A fold on one tab of a she
 
 Two planes share a miter. At three to twelve distinct face directions, the solver fits a common offset in the least-squares sense, once per direction. This is exact when all planes agree and the system has full rank. At an incompatible junction the skin can depart from the requested thickness. A singular system, more than twelve directions or a displacement above four times the requested offset falls back to the winning source face. Use [Check 3D conflicts](inspection.md#check-finished-panels) to flag crossing faces before committing to a sharp corner.
 
+### Check thickness at folds
+
+With **Preserve surface joints** and **Deform** enabled, evaluate the modifier and read the projection rollout. The fold count includes vertices on both skins and the rim. A fallback means the corner solver used the source face because it could not compute a stable common offset. The maximum error is the largest absolute difference between the requested offset and the achieved distance along a sampled plane normal.
+
+A nonzero error can occur without a fallback at an incompatible multi-plane corner. Reduce the thickness, move a joint onto the crease or split a sharp junction into separate selections. If several vertices occupy the same position, each contributes a sample. The count excludes adaptive trial points. With more than twelve distinct incident directions the fit falls back and the error covers the retained directions only.
+
 ### Find overlapping faces
 
 When unfolded triangles cover the same area the modifier stops before caching that chart. The projection rollout shows a pair of one-based source triangle numbers. In MAXScript read `chartOverlapFaceA` and `chartOverlapFaceB` after evaluation. Zero means no pair was reported. For polygons, these numbers refer to the triangulated input at the modifier. Neighboring triangles may share edges and vertices. Check the selected faces or separate the overlapping parts. This test covers overlap in the developed sheet. It cannot detect every 3D intersection between finished panels.
@@ -78,6 +84,9 @@ Select an open mesh before running this example in a disposable scene.
 | adaptiveProjection | false | Test midpoint error before each level in Deform mode. |
 | projectionToleranceMM | 1 | Error threshold from 0.001 to 10,000 mm. |
 | preserveSurfaceJoints | false | Unfold a direct input before placement. |
+| cornerSamples | Read-only | Final placed vertices with at least two incident plane directions. |
+| cornerFallbacks | Read-only | Fold vertices using the source face instead of a fitted offset. |
+| maxCornerErrorMM | Read-only | Worst absolute plane offset error in millimeters. |
 | projectionGuides | false | Request viewport diagnostics. |
 | projectionRefined | Read-only | Number of placed panels subdivided at least once. |
 | projectionCacheHit | Read-only | 1 for a reused target, 0 otherwise. |

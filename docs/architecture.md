@@ -39,6 +39,8 @@ The [distribution layers](distribution-design.md) separate candidate generation,
 
 [ADR 039](decisions/039-finite-folds.md) limits cuts to finite shared segments and fits multi-plane offsets. Explicit conflict checks refine sweep candidates using finished triangles and solid-angle containment. Interactive preview guides retain the envelope method. The Max adapter exposes the self-intersection count without adding a saved parameter.
 
+[ADR 040](decisions/040-collision-index.md) adds a bounded triangle hierarchy to explicit checks and reports the worst fold residual through the projection result. Desktop timing uses a separate test executable. The native modules do not link to the observer.
+
 ## Future boundaries
 
 - **Optional compute.** Evaluate Direct3D 12 and CUDA only on measured workloads. Include upload, execution and readback costs. Require CPU parity, bounded memory, cancellation and recovery on device failure. Keep device preferences out of geometry data.
