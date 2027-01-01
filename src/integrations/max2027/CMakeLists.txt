@@ -19,8 +19,8 @@ function(tecton_max_plugin target source suffix)
         target_link_libraries(${target} PRIVATE "${MAX2027_SDK}/lib/x64/Release/${lib}.lib")
     endforeach()
     set_target_properties(${target} PROPERTIES SUFFIX "${suffix}"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v29"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v29")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v30"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/v30")
 endfunction()
 tecton_max_plugin(TectonKit grid .dlo)
 tecton_max_plugin(TectonFloor floor .dlm)

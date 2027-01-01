@@ -24,7 +24,7 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v29"
+    $PluginDir = "$root\out\max2027\plugins\v30"
     $file = 'TectonKit.dlo'
     if ($Test -in @('registered','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
 }
@@ -109,7 +109,7 @@ try {
         $events = [ordered]@{}
         try {
             $env:TK_BATCH_TRACE = [guid]::NewGuid().ToString('N')
-            foreach ($phase in 'initialized','shutdown','drained','unloading','cleanup') {
+            foreach ($phase in 'initialized','observers','shutdown','drained','scriptStopped','beforePlugins','unloading','cleanup') {
                 $name = "Local\TectonBatch_$($env:TK_BATCH_TRACE)_$phase"
                 $events[$phase] = [Threading.EventWaitHandle]::new($false,'ManualReset',$name)
             }
@@ -120,6 +120,11 @@ try {
             }
             $report = [ordered]@{ stage=$stage; exitCode=$code; marker=[bool]$marker }
             foreach ($phase in $events.Keys) { $report[$phase] = $events[$phase].WaitOne(0) }
+            $report.isolatedProfile = [bool]$IsolatedProfile
+            if (Test-Path "$logs\max.log") {
+                $report.packages = @(Select-String -LiteralPath "$logs\max.log" -SimpleMatch 'Successfully loaded plugin package').Count
+                $report.wrapperException = [bool](Select-String -LiteralPath "$logs\max.log" -SimpleMatch 'MXSWrapperBase Exception' -Quiet)
+            }
             $report | ConvertTo-Json | Set-Content "$logs\lifecycle.json"
             if ($code -ne 0 -or !$marker) {
                 throw "Max $stage test failed (exit $code, marker $([bool]$marker)). Inspect $logs"
@@ -127,7 +132,7 @@ try {
             if ($Test -eq 'control' -and $report.initialized) {
                 throw "Unexpected Floor initialization in native control. Inspect $logs"
             }
-            if ($Test -eq 'registered' -and (!$report.initialized -or !$report.shutdown -or
+            if ($Test -eq 'registered' -and (!$report.initialized -or !$report.observers -or !$report.shutdown -or
                 !$report.drained -or !$report.unloading -or !$report.cleanup)) {
                 throw "Incomplete registered control lifecycle. Inspect $logs"
             }

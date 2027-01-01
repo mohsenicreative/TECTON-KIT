@@ -2770,6 +2770,15 @@ void signal_phase(const wchar_t* phase) noexcept {
         CloseHandle(event);
     }
 }
+// These observers run only in instrumented Batch processes. MAXScript
+// objects must not be touched after NOTIFY_MXS_SHUTDOWN.
+void observe_exit(void*, NotifyInfo* info) noexcept {
+    if (info->intcode == NOTIFY_MXS_SHUTDOWN)
+        signal_phase(L"scriptStopped");
+    if (info->intcode == NOTIFY_PLUGINS_PRE_SHUTDOWN)
+        signal_phase(L"beforePlugins");
+}
+bool tracing = false;
 void drain_workers() {
     tectonkit::shutdown_refinements();
     tectonkit::shutdown_workers();
@@ -2788,6 +2797,14 @@ extern "C" {
 __declspec(dllexport) int LibInitialize() noexcept try {
     if (!listening)
         listening = RegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN) != 0;
+    if (listening && !tracing && GetEnvironmentVariableW(L"TK_BATCH_TRACE", nullptr, 0)) {
+        tracing = true;
+        const auto script = RegisterNotification(observe_exit, nullptr, NOTIFY_MXS_SHUTDOWN);
+        const auto plugins =
+            RegisterNotification(observe_exit, nullptr, NOTIFY_PLUGINS_PRE_SHUTDOWN);
+        if (script && plugins)
+            signal_phase(L"observers");
+    }
     if (listening)
         signal_phase(L"initialized");
     return listening ? TRUE : FALSE;
@@ -2796,6 +2813,10 @@ __declspec(dllexport) int LibInitialize() noexcept try {
 }
 __declspec(dllexport) int LibShutdown() noexcept try {
     signal_phase(L"unloading");
+    if (tracing) {
+        UnRegisterNotification(observe_exit, nullptr);
+        tracing = false;
+    }
     if (listening) {
         UnRegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN);
         listening = false;
