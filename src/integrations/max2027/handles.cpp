@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "handles.hpp"
+#include <QTimer>
+#include <algorithm>
 #include <cmath>
 #include <max.h>
 
@@ -19,7 +21,26 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
     int axis;
     std::function<bool(const Handle*)> draw;
     std::function<void(Handle)> update;
-    Handle state{}, base{};
+    Handle state{}, base{}, requested{};
+    QTimer resize;
+    double layoutRadius() const {
+        auto* ip = GetCOREInterface();
+        auto* owner = ip->GetINodeByHandle(node);
+        auto& view = ip->GetActiveViewExp();
+        if (!owner || !view.IsAlive() || view.GetHWnd() != window || frame != ip->GetTime())
+            return requested.radius;
+        auto tm = owner->GetObjTMBeforeWSM(frame);
+        auto n = (axis + 2) % 3;
+        Point3 local;
+        local[axis] = float(requested.center.x / scale);
+        local[(axis + 1) % 3] = float(requested.center.y / scale);
+        local[n] = float((requested.center.z + z) / scale);
+        double width = view.GetScreenScaleFactor(local * tm) * scale /
+                       std::max(.00001f, Length(tm.GetRow(axis)));
+        return std::isfinite(width) && width > 0
+                   ? std::clamp(requested.radius, width * .035, width * .105)
+                   : requested.radius;
+    }
     int mode = 0;
     Point start{};
     double previous = 0, delta = 0;
@@ -36,13 +57,23 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
             return false;
         Ray ray;
         view.MapScreenToWorldRay(float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l)), ray);
+        const auto& h = mode ? base : state;
         auto tm = Inverse(owner->GetObjTMBeforeWSM(frame));
-        auto a = ray.p * tm, b = VectorTransform(tm, ray.dir);
-        auto n = (axis + 2) % 3;
-        if (std::abs(b[n]) < 1.e-6f)
+        auto local = [&](Point3 v, bool origin) {
+            if (h.world)
+                return h.coordinates({v.x * scale, v.y * scale, v.z * scale});
+            v = origin ? v * tm : VectorTransform(tm, v);
+            return h.coordinates({v[axis] * scale, v[(axis + 1) % 3] * scale,
+                                  v[(axis + 2) % 3] * scale - (origin ? z : 0.)});
+        };
+        auto a = local(ray.p, true), b = local(ray.dir, false);
+        double divisor = b.z - h.slopeU * b.x - h.slopeV * b.y;
+        if (std::abs(divisor) < 1e-8 * std::hypot(b.x, b.y, b.z) || divisor == 0)
             return false;
-        auto hit = a + b * float(((z + state.center.z) / scale - a[n]) / b[n]);
-        p = {hit[axis] * scale, hit[(axis + 1) % 3] * scale, state.center.z};
+        double t =
+            (h.center.z - a.z + h.slopeU * (a.x - h.center.x) + h.slopeV * (a.y - h.center.y)) /
+            divisor;
+        p = {a.x + t * b.x, a.y + t * b.y, a.z + t * b.z};
         return std::isfinite(p.x) && std::isfinite(p.y);
     }
     void end() {
@@ -79,7 +110,13 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
             base = state;
             start = p;
             auto r = std::hypot(p.x - base.center.x, p.y - base.center.y);
-            if (std::abs(r - base.radius) <= base.radius * .18)
+            if (base.falloff) {
+                auto outer = std::abs(r - base.threshold(base.low)),
+                     inner = std::abs(r - base.threshold(base.high));
+                if (std::min(outer, inner) > base.radius * .12)
+                    return false;
+                mode = outer < inner ? 4 : 5;
+            } else if (std::abs(r - base.radius) <= base.radius * .18)
                 mode = state.influence ? 3 : 2;
             else if (!state.influence && r < base.radius * .4)
                 mode = 1;
@@ -106,6 +143,14 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
             delta += std::remainder(angle - previous, 360.);
             previous = angle;
             next.angle = snap(base.angle + delta, 15);
+        } else if (mode == 4 || mode == 5) {
+            auto raw =
+                100. * (1. - std::hypot(p.x - base.center.x, p.y - base.center.y) / base.radius);
+            int value = int(std::round(snap(std::clamp(raw, 0., 100.), 5)));
+            if (mode == 4)
+                next.low = std::min(value, base.high - 1);
+            else
+                next.high = std::max(value, base.low + 1);
         } else
             next.radius = snap(std::hypot(p.x - base.center.x, p.y - base.center.y), 10);
         update(next);
@@ -132,11 +177,25 @@ class Tool final : public HandleTool, public std::enable_shared_from_this<Tool> 
         if (!view.IsAlive())
             return false;
         window = view.GetHWnd();
+        QObject::connect(&resize, &QTimer::timeout, &resize, [this] {
+            if (!mode && !state.influence && window) {
+                auto r = layoutRadius();
+                if (std::abs(r - state.radius) > state.radius * .01) {
+                    state.radius = r;
+                    draw(&state);
+                }
+            }
+        });
         return window && SetWindowSubclass(window, dispatch, reinterpret_cast<UINT_PTR>(this),
                                            reinterpret_cast<DWORD_PTR>(this));
     }
     void sync(const Handle& h) override {
-        state = h;
+        state = requested = h;
+        if (!state.influence) {
+            state.radius = layoutRadius();
+            if (!resize.isActive())
+                resize.start(120);
+        }
         draw(&state);
     }
     ~Tool() override {

@@ -96,6 +96,40 @@ class Dial final : public QWidget {
     double pitch;
 };
 } // namespace
+// Orient the ring on the nearest eligible triangle under the pattern origin.
+// Keep U/V as the editable coordinates even on a tilted target.
+Handle layout_handle(const Scene& scene, const PanelPattern& g) {
+    Handle h{{g.origin_u_mm, g.origin_v_mm, 0},
+             std::max(1., g.width_mm + g.gap_mm) * .6,
+             g.angle_degrees};
+    if (!scene.target)
+        return h;
+    const auto& mesh = scene.target->mesh;
+    double best = scene.projection.distance;
+    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+        if (scene.projection.selected &&
+            (i >= scene.target->selected.size() || !scene.target->selected[i]))
+            continue;
+        auto face = mesh.triangles[i];
+        auto a = mesh.vertices[face[0]], b = mesh.vertices[face[1]], c = mesh.vertices[face[2]];
+        double x = b.x - a.x, y = b.y - a.y, u = c.x - a.x, v = c.y - a.y;
+        double det = x * v - y * u;
+        if (std::abs(det) < 1e-10)
+            continue;
+        double du = h.center.x - a.x, dv = h.center.y - a.y;
+        double s = (du * v - dv * u) / det, t = (dv * x - du * y) / det;
+        if (s < 0 || t < 0 || s + t > 1)
+            continue;
+        double z = a.z + s * (b.z - a.z) + t * (c.z - a.z);
+        if (!std::isfinite(z) || std::abs(z) > best)
+            continue;
+        best = std::abs(z);
+        h.center.z = z;
+        h.slopeU = ((b.z - a.z) * v - (c.z - a.z) * y) / det;
+        h.slopeV = (x * (c.z - a.z) - u * (b.z - a.z)) / det;
+    }
+    return h;
+}
 bool edit_layout(PanelPattern& draft, const Scene& scene) {
     QDialog d;
     d.setWindowTitle("TECTON KIT — Layout Studio");
@@ -133,8 +167,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     auto refresh = [&] {
         dial->update();
         if (tool)
-            tool->sync(
-                {{g.origin_u_mm, g.origin_v_mm, 0}, dial->pitch * .6, g.angle_degrees, false});
+            tool->sync(layout_handle(scene, g));
         preview->request([&] { preview->draw(g); });
     };
     auto bind = [&](QDoubleSpinBox* box, double& value) {
@@ -170,7 +203,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
         arm->setObjectName("armLayout");
         arm->setCheckable(true);
         arm->setAutoDefault(false);
-        arm->setToolTip("Drag the cyan cross to move or the gold circle to rotate in the source "
+        arm->setToolTip("Drag the cyan cross to move or the gold circle to rotate in the editing "
                         "plane. Right-click during a drag to restore it.");
         root->addWidget(arm);
         QObject::connect(arm, &QPushButton::toggled, &d, [&, arm](bool on) {

@@ -33,6 +33,17 @@ struct Handle {
     Point center{};
     double radius = 1, angle = 0;
     bool influence = false;
+    bool world = false, falloff = false;
+    int plane = 0, low = 0, high = 100;
+    double slopeU = 0, slopeV = 0;
+    double threshold(int percent) const { return radius * (1. - percent * .01); }
+    // Rotate XYZ into the selected working plane and back.
+    Point coordinates(Point p) const {
+        return plane == 1 ? Point{p.y, p.z, p.x} : plane == 2 ? Point{p.z, p.x, p.y} : p;
+    }
+    Point restore(Point p) const {
+        return plane == 1 ? Point{p.z, p.x, p.y} : plane == 2 ? Point{p.y, p.z, p.x} : p;
+    }
 };
 struct HandleTool {
     virtual ~HandleTool() = default;
@@ -57,6 +68,7 @@ struct Scene {
     bool direct = false, projected = false;
     bool available = true;
 };
+Handle layout_handle(const Scene&, const PanelPattern&);
 bool edit_layout(PanelPattern&, const Scene&);
 bool edit_path(PathSettings&, const Scene& scene = {});
 bool edit_edges(EdgeSettings&, const Scene& scene = {});

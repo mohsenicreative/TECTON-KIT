@@ -1425,15 +1425,31 @@ class PatternMod final : public Modifier {
             auto shape = std::make_shared<Overlay>();
             shape->handle = scene.handle;
             shape->frame = t;
+            auto* node = GetCOREInterface()->GetINodeByHandle(scene.handle);
+            if (!node)
+                return;
+            auto inverse = Inverse(node->GetObjTMBeforeWSM(t));
             auto pos = [&](double a, double r) {
-                return localPoint(scene, {h->center.x + r * std::cos(a),
-                                          h->center.y + r * std::sin(a), h->center.z});
+                double u = r * std::cos(a), v = r * std::sin(a);
+                auto p = h->restore({h->center.x + u, h->center.y + v,
+                                     h->center.z + h->slopeU * u + h->slopeV * v});
+                return h->world ? Point3(float(p.x / scene.scale), float(p.y / scene.scale),
+                                         float(p.z / scene.scale)) *
+                                      inverse
+                                : localPoint(scene, p);
             };
             constexpr double rad = 3.141592653589793 / 180;
             Point3 gold(1.f, .65f, .2f), cyan(.1f, 1.f, .85f);
-            for (int i = 0; i < 72; ++i)
-                shape->lines.push_back(
-                    {pos(5 * i * rad, h->radius), pos(5 * (i + 1) * rad, h->radius), gold});
+            auto ring = [&](double radius, Point3 color) {
+                for (int i = 0; i < 72; ++i)
+                    shape->lines.push_back(
+                        {pos(5 * i * rad, radius), pos(5 * (i + 1) * rad, radius), color});
+            };
+            if (h->falloff) {
+                ring(h->threshold(h->low), Point3(1.f, .42f, .1f));
+                ring(h->threshold(h->high), Point3(.25f, .65f, 1.f));
+            } else
+                ring(h->radius, gold);
             for (int i = 0; i < 2; ++i)
                 shape->lines.push_back({pos(i * 90 * rad, -.35 * h->radius),
                                         pos(i * 90 * rad, .35 * h->radius), cyan});

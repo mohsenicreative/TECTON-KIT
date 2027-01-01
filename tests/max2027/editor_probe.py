@@ -381,6 +381,19 @@ def probe(log):
             assert handle.isChecked()
             viewport_drag((80, 0), (120, 0))
             assert radius.value() == 100, radius.value()
+            falloff = d.findChild(QtWidgets.QCheckBox, "armFalloff")
+            falloff.click()
+            viewport_drag((120, 0), (95, 0))
+            viewport_drag((20, 0), (45, 0))
+            lo = d.findChild(QtWidgets.QSpinBox, "Falloff start (%)")
+            hi = d.findChild(QtWidgets.QSpinBox, "Falloff end (%)")
+            assert (lo.value(), hi.value()) == (25, 75), (lo.value(), hi.value())
+            d.findChild(QtWidgets.QPushButton, "Influence Weights").click()
+            wait_for(lambda: mod.draftLineCount > 0, "heatmap")
+            rt.completeRedraw()
+            assert mod.draftDrawCount > 0 and mod.draftLineCount <= 8192
+            assert d.grab().save(str(folder / "falloff.png"))
+            print("Falloff and heatmap", kind, lo.value(), hi.value(), file=log)
             assert rt.execute("$.modifiers[1].layerRadiusMM[1]") == 60
             steps.append("reach")
         except Exception:
@@ -399,6 +412,13 @@ def probe(log):
                 addKnot guide 1 #corner #line ([20,100,0]*mm)
                 updateShape guide
                 guide
+            )
+            if KIND == 6 then (
+                board.rotation = angleaxis 90 [0,0,1]
+                pat.layerWorld[1] = 1
+            ) else (
+                board.rotation = angleaxis 0 [0,0,1]
+                pat.layerWorld[1] = 0
             )
             pat.layerType[1] = KIND
             pat.layerNode[1] = source

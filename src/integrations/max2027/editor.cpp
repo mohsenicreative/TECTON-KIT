@@ -191,6 +191,11 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     auto* seed = number("Seed", 2147483647);
     auto* advanced = new QCheckBox("Edit falloff and seed");
     form->addRow(advanced);
+    auto* falloff = new QCheckBox("Drag falloff rings instead of radius");
+    falloff->setObjectName("armFalloff");
+    falloff->setToolTip("Drag the outer orange start or inner blue end ring. Shift snaps to 5%. At "
+                        "100% drag from the center.");
+    form->addRow(falloff);
     auto* low = number("Falloff start (%)", 99);
     auto* high = number("Falloff end (%)");
     auto* curve = combo("Curve", {"Linear", "Smooth", "Step"});
@@ -239,6 +244,25 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     bool applied = false;
     main->addWidget(buttons);
     bool loading = false;
+    auto sync = [&](const Row& r) {
+        if (!tool)
+            return;
+        Handle h{anchor, r.radius, 0, true};
+        h.world = r.world;
+        h.plane = r.projection == Projection::xyz ? 0 : int(r.projection);
+        h.center = h.coordinates(anchor);
+        h.low = r.low;
+        h.high = r.high;
+        h.falloff = falloff->isChecked() && r.kind != SourceKind::grid && h.low < h.high;
+        tool->sync(h);
+    };
+    QObject::connect(falloff, &QCheckBox::toggled, &dialog, [&](bool on) {
+        if (on)
+            advanced->setChecked(true);
+        int i = list->currentRow();
+        if (i >= 0 && i < int(draft.size()))
+            sync(draft[i]);
+    });
     QObject::connect(handle, &QPushButton::toggled, &dialog, [&](bool on) {
         tool.reset();
         if (!on)
@@ -260,16 +284,26 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
                 hint->setText("Choose a valid source before editing its radius.");
                 return;
             }
-            anchor = stack.surface.local(stack.rows.front().guides.front().a);
+            anchor = stack.rows.front().guides.front().a;
+            if (!r.world)
+                anchor = stack.surface.local(anchor);
         }
-        tool = scene.arm([radius](Handle h) { radius->setValue(h.radius); });
+        tool = scene.arm([radius, low, high](Handle h) {
+            if (h.falloff) {
+                low->setValue(h.low);
+                high->setValue(h.high);
+            } else
+                radius->setValue(h.radius);
+        });
         if (tool)
-            tool->sync({anchor, r.radius, 0, true});
+            sync(r);
         else
             handle->setChecked(false);
     });
-    QObject::connect(list, &QListWidget::currentRowChanged, &dialog,
-                     [&] { handle->setChecked(false); });
+    QObject::connect(list, &QListWidget::currentRowChanged, &dialog, [&] {
+        handle->setChecked(false);
+        falloff->setChecked(false);
+    });
     for (auto* field : {kind, projection, node, frame})
         QObject::connect(field, &QComboBox::currentIndexChanged, &dialog,
                          [&] { handle->setChecked(false); });
@@ -302,16 +336,19 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
             level->setEnabled(r.kind == SourceKind::uniform);
             bool period = r.kind == SourceKind::grid;
             bool supports =
-                scene.arm && !r.world && !scene.options.path.enabled &&
-                (r.projection == Projection::xy || r.projection == Projection::xyz) &&
+                scene.arm && (r.world || !scene.options.path.enabled) &&
                 (period ||
                  ((r.kind == SourceKind::pivot || r.kind == SourceKind::spline) && r.handle));
             form->setRowVisible(handle, supports);
-            handle->setText(period ? "Edit period in viewport" : "Edit radius in viewport");
+            form->setRowVisible(falloff, supports && !period);
+            handle->setToolTip(
+                r.world ? "Drag in the selected world plane. Shift snaps the radius to 10 mm."
+                        : "Drag in the selected surface plane. Shift snaps the radius to 10 mm.");
+            handle->setText(period ? "Edit period in viewport" : "Edit reach in viewport");
             if (!supports)
                 handle->setChecked(false);
             if (tool)
-                tool->sync({anchor, r.radius, 0, true});
+                sync(r);
             radius->setEnabled(r.kind == SourceKind::grid || r.kind >= SourceKind::spline);
             projection->setEnabled(r.kind == SourceKind::grid ||
                                    (r.kind >= SourceKind::image && r.kind != SourceKind::camera));

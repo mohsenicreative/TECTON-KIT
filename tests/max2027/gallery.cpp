@@ -53,6 +53,18 @@ int main(int argc, char** argv) {
     slope.options.depth_mm = 20;
     slope.options.gap_mm = 1;
     slope.options.thickness_mm = 2;
+    auto origin = slope.options;
+    origin.origin_u_mm = 50;
+    origin.origin_v_mm = 25;
+    auto fit = editor::layout_handle(slope, origin);
+    if (fit.center.z != 225 || fit.slopeU != .5 || fit.slopeV != 0)
+        return 95;
+    for (int axis = 0; axis < 3; ++axis) {
+        fit.plane = axis;
+        auto p = fit.restore(fit.coordinates({1, 2, 3}));
+        if (p.x != 1 || p.y != 2 || p.z != 3)
+            return 96;
+    }
     bool projected = false, cleared = false;
     slope.viewport = [&](const PatternGeometry* f) {
         if (!f) {
