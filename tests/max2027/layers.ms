@@ -28,6 +28,18 @@
     local moved=snapshotAsMesh patch
     format "Bitmap kept % generated % pages %\n" field.fieldSamplesReused field.panelsBuilt field.assemblyPagesReused
     if initial.numfaces!=12000 or moved.numfaces!=12000 or field.fieldSamplesReused<950 or field.panelsBuilt<1 or field.assemblyPagesReused<1 do throw "Bitmap incremental update"
+    -- Reject an unresolved file even if Max can supply a placeholder image.
+    local goodMap=field.layerMap[1]
+    field.layerMap[1]=bitmapTexture filename:(folder+"\\absent.png")
+    local broken=patch.max
+    if field.lastEvaluation!=-14 or field.lastLayerIssue!=1 do throw "Missing bitmap diagnostic"
+    field.layerMuted[1]=1
+    if (snapshotAsMesh patch).numfaces!=12000 or field.lastLayerIssue!=0 do throw "Mute unresolved bitmap"
+    field.layerMap[1]=goodMap
+    field.layerMuted[1]=0
+    local recovered=snapshotAsMesh patch
+    if recovered.numverts!=moved.numverts or field.lastLayerIssue!=0 do throw "Bitmap relink"
+    for v=1 to moved.numverts do if (getVert moved v)!=(getVert recovered v) do throw "Relink parity"
     field.panelCacheMB=0
     local reference=snapshotAsMesh patch
     if reference.numverts!=moved.numverts or patch.max.z/mm<20 do throw "Bitmap height"
@@ -45,6 +57,10 @@
     if room.max.z/mm <=20 or pat.layerMoveMM[1].z!=25 do throw "Editor output"
     max undo
     if pat.layerType[1]!=0 do throw "Editor undo"
+    max redo
+    if pat.layerType[1]!=3 or pat.layerMoveMM[1].z!=25 or room.max.z/mm<=20 do throw "Editor redo"
+    max undo
+    if pat.layerType[1]!=0 do throw "Editor undo again"
     pat.layerType[1]=1
     pat.layerScale[1]=[0,0,-50]
     format "Scaled % status %\n" (room.max.z/mm) pat.lastEvaluation
@@ -138,6 +154,24 @@
     local other = copy room
     other.modifiers[1].layerMuted[1]=1
     if abs (other.max.z/mm-25)>0.02 or abs (room.max.z/mm-12.5)>0.02 do throw "Clone"
+    -- Share one modifier between separate base objects. Alternate evaluation
+    -- order while the same world-space reference moves between them.
+    local leftBoard=rectangle name:"TK_Left" width:(80*mm) length:(60*mm)
+    local rightBoard=rectangle name:"TK_Right" width:(80*mm) length:(60*mm) pos:([500,0,0]*mm)
+    local driver=point name:"TK_Driver" pos:[0,0,0]
+    local shared=makePattern widthMM:80 depthMM:60 thicknessMM:10 gapMM:2
+    shared.layerType[1]=6
+    shared.layerNode[1]=driver
+    shared.layerRadiusMM[1]=100
+    shared.layerMoveMM[1]=[0,0,30]
+    addModifier leftBoard shared
+    addModifier rightBoard shared
+    if leftBoard.modifiers[1]!=rightBoard.modifiers[1] do throw "Expected shared modifier"
+    animate on (at time 10f (driver.pos=[500,0,0]*mm))
+    for pass=1 to 20 do (
+        at time 10f (if abs(rightBoard.max.z/mm-40)>0.02 or abs(leftBoard.max.z/mm-10)>0.02 do throw "Instance end")
+        at time 0f (if abs(leftBoard.max.z/mm-40)>0.02 or abs(rightBoard.max.z/mm-10)>0.02 do throw "Instance start")
+    )
     if not (saveMaxFile (folder+"\\layers.max") quiet:true) do throw "Save"
     format "TECTON_PASS layers z=%\n" (room.max.z/mm)
 )

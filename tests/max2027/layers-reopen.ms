@@ -12,9 +12,18 @@
     local pat = room.modifiers[1]
     local mm = units.decodeValue "1mm"
     if abs (room.max.z/mm-12.5)>0.02 or pat.layerMap[3]==undefined or pat.layerNode[2]!=(getNodeByName "TK_Pivot") do throw "Stack reload"
-    delete pat.layerNode[5]
+    local leftBoard=getNodeByName "TK_Left"
+    local rightBoard=getNodeByName "TK_Right"
+    if leftBoard.modifiers[1]!=rightBoard.modifiers[1] do throw "Instance reload"
+    at time 10f (if abs(leftBoard.max.z/mm-10)>0.02 or abs(rightBoard.max.z/mm-40)>0.02 do throw "Animation reload")
+    undo "Remove camera" on (delete pat.layerNode[5])
     local bad = room.max
-    if pat.lastEvaluation != -14 do throw "Deleted camera"
+    if pat.lastEvaluation != -14 or pat.lastLayerIssue!=5 do throw "Deleted camera"
+    max undo
+    if abs(room.max.z/mm-12.5)>0.02 or pat.lastLayerIssue!=0 do throw "Undo deletion"
+    max redo
+    bad=room.max
+    if pat.lastEvaluation != -14 or pat.lastLayerIssue!=5 do throw "Redo deletion"
     pat.layerMuted[5]=1
     if abs (room.max.z/mm-10)>0.02 do throw "Mute missing"
     format "TECTON_PASS layers-reopen z=%\n" (room.max.z/mm)
