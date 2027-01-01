@@ -9,199 +9,221 @@
 #include "metadata.rcinc"
 STRINGTABLE
 BEGIN
-    IDS_TITLE "Panel Pattern"
-    IDS_CONFORM "Mesh conformance"
-    IDS_PERF "Performance and instances"
-    IDS_OPENINGS "Architectural openings"
-    IDS_PATH "Spline path"
+    IDS_TITLE "Pattern & Size"
+    IDS_CONFORM "Mesh Fitting"
+    IDS_PERF "Viewport & Performance"
+    IDS_OPENINGS "Openings & Cutouts"
+    IDS_PATH "Placement"
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
     IDS_THICK "Thickness (mm)"
-    IDS_GAP "Gap (mm)"
+    IDS_GAP "Joint (mm)"
     IDS_STAGGER "Stagger alternate rows"
     IDS_U "Origin U (mm)"
     IDS_V "Origin V (mm)"
-    IDS_CUT "Min cut (mm)"
+    IDS_CUT "Min Piece (mm)"
     IDS_STATUS "Last evaluation"
     IDS_PATTERN "Pattern"
     IDS_SEED "Seed"
     IDS_DENSITY "Density (%)"
-    IDS_VARIATION "Height var (%)"
+    IDS_VARIATION "Height Var. (%)"
     IDS_PLANE "Local plane"
-    IDS_DISTRIBUTION "Distribution"
-    IDS_LAYERS "Distribution layers"
-    IDS_EDGES "Edge finishing"
-    IDS_MOTIF "Motif data"
-    IDS_SURFACE "UV and materials"
+    IDS_DISTRIBUTION "Distribution & Influences"
+    IDS_LAYERS "Influence Layers"
+    IDS_EDGES "Edges & Shading"
+    IDS_MOTIF "Repeat Unit Data"
+    IDS_SURFACE "UVs & Materials"
     IDS_REPEAT "Pattern repeat"
     IDS_ANGLE "Pattern angle (degrees)"
+    IDS_LAYOUT "Layout & Joints"
+    IDS_DIAGNOSTICS "Diagnostics"
+    IDS_OUTPUT "Output"
 END
-ID_PANEL DIALOGEX 0, 0, 116, 265
+ID_PATH DIALOGEX 0, 0, 116, 152
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    LTEXT "Placement", PLACE_MODE, 4, 3, 108, 11
+    LTEXT "Plane", -1, 4, 16, 23, 10
+    CONTROL "XY", XY_RADIO, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 28, 15, 27, 11
+    CONTROL "YZ", YZ_RADIO, "Button", BS_AUTORADIOBUTTON, 57, 15, 27, 11
+    CONTROL "ZX", ZX_RADIO, "Button", BS_AUTORADIOBUTTON, 86, 15, 27, 11
+    CONTROL "Fill Outline", PLACE_FILL, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_GROUP | WS_TABSTOP, 3, 30, 54, 16
+    CONTROL "Follow Path", PATH_ON, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 59, 30, 54, 16
+    CONTROL "Project onto Mesh", CONF_ON, "Button", BS_RADIOBUTTON | BS_PUSHLIKE | WS_TABSTOP, 3, 48, 110, 16
+    LTEXT "", PLACE_HINT, 3, 67, 110, 22
+    RTEXT "Tolerance (mm)", RES_LABEL, 1, 70, 58, 9
+    CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 68, 42, 11
+    CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 68, 8, 11
+    PUSHBUTTON "Path && Corners...", PATH_EDIT, 3, 90, 110, 16
+    CONTROL "Pick Target Mesh", CONF_TARGET, "CustButton", WS_TABSTOP, 3, 69, 79, 15
+    PUSHBUTTON "Clear", CONF_CLEAR, 84, 69, 29, 15
+    CONTROL "Selected Faces Only", CONF_SELECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 91, 108, 12
+    LTEXT "Waiting for spline or mesh input.", STATUS_TEXT, 4, 113, 108, 35
+END
+ID_PANEL DIALOGEX 0, 0, 116, 121
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
     LTEXT "Pattern", -1, 4, 6, 35, 10
     RTEXT "Aligned", CURRENT_PATTERN, 39, 6, 73, 10
-    PUSHBUTTON "Browse patterns...", CHOOSE_PATTERN, 4, 19, 108, 15
+    PUSHBUTTON "Built-in Patterns...", CHOOSE_PATTERN, 4, 19, 108, 15
     RTEXT "Angle (deg)", -1, 1, 40, 58, 9
     CONTROL "", ANGLE_EDIT, "CustEdit", WS_TABSTOP, 62, 38, 42, 11
     CONTROL "", ANGLE_SPIN, "SpinnerControl", 0, 105, 38, 8, 11
-    LTEXT "Plane", -1, 4, 54, 23, 10
-    CONTROL "XY", XY_RADIO, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 28, 53, 27, 11
-    CONTROL "YZ", YZ_RADIO, "Button", BS_AUTORADIOBUTTON, 57, 53, 27, 11
-    CONTROL "ZX", ZX_RADIO, "Button", BS_AUTORADIOBUTTON, 86, 53, 27, 11
-    RTEXT "Width (mm)", -1, 1, 71, 58, 9
-    CONTROL "", WIDTH_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 69, 42, 11
-    CONTROL "", WIDTH_SPIN, "SpinnerControl", 0, 105, 69, 8, 11
-    RTEXT "Depth (mm)", -1, 1, 86, 58, 9
-    CONTROL "", DEPTH_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 84, 42, 11
-    CONTROL "", DEPTH_SPIN, "SpinnerControl", 0, 105, 84, 8, 11
-    RTEXT "Thickness (mm)", -1, 1, 101, 58, 9
-    CONTROL "", THICK_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 99, 42, 11
-    CONTROL "", THICK_SPIN, "SpinnerControl", 0, 105, 99, 8, 11
-    RTEXT "Gap (mm)", -1, 1, 116, 58, 9
-    CONTROL "", GAP_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 114, 42, 11
-    CONTROL "", GAP_SPIN, "SpinnerControl", 0, 105, 114, 8, 11
-    RTEXT "Origin U (mm)", -1, 1, 131, 58, 9
-    CONTROL "", U_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 129, 42, 11
-    CONTROL "", U_SPIN, "SpinnerControl", 0, 105, 129, 8, 11
-    RTEXT "Origin V (mm)", -1, 1, 146, 58, 9
-    CONTROL "", V_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 144, 42, 11
-    CONTROL "", V_SPIN, "SpinnerControl", 0, 105, 144, 8, 11
-    RTEXT "Min cut (mm)", -1, 1, 161, 58, 9
-    CONTROL "", CUT_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 159, 42, 11
-    CONTROL "", CUT_SPIN, "SpinnerControl", 0, 105, 159, 8, 11
-    PUSHBUTTON "Repeat and clipping...", EDIT_REPEAT, 4, 174, 108, 15
-    PUSHBUTTON "Motif designer...", EDIT_MOTIF, 4, 193, 108, 15
-    CONTROL "Draft viewport", DRAFT_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 212, 108, 12
-    LTEXT "Waiting for the shape.", STATUS_TEXT, 4, 229, 108, 35
+    RTEXT "Width (mm)", -1, 1, 56, 58, 9
+    CONTROL "", WIDTH_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 54, 42, 11
+    CONTROL "", WIDTH_SPIN, "SpinnerControl", 0, 105, 54, 8, 11
+    RTEXT "Depth (mm)", DEPTH_LABEL, 1, 71, 58, 9
+    CONTROL "", DEPTH_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 69, 42, 11
+    CONTROL "", DEPTH_SPIN, "SpinnerControl", 0, 105, 69, 8, 11
+    RTEXT "Thickness (mm)", -1, 1, 86, 58, 9
+    CONTROL "", THICK_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 84, 42, 11
+    CONTROL "", THICK_SPIN, "SpinnerControl", 0, 105, 84, 8, 11
+    PUSHBUTTON "Pattern Editor...", EDIT_MOTIF, 4, 100, 108, 15
 END
-ID_DISTRIBUTION DIALOGEX 0, 0, 116, 172
+ID_LAYOUT DIALOGEX 0, 0, 116, 104
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    CONTROL "Check 3D conflicts", CHECK_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 98, 108, 11
-    RTEXT "Clearance mm", -1, 1, 113, 58, 9
-    CONTROL "", CLEAR_EDIT, "CustEdit", WS_TABSTOP, 62, 111, 42, 11
-    CONTROL "", CLEAR_SPIN, "SpinnerControl", 0, 105, 111, 8, 11
-    RTEXT "Min vol. cm3", -1, 1, 127, 58, 9
-    CONTROL "", VOLUME_EDIT, "CustEdit", WS_TABSTOP, 62, 125, 42, 11
-    CONTROL "", VOLUME_SPIN, "SpinnerControl", 0, 105, 125, 8, 11
-    CONTROL "Check in background", BG_CHECKS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 155, 110, 11
-    CONTROL "Remove conflicts + small", RESOLVE_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 141, 110, 11
-    RTEXT "Guide slot", -1, 1, 73, 58, 9
-    CONTROL "", GUIDE_EDIT, "CustEdit", WS_TABSTOP, 62, 71, 42, 11
-    CONTROL "", GUIDE_SPIN, "SpinnerControl", 0, 105, 71, 8, 11
-    LTEXT "0 off   /   1-16 layer number", -1, 4, 85, 109, 10
-    PUSHBUTTON "Edit layers...", EDIT_LAYERS, 3, 51, 110, 16
+    RTEXT "Joint (mm)", -1, 1, 6, 58, 9
+    CONTROL "", GAP_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 4, 42, 11
+    CONTROL "", GAP_SPIN, "SpinnerControl", 0, 105, 4, 8, 11
+    RTEXT "Origin U (mm)", -1, 1, 21, 58, 9
+    CONTROL "", U_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 19, 42, 11
+    CONTROL "", U_SPIN, "SpinnerControl", 0, 105, 19, 8, 11
+    RTEXT "Origin V (mm)", -1, 1, 36, 58, 9
+    CONTROL "", V_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 34, 42, 11
+    CONTROL "", V_SPIN, "SpinnerControl", 0, 105, 34, 8, 11
+    RTEXT "Min Piece (mm)", -1, 1, 51, 58, 9
+    CONTROL "", CUT_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 49, 42, 11
+    CONTROL "", CUT_SPIN, "SpinnerControl", 0, 105, 49, 8, 11
+    PUSHBUTTON "Repeat && Clipping...", EDIT_REPEAT, 4, 64, 108, 15
+    LTEXT "Smaller pieces are removed after cutting.", -1, 4, 82, 108, 20
+END
+ID_DISTRIBUTION DIALOGEX 0, 0, 116, 100
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
     RTEXT "Density (%)", -1, 1, 6, 58, 9
     CONTROL "", DENSITY_EDIT, "CustEdit", WS_TABSTOP, 62, 4, 42, 11
     CONTROL "", DENSITY_SPIN, "SpinnerControl", 0, 105, 4, 8, 11
-    RTEXT "Height var (%)", -1, 1, 21, 58, 9
+    RTEXT "Height Var. (%)", -1, 1, 21, 58, 9
     CONTROL "", VAR_EDIT, "CustEdit", WS_TABSTOP, 62, 19, 42, 11
     CONTROL "", VAR_SPIN, "SpinnerControl", 0, 105, 19, 8, 11
     RTEXT "Seed", -1, 1, 36, 58, 9
     CONTROL "", SEED_EDIT, "CustEdit", WS_TABSTOP, 62, 34, 42, 11
     CONTROL "", SEED_SPIN, "SpinnerControl", 0, 105, 34, 8, 11
+    RTEXT "Preview Layer", -1, 1, 73, 58, 9
+    CONTROL "", GUIDE_EDIT, "CustEdit", WS_TABSTOP, 62, 71, 42, 11
+    CONTROL "", GUIDE_SPIN, "SpinnerControl", 0, 105, 71, 8, 11
+    LTEXT "0 = Off, 1-16 = layer number", -1, 4, 85, 109, 10
+    PUSHBUTTON "Influence Layers...", EDIT_LAYERS, 3, 51, 110, 16
 END
-ID_SURFACE DIALOGEX 0, 0, 116, 22
+ID_CONFORM DIALOGEX 0, 0, 116, 230
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    PUSHBUTTON "Edit UV and materials...", EDIT_SURFACE, 3, 3, 110, 15
-END
-ID_PATH DIALOGEX 0, 0, 116, 61
-STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
-FONT 8, "Microsoft Sans Serif"
-BEGIN
-    CONTROL "Follow spline", PATH_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 3, 108, 12
-    RTEXT "Tolerance (mm)", -1, 1, 21, 58, 9
-    CONTROL "", RES_EDIT, "CustEdit", WS_TABSTOP, 62, 19, 42, 11
-    CONTROL "", RES_SPIN, "SpinnerControl", 0, 105, 19, 8, 11
-    PUSHBUTTON "Edit path and corners...", PATH_EDIT, 3, 36, 110, 16
+    CONTROL "Rigid", CONF_RIGID, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 4, 4, 38, 11
+    CONTROL "Bend to Surface", CONF_DEFORM, "Button", BS_AUTORADIOBUTTON, 43, 4, 70, 11
+    CONTROL "Align to normals", CONF_ALIGN, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 4, 19, 108, 11
+    CONTROL "Smooth normals", CONF_SMOOTH, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 32, 108, 11
+    RTEXT "Reach (mm)", -1, 1, 49, 58, 9
+    CONTROL "", CONF_DIST, "CustEdit", WS_TABSTOP, 62, 47, 42, 11
+    CONTROL "", CONF_DSPIN, "SpinnerControl", 0, 105, 47, 8, 11
+    RTEXT "Offset (mm)", -1, 1, 64, 58, 9
+    CONTROL "", CONF_OFFSET, "CustEdit", WS_TABSTOP, 62, 62, 42, 11
+    CONTROL "", CONF_OSPIN, "SpinnerControl", 0, 105, 62, 8, 11
+    RTEXT "Subdivisions", -1, 1, 79, 58, 9
+    CONTROL "", CONF_STEPS, "CustEdit", WS_TABSTOP, 62, 77, 42, 11
+    CONTROL "", CONF_SSPIN, "SpinnerControl", 0, 105, 77, 8, 11
+    CONTROL "Adaptive subdivision", CONF_ADAPT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 92, 108, 11
+    RTEXT "Deviation (mm)", -1, 1, 108, 58, 9
+    CONTROL "", CONF_TOL, "CustEdit", WS_TABSTOP, 62, 106, 42, 11
+    CONTROL "", CONF_TSPIN, "SpinnerControl", 0, 105, 106, 8, 11
+    CONTROL "Clip to target edges", CONF_EXACT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 121, 108, 11
+    CONTROL "Preserve surface joints", CONF_JOINT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 134, 108, 11
+    CONTROL "Show projection guides", CONF_GUIDES, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 147, 108, 11
+    LTEXT "Choose Project onto Mesh or apply to mesh faces.", CONF_STATUS, 4, 162, 108, 65
 END
 ID_OPENINGS DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    PUSHBUTTON "Doors, windows and cuts...", EDIT_OPENINGS, 3, 3, 110, 15
+    PUSHBUTTON "Openings && Cutouts...", EDIT_OPENINGS, 3, 3, 110, 15
 END
 ID_EDGES DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    PUSHBUTTON "Edit edges and normals...", EDIT_EDGES, 3, 3, 110, 15
+    PUSHBUTTON "Edges && Shading...", EDIT_EDGES, 3, 3, 110, 15
 END
-
-ID_CONFORM DIALOGEX 0, 0, 116, 276
+ID_SURFACE DIALOGEX 0, 0, 116, 22
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    CONTROL "Project onto mesh", CONF_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 3, 108, 12
-    CONTROL "Pick target", CONF_TARGET, "CustButton", WS_TABSTOP, 3, 18, 79, 15
-    PUSHBUTTON "Clear", CONF_CLEAR, 84, 18, 29, 15
-    CONTROL "Selected faces only", CONF_SELECT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 36, 108, 12
-    CONTROL "Rigid", CONF_RIGID, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 4, 51, 45, 11
-    CONTROL "Deform", CONF_DEFORM, "Button", BS_AUTORADIOBUTTON, 54, 51, 59, 11
-    CONTROL "Align to normals", CONF_ALIGN, "Button", BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP, 4, 66, 108, 11
-    CONTROL "Smooth normals", CONF_SMOOTH, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 79, 108, 11
-    RTEXT "Reach (mm)", -1, 1, 96, 58, 9
-    CONTROL "", CONF_DIST, "CustEdit", WS_TABSTOP, 62, 94, 42, 11
-    CONTROL "", CONF_DSPIN, "SpinnerControl", 0, 105, 94, 8, 11
-    RTEXT "Offset (mm)", -1, 1, 111, 58, 9
-    CONTROL "", CONF_OFFSET, "CustEdit", WS_TABSTOP, 62, 109, 42, 11
-    CONTROL "", CONF_OSPIN, "SpinnerControl", 0, 105, 109, 8, 11
-    RTEXT "Subdivisions", -1, 1, 126, 58, 9
-    CONTROL "", CONF_STEPS, "CustEdit", WS_TABSTOP, 62, 124, 42, 11
-    CONTROL "", CONF_SSPIN, "SpinnerControl", 0, 105, 124, 8, 11
-    CONTROL "Adaptive subdivision", CONF_ADAPT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 139, 108, 11
-    RTEXT "Error (mm)", -1, 1, 155, 58, 9
-    CONTROL "", CONF_TOL, "CustEdit", WS_TABSTOP, 62, 153, 42, 11
-    CONTROL "", CONF_TSPIN, "SpinnerControl", 0, 105, 153, 8, 11
-    CONTROL "Clip to target edges", CONF_EXACT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 168, 108, 11
-    CONTROL "Preserve surface joints", CONF_JOINT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 181, 108, 11
-    CONTROL "Show projection guides", CONF_GUIDES, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 194, 108, 11
-    LTEXT "Pick a mesh and enable projection.", CONF_STATUS, 4, 209, 108, 65
+    PUSHBUTTON "UVs && Materials...", EDIT_SURFACE, 3, 3, 110, 15
 END
-
-ID_PERF DIALOGEX 0, 0, 116, 425
+ID_DIAGNOSTICS DIALOGEX 0, 0, 116, 127
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
-    LTEXT "Viewport detail", -1, 4, 4, 108, 10
-    CONTROL "Full", VIEW_FULL, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 3, 17, 30, 11
-    CONTROL "Auto", VIEW_AUTO, "Button", BS_AUTORADIOBUTTON, 36, 17, 34, 11
-    CONTROL "Boxes", VIEW_BOX, "Button", BS_AUTORADIOBUTTON, 73, 17, 41, 11
-    CONTROL "Progressive", VIEW_PROGRESS, "Button", BS_AUTORADIOBUTTON, 3, 30, 55, 11
-    CONTROL "Nitrous", VIEW_NITROUS, "Button", BS_AUTORADIOBUTTON, 63, 30, 50, 11
-    RTEXT "Box / sample limit", -1, 1, 46, 58, 9
-    CONTROL "", PROXY_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 44, 42, 11
-    CONTROL "", PROXY_SPIN, "SpinnerControl", 0, 105, 44, 8, 11
-    RTEXT "LOD below (px)", -1, 1, 62, 58, 9
-    CONTROL "", LOD_EDIT, "CustEdit", WS_TABSTOP, 62, 60, 42, 11
-    CONTROL "", LOD_SPIN, "SpinnerControl", 0, 105, 60, 8, 11
-    LTEXT "Nitrous uses mesh instances at mid range and distant boxes.", -1, 4,75,108,21
-    CONTROL "Background refinement", BG_CHECK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP,4,97,110,11
-    LTEXT "Progressive spline layouts", -1, 4,110,108,10
-    RTEXT "Workers", -1, 1, 122, 58, 9
-    CONTROL "", WORK_EDIT, "CustEdit", WS_TABSTOP, 62, 120, 42, 11
-    CONTROL "", WORK_SPIN, "SpinnerControl", 0, 105, 120, 8, 11
-    LTEXT "0 = Auto (reserves 1 thread)", -1, 4, 136, 110, 11
-    CONTROL "Maximum Performance", PERF_MAX, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 149, 110, 12
-    LTEXT "Save first! Maximum can use all CPU threads and make Max unresponsive.", -1, 5, 163, 106, 32
-    RTEXT "Panel cache MB", -1, 1, 199, 58, 9
-    CONTROL "", CACHE_EDIT, "CustEdit", WS_TABSTOP, 62, 197, 42, 11
-    CONTROL "", CACHE_SPIN, "SpinnerControl", 0, 105, 197, 8, 11
-    CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 213, 110, 11
-    LTEXT "Hold Esc to cancel an edit.", -1, 4, 228, 110, 10
-    PUSHBUTTON "Clear caches", PERF_CLEAR, 3, 241, 110, 15
-    RTEXT "GPU detail MB", -1, 1, 262, 58, 9
-    CONTROL "", DETAIL_EDIT, "CustEdit", WS_TABSTOP, 62, 260, 42, 11
-    CONTROL "", DETAIL_SPIN, "SpinnerControl", 0, 105, 260, 8, 11
-    LTEXT "0 = native mesh and boxes", -1, 4, 276, 108, 11
-    LTEXT "", PERF_STATUS, 4, 293, 108, 42
-    LTEXT "", PROFILE_TIMES, 4, 336, 108, 22
-    CONTROL "Profile wire GPU ticks", PROFILE_GPU, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 360, 108, 12
-    PUSHBUTTON "Bake instances...", PERF_BAKE, 3, 377, 110, 16
-    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 397, 108, 23
+    CONTROL "Check 3D Overlaps", CHECK_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 4, 108, 11
+    RTEXT "Clearance (mm)", -1, 1, 19, 58, 9
+    CONTROL "", CLEAR_EDIT, "CustEdit", WS_TABSTOP, 62, 17, 42, 11
+    CONTROL "", CLEAR_SPIN, "SpinnerControl", 0, 105, 17, 8, 11
+    RTEXT "Min Vol. (cm3)", -1, 1, 33, 58, 9
+    CONTROL "", VOLUME_EDIT, "CustEdit", WS_TABSTOP, 62, 31, 42, 11
+    CONTROL "", VOLUME_SPIN, "SpinnerControl", 0, 105, 31, 8, 11
+    CONTROL "Check in Background", BG_CHECKS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 61, 110, 11
+    CONTROL "Remove Overlaps + Small", RESOLVE_PANELS, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 47, 110, 11
+    LTEXT "Cleanup runs synchronously.", -1, 4, 76, 108, 19
+    LTEXT "", DIAG_TEXT, 4, 95, 108, 30
+END
+ID_PERF DIALOGEX 0, 0, 116, 393
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    CONTROL "Draft Preview", DRAFT_ON, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 3, 108, 12
+    LTEXT "Viewport detail", -1, 4, 20, 108, 10
+    CONTROL "Full", VIEW_FULL, "Button", BS_AUTORADIOBUTTON | WS_GROUP, 3, 33, 30, 11
+    CONTROL "Auto", VIEW_AUTO, "Button", BS_AUTORADIOBUTTON, 36, 33, 34, 11
+    CONTROL "Boxes", VIEW_BOX, "Button", BS_AUTORADIOBUTTON, 73, 33, 41, 11
+    CONTROL "Progressive", VIEW_PROGRESS, "Button", BS_AUTORADIOBUTTON, 3, 46, 55, 11
+    CONTROL "Nitrous", VIEW_NITROUS, "Button", BS_AUTORADIOBUTTON, 63, 46, 50, 11
+    RTEXT "Sample Limit", PROXY_LABEL, 1, 62, 58, 9
+    CONTROL "", PROXY_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 60, 42, 11
+    CONTROL "", PROXY_SPIN, "SpinnerControl", 0, 105, 60, 8, 11
+    RTEXT "LOD Limit (px)", -1, 1, 78, 58, 9
+    CONTROL "", LOD_EDIT, "CustEdit", WS_TABSTOP, 62, 76, 42, 11
+    CONTROL "", LOD_SPIN, "SpinnerControl", 0, 105, 76, 8, 11
+    LTEXT "Nitrous uses mesh instances at mid range and distant boxes.", -1, 4,91,108,21
+    CONTROL "Background refinement", BG_CHECK, "Button", BS_AUTOCHECKBOX | WS_TABSTOP,4,113,110,11
+    LTEXT "Progressive spline layouts", -1, 4,126,108,10
+    RTEXT "CPU Threads", -1, 1, 138, 58, 9
+    CONTROL "", WORK_EDIT, "CustEdit", WS_TABSTOP, 62, 136, 42, 11
+    CONTROL "", WORK_SPIN, "SpinnerControl", 0, 105, 136, 8, 11
+    LTEXT "0 = Auto (reserves 1 thread)", -1, 4, 152, 110, 11
+    CONTROL "Maximum Performance", PERF_MAX, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 165, 110, 12
+    LTEXT "Save first! Maximum can use all CPU threads and make Max unresponsive.", -1, 5, 179, 106, 32
+    RTEXT "Panel cache MB", -1, 1, 215, 58, 9
+    CONTROL "", CACHE_EDIT, "CustEdit", WS_TABSTOP, 62, 213, 42, 11
+    CONTROL "", CACHE_SPIN, "SpinnerControl", 0, 105, 213, 8, 11
+    CONTROL "Pause viewport generation", PERF_PAUSE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 229, 110, 11
+    LTEXT "Hold Esc to cancel an edit.", -1, 4, 244, 110, 10
+    PUSHBUTTON "Clear Caches", PERF_CLEAR, 3, 257, 110, 15
+    RTEXT "GPU Cache MB", -1, 1, 278, 58, 9
+    CONTROL "", DETAIL_EDIT, "CustEdit", WS_TABSTOP, 62, 276, 42, 11
+    CONTROL "", DETAIL_SPIN, "SpinnerControl", 0, 105, 276, 8, 11
+    LTEXT "0 = native mesh and boxes", -1, 4, 292, 108, 11
+    LTEXT "", PERF_STATUS, 4, 309, 108, 42
+    LTEXT "", PROFILE_TIMES, 4, 352, 108, 22
+    CONTROL "Profile GPU Wire Time", PROFILE_GPU, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 4, 376, 108, 12
+END
+ID_OUTPUT DIALOGEX 0, 0, 116, 52
+STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
+FONT 8, "Microsoft Sans Serif"
+BEGIN
+    PUSHBUTTON "Bake Instances...", PERF_BAKE, 3, 4, 110, 16
+    LTEXT "Adds full-detail scene nodes. Original stays in place.", -1, 4, 24, 108, 23
 END

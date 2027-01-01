@@ -15,7 +15,7 @@ BEGIN
     IDS_WIDTH "Width (mm)"
     IDS_DEPTH "Depth (mm)"
     IDS_THICK "Thickness (mm)"
-    IDS_GAP "Gap (mm)"
+    IDS_GAP "Joint (mm)"
 END
 
 ID_PANEL DIALOGEX 0, 0, 116, 98
@@ -37,7 +37,7 @@ BEGIN
     RTEXT "Thickness (mm)", -1, 1, 67, 58, 9
     CONTROL "", THICK_EDIT, "CustEdit", WS_TABSTOP, 62, 65, 42, 11
     CONTROL "", THICK_SPIN, "SpinnerControl", 0, 105, 65, 8, 11
-    RTEXT "Gap (mm)", -1, 1, 82, 58, 9
+    RTEXT "Joint (mm)", -1, 1, 82, 58, 9
     CONTROL "", GAP_EDIT, "CustEdit", WS_TABSTOP, 62, 80, 42, 11
     CONTROL "", GAP_SPIN, "SpinnerControl", 0, 105, 80, 8, 11
 END

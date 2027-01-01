@@ -258,18 +258,21 @@ class Descriptor final : public ClassDesc2 {
 Descriptor descriptor;
 // clang-format off
 ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
-    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,20,0,8,
-    0,ID_PANEL,IDS_TITLE,0,0,&dialog,
-    1,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,0,&dialog,
-    2,ID_EDGES,IDS_EDGES,0,0,&dialog,
-    3,ID_SURFACE,IDS_SURFACE,0,0,&dialog,
-    4,ID_PATH,IDS_PATH,0,0,&dialog,
-    5,ID_OPENINGS,IDS_OPENINGS,0,0,&dialog,
-    6,ID_CONFORM,IDS_CONFORM,0,0,&dialog,
-    7,ID_PERF,IDS_PERF,0,0,&dialog,
-    workerCount,L"workerCount",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,4096,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,WORK_EDIT,WORK_SPIN,1.f,p_end,
-    lodPixels,L"lodPixels",TYPE_INT,0,IDS_PERF,p_default,320,p_range,16,4096,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,LOD_EDIT,LOD_SPIN,1.f,p_end,
-    background,L"backgroundRefinement",TYPE_BOOL,0,IDS_PERF,p_default,TRUE,p_ui,7,TYPE_SINGLECHECKBOX,BG_CHECK,p_end,
+    P_AUTO_CONSTRUCT | P_AUTO_UI | P_VERSION | P_MULTIMAP,20,0,11,
+    0,ID_PATH,IDS_PATH,0,0,&dialog,
+    1,ID_PANEL,IDS_TITLE,0,0,&dialog,
+    2,ID_LAYOUT,IDS_LAYOUT,0,APPENDROLL_CLOSED,&dialog,
+    3,ID_DISTRIBUTION,IDS_DISTRIBUTION,0,APPENDROLL_CLOSED,&dialog,
+    4,ID_CONFORM,IDS_CONFORM,0,APPENDROLL_CLOSED,&dialog,
+    5,ID_OPENINGS,IDS_OPENINGS,0,APPENDROLL_CLOSED,&dialog,
+    6,ID_EDGES,IDS_EDGES,0,APPENDROLL_CLOSED,&dialog,
+    7,ID_SURFACE,IDS_SURFACE,0,APPENDROLL_CLOSED,&dialog,
+    8,ID_DIAGNOSTICS,IDS_DIAGNOSTICS,0,APPENDROLL_CLOSED,&dialog,
+    9,ID_PERF,IDS_PERF,0,APPENDROLL_CLOSED,&dialog,
+    10,ID_OUTPUT,IDS_OUTPUT,0,APPENDROLL_CLOSED,&dialog,
+    workerCount,L"workerCount",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,4096,p_ui,9,TYPE_SPINNER,EDITTYPE_INT,WORK_EDIT,WORK_SPIN,1.f,p_end,
+    lodPixels,L"lodPixels",TYPE_INT,0,IDS_PERF,p_default,320,p_range,16,4096,p_ui,9,TYPE_SPINNER,EDITTYPE_INT,LOD_EDIT,LOD_SPIN,1.f,p_end,
+    background,L"backgroundRefinement",TYPE_BOOL,0,IDS_PERF,p_default,TRUE,p_ui,9,TYPE_SINGLECHECKBOX,BG_CHECK,p_end,
     asyncState,L"refinementState",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     wireCount,L"previewSegments",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     residentCount,L"uploadedSegments",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -311,18 +314,18 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     stat_totalConversion,L"totalConversionKB",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_faces,L"reusedFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_generationUS,L"generationUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
-    profileGPU,L"profileGPU",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PROFILE_GPU,p_end,
+    profileGPU,L"profileGPU",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,9,TYPE_SINGLECHECKBOX,PROFILE_GPU,p_end,
     stat_ticks,L"wireGPUTicks",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_samples,L"wireGPUSamples",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     stat_conversionUS,L"conversionUS",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
-    detailBudget,L"detailCacheMB",TYPE_INT,0,IDS_PERF,p_default,32,p_range,0,256,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,DETAIL_EDIT,DETAIL_SPIN,1.f,p_end,
+    detailBudget,L"detailCacheMB",TYPE_INT,0,IDS_PERF,p_default,32,p_range,0,256,p_ui,9,TYPE_SPINNER,EDITTYPE_INT,DETAIL_EDIT,DETAIL_SPIN,1.f,p_end,
     instanceCount,L"previewInstances",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     drawCount,L"previewDraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
-    maximumPerformance,L"maximumPerformance",TYPE_BOOL,P_TRANSIENT|P_RESET_DEFAULT,IDS_PERF,p_accessor,&accessor,p_ui,7,TYPE_SINGLECHECKBOX,PERF_MAX,p_end,
-    panelCacheMB,L"panelCacheMB",TYPE_INT,0,IDS_PERF,p_default,16,p_range,0,128,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,CACHE_EDIT,CACHE_SPIN,1.f,p_end,
-    viewportQuality,L"viewportQuality",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,4,p_ui,7,TYPE_RADIO,5,VIEW_FULL,VIEW_AUTO,VIEW_BOX,VIEW_PROGRESS,VIEW_NITROUS,p_vals,0,1,2,3,4,p_end,
-    proxyLimit,L"proxyLimit",TYPE_INT,0,IDS_PERF,p_default,1000,p_range,1,20000,p_ui,7,TYPE_SPINNER,EDITTYPE_INT,PROXY_EDIT,PROXY_SPIN,1.f,p_end,
-    pauseGeneration,L"pauseGeneration",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,7,TYPE_SINGLECHECKBOX,PERF_PAUSE,p_end,
+    maximumPerformance,L"maximumPerformance",TYPE_BOOL,P_TRANSIENT|P_RESET_DEFAULT,IDS_PERF,p_accessor,&accessor,p_ui,9,TYPE_SINGLECHECKBOX,PERF_MAX,p_end,
+    panelCacheMB,L"panelCacheMB",TYPE_INT,0,IDS_PERF,p_default,16,p_range,0,128,p_ui,9,TYPE_SPINNER,EDITTYPE_INT,CACHE_EDIT,CACHE_SPIN,1.f,p_end,
+    viewportQuality,L"viewportQuality",TYPE_INT,0,IDS_PERF,p_default,0,p_range,0,4,p_ui,9,TYPE_RADIO,5,VIEW_FULL,VIEW_AUTO,VIEW_BOX,VIEW_PROGRESS,VIEW_NITROUS,p_vals,0,1,2,3,4,p_end,
+    proxyLimit,L"proxyLimit",TYPE_INT,0,IDS_PERF,p_default,1000,p_range,1,20000,p_ui,9,TYPE_SPINNER,EDITTYPE_INT,PROXY_EDIT,PROXY_SPIN,1.f,p_end,
+    pauseGeneration,L"pauseGeneration",TYPE_BOOL,0,IDS_PERF,p_default,FALSE,p_ui,9,TYPE_SINGLECHECKBOX,PERF_PAUSE,p_end,
     usedWorkers,L"lastWorkerCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     panelsBuilt,L"panelsBuilt",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     panelsReused,L"panelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
@@ -330,27 +333,27 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     displayDetail,L"lastPreviewDetail",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_PERF,p_accessor,&accessor,p_end,
     width,L"widthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_WIDTH,
         p_default,600.0f,p_range,1.0f,10000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
+        p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,WIDTH_EDIT,WIDTH_SPIN,SPIN_AUTOSCALE,p_end,
     depth,L"depthMM",TYPE_FLOAT,P_ANIMATABLE,IDS_DEPTH,
         p_default,300.0f,p_range,1.0f,10000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,DEPTH_EDIT,DEPTH_SPIN,SPIN_AUTOSCALE,p_end,
+        p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,DEPTH_EDIT,DEPTH_SPIN,SPIN_AUTOSCALE,p_end,
     thickness,L"thicknessMM",TYPE_FLOAT,P_ANIMATABLE,IDS_THICK,
         p_default,20.0f,p_range,1.0f,10000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,THICK_EDIT,THICK_SPIN,SPIN_AUTOSCALE,p_end,
+        p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,THICK_EDIT,THICK_SPIN,SPIN_AUTOSCALE,p_end,
     gap,L"gapMM",TYPE_FLOAT,P_ANIMATABLE,IDS_GAP,
         p_default,3.0f,p_range,0.1f,1000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,GAP_EDIT,GAP_SPIN,SPIN_AUTOSCALE,p_end,
+        p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,GAP_EDIT,GAP_SPIN,SPIN_AUTOSCALE,p_end,
     stagger,L"stagger",TYPE_BOOL,0,IDS_STAGGER,
         p_default,FALSE,p_end,
     origin_u,L"originUMM",TYPE_FLOAT,P_ANIMATABLE,IDS_U,
         p_default,0.0f,p_range,-100000.0f,100000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,U_EDIT,U_SPIN,1.0f,p_end,
+        p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,U_EDIT,U_SPIN,1.0f,p_end,
     origin_v,L"originVMM",TYPE_FLOAT,P_ANIMATABLE,IDS_V,
         p_default,0.0f,p_range,-100000.0f,100000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,V_EDIT,V_SPIN,1.0f,p_end,
+        p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,V_EDIT,V_SPIN,1.0f,p_end,
     min_cut,L"minimumCutMM",TYPE_FLOAT,P_ANIMATABLE,IDS_CUT,
         p_default,0.0f,p_range,0.0f,10000.0f,
-        p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,CUT_EDIT,CUT_SPIN,1.0f,p_end,
+        p_ui,2,TYPE_SPINNER,EDITTYPE_FLOAT,CUT_EDIT,CUT_SPIN,1.0f,p_end,
     plane,L"patternPlane",TYPE_INT,0,IDS_PLANE,
         p_default,0,p_range,0,2,p_ui,0,TYPE_RADIO,3,XY_RADIO,YZ_RADIO,ZX_RADIO,
         p_vals,0,1,2,p_end,
@@ -359,13 +362,13 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     pattern_id,L"patternID",TYPE_INT,0,IDS_PATTERN,
         p_default,-1,p_range,-1,20,p_end,
     seed_id,L"patternSeed",TYPE_INT,0,IDS_SEED,
-        p_default,0,p_range,0,1000000,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,SEED_EDIT,SEED_SPIN,1.0f,p_end,
+        p_default,0,p_range,0,1000000,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,SEED_EDIT,SEED_SPIN,1.0f,p_end,
     density_id,L"densityPercent",TYPE_INT,P_ANIMATABLE,IDS_DENSITY,
-        p_default,100,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,DENSITY_EDIT,DENSITY_SPIN,1.0f,p_end,
+        p_default,100,p_range,0,100,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,DENSITY_EDIT,DENSITY_SPIN,1.0f,p_end,
     variation_id,L"heightVariationPercent",TYPE_INT,P_ANIMATABLE,IDS_VARIATION,
-        p_default,0,p_range,0,100,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,VAR_EDIT,VAR_SPIN,1.0f,p_end,
+        p_default,0,p_range,0,100,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,VAR_EDIT,VAR_SPIN,1.0f,p_end,
     rotation_id,L"patternAngle",TYPE_FLOAT,P_ANIMATABLE,IDS_ANGLE,
-        p_default,0.0f,p_range,-360000.0f,360000.0f,p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,ANGLE_EDIT,ANGLE_SPIN,0.5f,p_end,
+        p_default,0.0f,p_range,-360000.0f,360000.0f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,ANGLE_EDIT,ANGLE_SPIN,0.5f,p_end,
     layerType,L"layerType",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
     layerOrder,L"layerOrder",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
     layerMuted,L"layerMuted",TYPE_INT_TAB,tectonkit::LayerStack::capacity,0,IDS_LAYERS,p_default,0,p_end,
@@ -417,19 +420,19 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     gapV,L"gapVMM",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     rowPercent,L"rowOffsetPercent",TYPE_FLOAT,0,IDS_REPEAT,p_default,0.f,p_end,
     fitPanels,L"fitPanels",TYPE_BOOL,0,IDS_REPEAT,p_default,FALSE,p_end,
-    backgroundChecks,L"backgroundChecks",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,BG_CHECKS,p_end,
+    backgroundChecks,L"backgroundChecks",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,8,TYPE_SINGLECHECKBOX,BG_CHECKS,p_end,
     checkPending,L"checkPending",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     checkReuse,L"checkedPanelsReused",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     markedEdges,L"conflictEdgeCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
-    checkPanels,L"checkPanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,CHECK_PANELS,p_end,
-    resolvePanels,L"resolvePanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,1,TYPE_SINGLECHECKBOX,RESOLVE_PANELS,p_end,
-    clearanceMM,L"panelClearanceMM",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000.f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,CLEAR_EDIT,CLEAR_SPIN,.1f,p_end,
-    minVolume,L"minimumVolumeCM3",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000000.f,p_ui,1,TYPE_SPINNER,EDITTYPE_FLOAT,VOLUME_EDIT,VOLUME_SPIN,1.f,p_end,
-    guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,1,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
+    checkPanels,L"checkPanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,8,TYPE_SINGLECHECKBOX,CHECK_PANELS,p_end,
+    resolvePanels,L"resolvePanels",TYPE_BOOL,0,IDS_LAYERS,p_default,FALSE,p_ui,8,TYPE_SINGLECHECKBOX,RESOLVE_PANELS,p_end,
+    clearanceMM,L"panelClearanceMM",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000.f,p_ui,8,TYPE_SPINNER,EDITTYPE_FLOAT,CLEAR_EDIT,CLEAR_SPIN,.1f,p_end,
+    minVolume,L"minimumVolumeCM3",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000000.f,p_ui,8,TYPE_SPINNER,EDITTYPE_FLOAT,VOLUME_EDIT,VOLUME_SPIN,1.f,p_end,
+    guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
     guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     overlapPairs,L"overlapPairs",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
-    followSpline,L"followSpline",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,PATH_ON,p_end,
+    followSpline,L"followSpline",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
     pathHeight,L"pathHeightMM",TYPE_FLOAT,0,IDS_PATH,p_default,2400.f,p_end,
     pathDirection,L"reversePath",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
     pathAlign,L"pathAlignment",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
@@ -437,27 +440,27 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     pathSeam,L"pathSeamPercent",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
     pathCorner,L"pathCorner",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
     pathSize,L"pathRadiusMM",TYPE_FLOAT,0,IDS_PATH,p_default,100.f,p_end,
-    pathTolerance,L"pathToleranceMM",TYPE_FLOAT,0,IDS_PATH,p_default,.5f,p_range,.01f,100.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,RES_EDIT,RES_SPIN,.01f,p_end,
+    pathTolerance,L"pathToleranceMM",TYPE_FLOAT,0,IDS_PATH,p_default,.5f,p_range,.01f,100.f,p_ui,0,TYPE_SPINNER,EDITTYPE_FLOAT,RES_EDIT,RES_SPIN,.01f,p_end,
     pathBend,L"pathBendMode",TYPE_INT,0,IDS_PATH,p_default,0,p_end,
     pathSplit,L"pathSplitCorners",TYPE_BOOL,0,IDS_PATH,p_default,FALSE,p_end,
     pathSplitAngle,L"pathSplitAngle",TYPE_FLOAT,0,IDS_PATH,p_default,35.f,p_end,
     pathJoint,L"pathJointMM",TYPE_FLOAT,0,IDS_PATH,p_default,0.f,p_end,
-    projectExact,L"clipTargetBoundary",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_EXACT,p_end,
-    projectAdaptive,L"adaptiveProjection",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_ADAPT,p_end,
-    projectTolerance,L"projectionToleranceMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,1.f,p_range,.001f,10000.f,p_ui,6,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_TOL,CONF_TSPIN,.1f,p_end,
-    projectPreserve,L"preserveSurfaceJoints",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_JOINT,p_end,
-    projectGuides,L"projectionGuides",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_GUIDES,p_end,
+    projectExact,L"clipTargetBoundary",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_EXACT,p_end,
+    projectAdaptive,L"adaptiveProjection",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_ADAPT,p_end,
+    projectTolerance,L"projectionToleranceMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,1.f,p_range,.001f,10000.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_TOL,CONF_TSPIN,.1f,p_end,
+    projectPreserve,L"preserveSurfaceJoints",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_JOINT,p_end,
+    projectGuides,L"projectionGuides",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_GUIDES,p_end,
     projectReused,L"projectionCacheHit",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     projectRefined,L"projectionRefined",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
-    projectOn,L"conformMesh",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_ON,p_end,
-    projectNode,L"conformTarget",TYPE_INODE,0,IDS_CONFORM,p_ui,6,TYPE_PICKNODEBUTTON,CONF_TARGET,p_end,
-    projectSelected,L"selectedFacesOnly",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_SELECT,p_end,
-    projectMode,L"conformMode",TYPE_INT,0,IDS_CONFORM,p_default,0,p_range,0,1,p_ui,6,TYPE_RADIO,2,CONF_RIGID,CONF_DEFORM,p_vals,0,1,p_end,
-    projectAlign,L"alignToNormals",TYPE_BOOL,0,IDS_CONFORM,p_default,TRUE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_ALIGN,p_end,
-    projectSmooth,L"smoothTargetNormals",TYPE_BOOL,0,IDS_CONFORM,p_default,TRUE,p_ui,6,TYPE_SINGLECHECKBOX,CONF_SMOOTH,p_end,
-    projectReach,L"projectionReachMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,1000.f,p_range,.1f,100000.f,p_ui,6,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_DIST,CONF_DSPIN,1.f,p_end,
-    projectOffset,L"projectionOffsetMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,0.f,p_range,-100000.f,100000.f,p_ui,6,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_OFFSET,CONF_OSPIN,.1f,p_end,
-    projectSteps,L"projectionSteps",TYPE_INT,0,IDS_CONFORM,p_default,1,p_range,0,3,p_ui,6,TYPE_SPINNER,EDITTYPE_INT,CONF_STEPS,CONF_SSPIN,1.f,p_end,
+    projectOn,L"conformMesh",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_end,
+    projectNode,L"conformTarget",TYPE_INODE,0,IDS_CONFORM,p_ui,0,TYPE_PICKNODEBUTTON,CONF_TARGET,p_end,
+    projectSelected,L"selectedFacesOnly",TYPE_BOOL,0,IDS_CONFORM,p_default,FALSE,p_ui,0,TYPE_SINGLECHECKBOX,CONF_SELECT,p_end,
+    projectMode,L"conformMode",TYPE_INT,0,IDS_CONFORM,p_default,0,p_range,0,1,p_ui,4,TYPE_RADIO,2,CONF_RIGID,CONF_DEFORM,p_vals,0,1,p_end,
+    projectAlign,L"alignToNormals",TYPE_BOOL,0,IDS_CONFORM,p_default,TRUE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_ALIGN,p_end,
+    projectSmooth,L"smoothTargetNormals",TYPE_BOOL,0,IDS_CONFORM,p_default,TRUE,p_ui,4,TYPE_SINGLECHECKBOX,CONF_SMOOTH,p_end,
+    projectReach,L"projectionReachMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,1000.f,p_range,.1f,100000.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_DIST,CONF_DSPIN,1.f,p_end,
+    projectOffset,L"projectionOffsetMM",TYPE_FLOAT,0,IDS_CONFORM,p_default,0.f,p_range,-100000.f,100000.f,p_ui,4,TYPE_SPINNER,EDITTYPE_FLOAT,CONF_OFFSET,CONF_OSPIN,.1f,p_end,
+    projectSteps,L"projectionSteps",TYPE_INT,0,IDS_CONFORM,p_default,1,p_range,0,3,p_ui,4,TYPE_SPINNER,EDITTYPE_INT,CONF_STEPS,CONF_SSPIN,1.f,p_end,
     projectFaces,L"projectionFaces",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     projectIgnored,L"projectionIgnored",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     projectPlaced,L"projectionPlaced",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
@@ -473,7 +476,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     openingWidth,L"openingWidthMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,900.f,p_end,
     openingHeight,L"openingHeightMM",TYPE_FLOAT_TAB,16,0,IDS_OPENINGS,p_default,2100.f,p_end,
     openingNode,L"openingNode",TYPE_INODE_TAB,16,0,IDS_OPENINGS,p_end,
-    viewportDraft,L"viewportDraft",TYPE_BOOL,0,IDS_TITLE,p_default,FALSE,p_ui,0,TYPE_SINGLECHECKBOX,DRAFT_ON,p_end,
+    viewportDraft,L"viewportDraft",TYPE_BOOL,0,IDS_TITLE,p_default,FALSE,p_ui,9,TYPE_SINGLECHECKBOX,DRAFT_ON,p_end,
     normalBias,L"normalBias",TYPE_FLOAT,0,IDS_EDGES,p_default,0.f,p_end,
     p_end);
 // clang-format on
@@ -803,8 +806,7 @@ enum Status {
 };
 const wchar_t* message(int status) {
     if (status >= 0)
-        return status == 0 ? L"Ready. No undersized cuts."
-                           : L"Ready. Pieces below minimum removed.";
+        return status == 0 ? L"Ready." : L"Ready. Undersized pieces removed.";
     switch (status) {
     case opening_error:
         return L"Check openings, clearances and closed spline sources. Cuts must stay separate.";
@@ -821,7 +823,7 @@ const wchar_t* message(int status) {
     case surface_error:
         return L"Check UV dimensions, transforms and material weights.";
     case motif_error:
-        return L"Invalid motif. Open Motif designer and load a valid preset.";
+        return L"Open Pattern Editor and load a valid pattern.";
     case repeat_error:
         return L"Check repeat offsets. Each combined axis must be within 100,000 mm.";
     case layer_error:
@@ -829,11 +831,11 @@ const wchar_t* message(int status) {
     case board_error:
         return L"Herringbone needs Width at least as large as Depth.";
     case waiting:
-        return L"Waiting for the shape.";
+        return L"Waiting for spline or mesh input.";
     case source:
-        return L"Use closed straight splines on the selected plane (128 knots max).";
+        return L"Use closed straight splines (128 knots max). For a wall choose Follow Path.";
     case dimensions:
-        return L"Check panel size, gap, origin and minimum cut.";
+        return L"Check size, joint width, origin and Min Piece.";
     case loops:
         return L"Check for collapsed or crossing edges and touching or nested holes.";
     case edges:
@@ -841,7 +843,7 @@ const wchar_t* message(int status) {
     case size_limit:
         return L"Layout too dense. Increase panel size or reduce extent.";
     case empty:
-        return L"No panels. Check field strengths, density and Min cut.";
+        return L"No pieces remain. Check Density, Influence Layers and Min Piece.";
     case conversion:
         return L"Mesh conversion failed. Check local scale and precision.";
     case bounds:
@@ -1273,7 +1275,8 @@ class PatternMod final : public Modifier {
                 if (!ticket)
                     return;
                 auto* anim = Animatable::GetAnimByHandle(token);
-                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != patternClassId)
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID ||
+                    anim->ClassID() != patternClassId)
                     return;
                 auto* mod = static_cast<PatternMod*>(anim);
                 if (mod->checking.load() != ticket)
@@ -1341,7 +1344,8 @@ class PatternMod final : public Modifier {
                 if (closing)
                     return;
                 auto* anim = Animatable::GetAnimByHandle(token);
-                if (!anim || anim->SuperClassID() != OSM_CLASS_ID || anim->ClassID() != patternClassId)
+                if (!anim || anim->SuperClassID() != OSM_CLASS_ID ||
+                    anim->ClassID() != patternClassId)
                     return;
                 auto* mod = static_cast<PatternMod*>(anim);
                 auto expected = version;
@@ -1526,7 +1530,7 @@ class PatternMod final : public Modifier {
     RefTargetHandle GetReference(int i) override { return i == 0 ? block : nullptr; }
     int NumSubs() override { return 1; }
     Animatable* SubAnim(int i) override { return GetReference(i); }
-    MSTR SubAnimName(int, bool) override { return MSTR(L"Panel Pattern"); }
+    MSTR SubAnimName(int, bool) override { return MSTR(L"Pattern Settings"); }
     int NumParamBlocks() override { return 1; }
     IParamBlock2* GetParamBlock(int i) override { return i == 0 ? block : nullptr; }
     IParamBlock2* GetParamBlockByID(BlockID id) override { return id == 0 ? block : nullptr; }
@@ -1649,6 +1653,8 @@ class PatternMod final : public Modifier {
         double z{};
         tectonkit::planar::Boundary rings;
         auto settings = read_path(*block, t);
+        if (direct)
+            settings.enabled = false;
         if (settings.enabled && project)
             return target_error;
         if (draft)
@@ -2391,8 +2397,7 @@ std::wstring commit_layers(Target target, TimeValue t, const std::vector<Row>& d
             }
         }
         bool ok = false;
-        edit_control(t, L"Edit distribution layers",
-                     [&] { return ok = apply_rows(*dest, t, draft); });
+        edit_control(t, L"Edit influence layers", [&] { return ok = apply_rows(*dest, t, draft); });
         if (!ok)
             return L"Max rejected a layer setting. The edit was rolled back.";
         return {};
@@ -2570,12 +2575,12 @@ void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
         auto text = tectonkit::designer::encode(design);
         bool applied = false;
         if (!text.empty() && !theHold.Holding())
-            edit_control(t, L"Apply TECTON motif", [&] {
+            edit_control(t, L"Apply custom pattern", [&] {
                 return applied = pb.SetValue(motifData, t, text.c_str()) &&
                                  pb.SetValue(pattern_id, t, int(tectonkit::PatternId::motif));
             });
         if (!applied && IsWindow(hwnd))
-            MessageBoxW(hwnd, L"Unable to apply motif. Check preset size and finish other edits.",
+            MessageBoxW(hwnd, L"Unable to apply pattern. Check preset size and finish other edits.",
                         patternName, MB_OK | MB_ICONWARNING);
     }
 }
@@ -2657,7 +2662,7 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
                        read_profile(n, t, GetSystemUnitScale(UNITS_MILLIMETERS), ring);
             };
             if (tectonkit::editor::edit_cuts(draft, scene) && target.get() && !theHold.Holding()) {
-                edit_control(t, L"Edit architectural openings", [&] {
+                edit_control(t, L"Edit openings and cutouts", [&] {
                     auto& o = draft.settings;
                     if (!pb->SetValue(borderMM, t, float(o.border)) ||
                         !pb->SetValue(revealMM, t, float(o.clearance)))
@@ -2696,8 +2701,9 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
             } else
                 path.closed = scene.options.path.closed;
             if (tectonkit::editor::edit_path(path, scene) && target.get() && !theHold.Holding()) {
-                edit_control(t, L"Edit spline path", [&] {
-                    return pb->SetValue(pathHeight, t, float(path.height)) &&
+                edit_control(t, L"Edit path and corners", [&] {
+                    return pb->SetValue(projectOn, t, FALSE) &&
+                           pb->SetValue(pathHeight, t, float(path.height)) &&
                            pb->SetValue(pathDirection, t, int(path.reverse)) &&
                            pb->SetValue(pathAlign, t, int(path.alignment)) &&
                            pb->SetValue(pathShift, t, float(path.offset)) &&
@@ -2817,11 +2823,15 @@ INT_PTR open_editor(Target target, int button, TimeValue t) {
 INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg, WPARAM wp,
                                LPARAM) try {
     constexpr UINT_PTR timer = 0x544b;
-    if (msg == WM_INITDIALOG && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
-                                 GetDlgItem(hwnd, PERF_STATUS)))
+    const bool refresh = GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
+                         GetDlgItem(hwnd, PERF_STATUS) || GetDlgItem(hwnd, CURRENT_PATTERN) ||
+                         GetDlgItem(hwnd, GAP_EDIT) || GetDlgItem(hwnd, DIAG_TEXT);
+    if (msg == WM_INITDIALOG && refresh) {
         SetTimer(hwnd, timer, 250, nullptr);
-    if (msg == WM_DESTROY && (GetDlgItem(hwnd, STATUS_TEXT) || GetDlgItem(hwnd, CONF_STATUS) ||
-                              GetDlgItem(hwnd, PERF_STATUS)))
+        msg = WM_TIMER;
+        wp = timer;
+    }
+    if (msg == WM_DESTROY && refresh)
         KillTimer(hwnd, timer);
     if (msg != WM_COMMAND && !(msg == WM_TIMER && wp == timer))
         return FALSE;
@@ -2830,6 +2840,24 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         return FALSE;
     if (msg == WM_COMMAND && HIWORD(wp) == BN_CLICKED) {
         int button = LOWORD(wp);
+        if (button == PLACE_FILL || button == PATH_ON || button == CONF_ON) {
+            auto* owner = pb->GetOwner();
+            if (!owner || owner->ClassID() != patternClassId ||
+                static_cast<PatternMod*>(owner)->directInput.load())
+                return FALSE;
+            const int path = button == PATH_ON;
+            const int project = button == CONF_ON;
+            if (pb->GetInt(followSpline, t) != path || pb->GetInt(projectOn, t) != project)
+                edit_control(t, L"Change pattern placement", [&] {
+                    // Clear the incompatible mode first, including during intermediate evaluation.
+                    if (path)
+                        return pb->SetValue(projectOn, t, FALSE) &&
+                               pb->SetValue(followSpline, t, TRUE);
+                    return pb->SetValue(followSpline, t, FALSE) &&
+                           pb->SetValue(projectOn, t, project);
+                });
+            return TRUE;
+        }
         if (button == PERF_CLEAR) {
             auto* owner = pb->GetOwner();
             if (!owner || owner->ClassID() != patternClassId)
@@ -2891,7 +2919,31 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             return FALSE;
         const int value = static_cast<PatternMod*>(owner)->status.load();
         wchar_t line[160]{}, old[160]{};
+        auto label = [&](int control, const wchar_t* text) {
+            GetDlgItemTextW(hwnd, control, old, 160);
+            if (std::wcscmp(old, text) != 0)
+                SetDlgItemTextW(hwnd, control, text);
+        };
+        const bool direct = static_cast<PatternMod*>(owner)->directInput.load();
+        const bool path = !direct && pb->GetInt(followSpline, t);
+        const bool project = !direct && pb->GetInt(projectOn, t);
+        if (GetDlgItem(hwnd, DIAG_TEXT)) {
+            if (value < 0)
+                label(DIAG_TEXT, L"Waiting for valid geometry.");
+            else if (!pb->GetInt(checkPanels, t) && !pb->GetInt(resolvePanels, t))
+                label(DIAG_TEXT, L"Overlap checks are off.");
+            else if (pb->GetInt(checkPending, t))
+                label(DIAG_TEXT, L"Checking geometry...");
+            else {
+                swprintf_s(line, L"Overlapping pairs: %d\nSelf-intersections: %d",
+                           pb->GetInt(overlapPairs, t), pb->GetInt(selfCount, t));
+                label(DIAG_TEXT, line);
+            }
+            return FALSE;
+        }
         if (GetDlgItem(hwnd, PERF_STATUS)) {
+            label(PROXY_LABEL,
+                  pb->GetInt(viewportQuality, t) == 2 ? L"Box Limit" : L"Sample Limit");
             auto* mod = static_cast<PatternMod*>(owner);
             EnableWindow(GetDlgItem(hwnd, LOD_EDIT),
                          map->GetParamBlock()->GetInt(viewportQuality, t) == 4);
@@ -2936,19 +2988,20 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
         }
         if (GetDlgItem(hwnd, CONF_STATUS)) {
             auto report = static_cast<PatternMod*>(owner)->projection.load();
-            bool direct = static_cast<PatternMod*>(owner)->directInput.load();
-            bool enabled = direct || pb->GetInt(projectOn, t) != 0;
-            for (int ctrl : {CONF_ON, CONF_TARGET, CONF_CLEAR, CONF_EXACT})
-                EnableWindow(GetDlgItem(hwnd, ctrl), !direct);
+            const bool enabled = direct || project;
+            for (int ctrl : {CONF_RIGID, CONF_DEFORM, CONF_ALIGN, CONF_DIST, CONF_DSPIN,
+                             CONF_OFFSET, CONF_OSPIN, CONF_GUIDES})
+                EnableWindow(GetDlgItem(hwnd, ctrl), enabled);
+            EnableWindow(GetDlgItem(hwnd, CONF_EXACT), project);
             EnableWindow(GetDlgItem(hwnd, CONF_JOINT), direct);
-            bool deform = pb->GetInt(projectMode, t) == 1;
+            bool deform = enabled && pb->GetInt(projectMode, t) == 1;
             for (int ctrl : {CONF_STEPS, CONF_SSPIN, CONF_ADAPT})
                 EnableWindow(GetDlgItem(hwnd, ctrl), deform);
             for (int ctrl : {CONF_TOL, CONF_TSPIN})
                 EnableWindow(GetDlgItem(hwnd, ctrl), deform && pb->GetInt(projectAdaptive, t));
-            EnableWindow(GetDlgItem(hwnd, CONF_SMOOTH), pb->GetInt(projectAlign, t) != 0);
+            EnableWindow(GetDlgItem(hwnd, CONF_SMOOTH), enabled && pb->GetInt(projectAlign, t));
             if (!enabled)
-                swprintf_s(line, L"Pick a mesh and enable projection. Use a flat outline.");
+                swprintf_s(line, L"Apply to a mesh or choose Project onto Mesh under Placement.");
             else if (report && report->overlap_a)
                 swprintf_s(line, L"Unfolded faces %zu and %zu overlap. Split the selection.",
                            report->overlap_a, report->overlap_b);
@@ -2972,23 +3025,53 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
                 SetDlgItemTextW(hwnd, CONF_STATUS, line);
             return FALSE;
         }
-        const int issue = static_cast<PatternMod*>(owner)->layerIssue.load();
-        if (value == layer_error && issue)
-            swprintf_s(line, L"Layer %d: check settings, replace source or mute.", issue);
-        else if (value <= 0)
-            swprintf_s(line, L"%ls", message(value));
-        else
-            swprintf_s(line, L"%ls (%d)", message(value), value);
-        GetDlgItemTextW(hwnd, STATUS_TEXT, old, 160);
-        if (std::wcscmp(line, old) != 0)
-            SetDlgItemTextW(hwnd, STATUS_TEXT, line);
+        if (GetDlgItem(hwnd, STATUS_TEXT)) {
+            label(PLACE_MODE, direct    ? L"Cover Mesh Faces"
+                              : path    ? L"Follow Path"
+                              : project ? L"Project onto Mesh"
+                                        : L"Fill Outline");
+            auto show = [&](int control, bool visible) {
+                HWND child = GetDlgItem(hwnd, control);
+                if (child && bool(GetWindowLongPtr(child, GWL_STYLE) & WS_VISIBLE) != visible)
+                    ShowWindow(child, visible ? SW_SHOWNA : SW_HIDE);
+            };
+            for (int ctrl : {PLACE_FILL, PATH_ON, CONF_ON})
+                show(ctrl, !direct);
+            CheckDlgButton(hwnd, PLACE_FILL, !direct && !path && !project);
+            CheckDlgButton(hwnd, PATH_ON, path);
+            CheckDlgButton(hwnd, CONF_ON, project);
+            for (int ctrl : {PATH_EDIT, RES_LABEL, RES_EDIT, RES_SPIN})
+                show(ctrl, path);
+            for (int ctrl : {CONF_TARGET, CONF_CLEAR})
+                show(ctrl, project && !path);
+            show(CONF_SELECT, direct || (project && !path));
+            show(PLACE_HINT, !project && !path);
+            label(PLACE_HINT, direct ? L"Mesh Fitting controls how panels follow faces."
+                                     : L"Use closed outlines. Inner loops create holes.");
+            const int issue = static_cast<PatternMod*>(owner)->layerIssue.load();
+            if (path && project)
+                swprintf_s(line, L"Choose one placement mode.");
+            else if (value == board_error && path)
+                swprintf_s(line, L"Herringbone needs Width at least as large as Height.");
+            else if (value == layer_error && issue)
+                swprintf_s(line, L"Layer %d: check settings, replace source or mute.", issue);
+            else if (value <= 0)
+                swprintf_s(line, L"%ls", message(value));
+            else
+                swprintf_s(line, L"%ls (%d)", message(value), value);
+            label(STATUS_TEXT, line);
+            return FALSE;
+        }
         const auto id = current_pattern(*pb);
-        const auto* nameText = tectonkit::gallery::label(id);
-        GetDlgItemTextW(hwnd, CURRENT_PATTERN, old, 160);
-        if (std::wcscmp(old, nameText) != 0)
-            SetDlgItemTextW(hwnd, CURRENT_PATTERN, nameText);
         const bool standard = id != tectonkit::PatternId::motif;
-        for (int ctrl : {THICK_EDIT, THICK_SPIN, GAP_EDIT, GAP_SPIN})
+        if (GetDlgItem(hwnd, GAP_EDIT)) {
+            for (int ctrl : {GAP_EDIT, GAP_SPIN})
+                EnableWindow(GetDlgItem(hwnd, ctrl), standard);
+            return FALSE;
+        }
+        label(CURRENT_PATTERN, tectonkit::gallery::label(id));
+        label(DEPTH_LABEL, path ? L"Height (mm)" : L"Depth (mm)");
+        for (int ctrl : {THICK_EDIT, THICK_SPIN})
             EnableWindow(GetDlgItem(hwnd, ctrl), standard);
         const bool usesWidth = standard && !tectonkit::strips(id);
         const bool usesDepth = standard && id != tectonkit::PatternId::hexagon;
