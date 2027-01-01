@@ -1,10 +1,10 @@
 # Roadmap
 
-**v39 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v40 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v39
+## Milestone status through v40
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
@@ -19,6 +19,16 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 
 ## Verification
 
+| v40 check | Result | Scope |
+| --- | --- | --- |
+| Standalone | 30/30 each | MSVC, GCC and MSVC AddressSanitizer. The generator is unchanged. |
+| [Native build](max2027.md) | 32/32 | Both Qt scales also passed five consecutive runs, including snapped drags and rejection of stale submissions. The Autodesk sample built and loaded separately. |
+| [Full Max editor](pattern.md#layout-studio) | Passed | Built-in and custom wire previews, 384 Layout Studio lines submitted in a display call, viewport toggle, cancel, apply, one undo and reload after an external edit. The layer editor passed 60 updates plus undo and timeline conflict checks. |
+| [Batch workflows](max2027.md) | 19/19 and both controls | All 38 processes exited successfully with markers, including 17 fresh-process reopens. All 37 registered processes signaled worker drain and cleanup. |
+| [Nitrous](performance.md) | Passed | A 100,000-instance viewport test and parity for 192 updated vertices against a cold rebuild. These measurements cover the committed mesh. |
+
+### Previous verification
+
 | v39 check | Result | Scope |
 | --- | --- | --- |
 | Standalone builds | 30/30 each | MSVC, GCC and MSVC AddressSanitizer. No changes to the CPU generator. |
@@ -28,8 +38,6 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | [Nitrous](performance.md) | Passed | One modifier with 100,000 instances. Verified 192 changed vertices against a fresh build. The composition run captured 251 desktop samples. |
 
 The full Batch matrix and Nitrous run used the first v39 build. A final editor-only fix reserves inspector space when adding the first layer. The Windows Qt capture confirmed that both columns were visible. Native CTest and the full Max editor probe passed again after relinking the modifier. The layer, grid, physical unit and pattern workflows also passed again across seven Batch processes.
-
-### Previous verification
 
 | v38 check | Result | Scope |
 | --- | --- | --- |
@@ -54,7 +62,7 @@ The full Batch matrix and Nitrous run used the first v39 build. A final editor-o
 | [Max Batch](max2027.md) | 19/19 on the usual profile | All 36 stages reached their success markers and exited cleanly, including 17 fresh-process reloads. The two additional control workflows exited cleanly. |
 | [Full Max 2027.1](performance.md#v37-process-timing) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. The progressive edit burst also checks deleted sources and final geometry. |
 
-**Open stability issue.** The usual-profile v30 through v39 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
+**Open stability issue.** The usual-profile v30 through v40 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -255,7 +263,9 @@ The entries below record results and follow-up items at each stage. Use the summ
   - Verify narrow command panels, keyboard navigation and physical mixed-DPI transitions before release. Automated editor tests cover behavior and cannot judge every label or preview visually.
 
 - **3 • Visual interface v39.** [Built-in Patterns](pattern.md#browse-built-in-patterns) filters by family and name. A bounded sample uses launch-time dimensions, joint width, angle and seed. Compact cards and zoom are local to the browser. Native Placement and the Qt Path & Corners editor show diagrams. Influence Layers reserves space for its first selection.
-  - The browser sample omits boundary clipping, custom repeats, projection and influences. Test mixed-DPI transitions, keyboard-only navigation and visual contrast across more Max themes. Review stale drafts when changing modifier parameters behind a modeless editor.
+  - The browser sample omits boundary clipping, custom repeats, projection and influences. Test mixed-DPI transitions, keyboard-only navigation and visual contrast across more Max themes. See v40 for stale draft protection.
+
+- **3 • Interactive authoring v40.** [Layout Studio](pattern.md#layout-studio) edits both origins and rotation as a single draft. The gallery and motif canvas share sampled viewport wires. Test projected drafts and multiple instanced modifier inputs next.
 
 ## Public source
 
@@ -265,7 +275,7 @@ The source distribution includes the [Apache 2.0 license](../LICENSE), original 
 
 1. **Host stability and viewport measurements.** Reproduce the interval between worker drain and module cleanup on a clean Max installation. Compare application packages and shutdown callbacks with the workstation profile. Correlate the split camera timings with GPU traces. Validate process-filtered presentation capture where trace access is available and compare message dispatch across multiple display configurations. Desktop-wide refresh counters cannot attribute stalls to Max.
 2. **Complex geometry and sustained editing.** Accelerate winding queries for irregular nested solids, measure reuse across multiple active modifiers and extend randomized near-degenerate contact tests. Review dense overlays and provide navigation between conflicts. Stress long curved paths and mixed modifier stacks with limited cache space. Check cancellation while the coordinator waits for the final worker. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Measure adaptation time when the edited region moves across panels of very different sizes. Record memory peaks, cancellation latency and parity against fresh builds.
-3. **In-host workflows.** Extend stale-draft checks to Saved Patterns and the Pattern Editor canvas. Test viewport picking, overlays, physical mixed-DPI transitions, missing network assets and sharp folds on production assets. Test sessions containing several different modifier types.
+3. **In-host workflows.** Stress-test nested preset browsing, modifier removal and rapid timeline changes during canvas editing. Test viewport picking, overlays, physical mixed-DPI transitions, missing network assets and sharp folds on production assets. Test sessions containing several different modifier types.
 4. **Validation across machines.** Add randomized geometry tests and extend sanitizer coverage beyond standalone MSVC. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
 5. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.
 
