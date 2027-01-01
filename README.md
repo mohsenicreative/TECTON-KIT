@@ -21,11 +21,11 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Pa
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v39** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v40** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
-**New in v39** · [Browse by pattern family](docs/pattern.md#browse-built-in-patterns), switch to compact cards and zoom into a sample using your panel dimensions, joint width and angle. Illustrated placement controls show how panels follow a spline or fit a mesh.
+**New in v40** · [Layout Studio](docs/pattern.md#layout-studio) lets you drag a pattern into position and adjust its angle. Check the cuts with a live wire overlay in 3ds Max, then apply the layout in one undoable edit.
 
-[![Built-in Patterns in 3ds Max with a Herringbone detail preview](docs/images/browser.png)](docs/pattern.md#browse-built-in-patterns)
+[![Layout Studio in 3ds Max with a 30 degree rotation and two origin offsets](docs/images/studio.png)](docs/pattern.md#layout-studio)
 
 ## Design a layout
 

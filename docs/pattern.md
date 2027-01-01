@@ -1,4 +1,4 @@
-# Tecton Pattern v39
+# Tecton Pattern v40
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
@@ -30,7 +30,7 @@ Placement and Pattern & Size open first. In Placement, the highlighted card show
 | --- | --- |
 | Placement | Choose **Fill Outline**, **Follow Path** or **Project onto Mesh** on a spline. **Cover Mesh Faces** appears automatically on a mesh. |
 | Pattern & Size | Pick a built-in layout or open Pattern Editor for saved patterns and custom meshes. On a path, Height is one course and Wall Height spans the whole path surface. |
-| Layout & Joints | Adjust Joint, origin, Min Piece and Repeat & Clipping. |
+| Layout & Joints | Open Layout Studio or set Joint, origin, Min Piece and Repeat & Clipping. |
 | Distribution & Influences | Set density, height variation and seed. Choose a Preview Layer from 1 to 16 or enter 0 to turn it off. |
 | Mesh Fitting | Choose rigid or bent panels, normal alignment, reach, subdivision and projection guides. |
 | Openings & Cutouts | Add doors, windows or spline profiles and set clearances. |
@@ -84,6 +84,18 @@ Choose **About TECTON KIT** in the gallery for author and license details.
 | Triangles | 18 | Split rectangular cells into two triangles, leaving a perpendicular gap along the diagonal |
 | Cross split | 19 | Alternate split direction on adjacent cells |
 | [Custom motif](motifs.md) | 20 | Use **Pattern Editor** to build a cell or load a preset. The gallery holds the twenty built-in patterns. |
+
+## Layout Studio
+
+Open **Layout & Joints → Layout Studio**. To center a seam around a door, start with **Top view**, drag inside the dial and check the cuts along both jambs. Drag the gold ring to rotate the pattern. Hold **Shift** to snap positions to 10 mm or angles to 15°. Use the fields for exact coordinates. **Reset** sets both offsets and the angle to zero.
+
+![Layout Studio showing the sampled pattern, origin control and rotation ring](images/studio.png)
+
+- The cyan cross wraps every panel width plus one joint in both directions. The fields show the full offsets. This is a movement scale, so one turn through the dial can produce a different layout for staggered or custom repeats.
+- **Viewport** overlays sampled cyan edges on the existing mesh while the modifier is active. Turn it off to see just the committed result. **Manual** pauses automatic updates in Layout Studio until you select **Refresh**.
+- **Apply Layout** commits changed fields together. One Undo restores the previous values. **Cancel** discards the draft. If the frame, modifier or input changes, reload to discard stale edits and read the current settings.
+
+Viewport wires also work in Built-in Patterns, Pattern Editor, Repeat & Clipping, path, opening and edge previews on evaluated outlines and spline paths. They use the last evaluated input. Small details can be omitted on dense layouts. The browser and canvas sample up to 512 panels without edge finishing. Projection and direct mesh workflows retain a source layout preview. Influence Layers has its own Apply and reload controls.
 
 ## Layout controls
 

@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v40 | [Layout Studio](docs/pattern.md#layout-studio) adds drag, rotation, snapping and one-step undo. Preview sampled wires on spline layouts and reload stale editor drafts before applying. |
 | v39 | Illustrate placement modes, bends and corners. Filter built-in patterns by family, switch to compact cards and zoom into a sample based on modifier settings. Keep the first layer inspector visible when starting with an empty stack. |
 | v38 | Rename the modifier to Tecton Pattern and the object to Tecton Panel Grid. Start with input-aware placement, separate diagnostics and output, and unify the editor names. Script constructors and native module filenames change. |
 | v37 | Reuse collision checks, scan in the background, accelerate box and containment tests, outline conflict faces and mark fold errors. Add process timing to the camera harness. |
