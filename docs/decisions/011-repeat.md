@@ -36,4 +36,4 @@ For a projected box separated from every boundary edge, parity is constant throu
 
 ## Verification
 
-The procedural CPU suite checks signed indexing, phase, omitted steps, translated candidates, analytical cut volume, edge pairing, hole containment and repeated evaluation. The Qt suite checks preview changes, invalid values, acceptance, reset and cancellation. The [Batch fixture](../../tests/max2027/repeat.ms) tests all presets with compound transforms, undo, render coverage and a separate reload process. See the [usage guide](../floor.md#repeat-and-clipping).
+The procedural CPU suite checks signed indexing, phase, omitted steps, translated candidates, analytical cut volume, edge pairing, hole containment and repeated evaluation. The Qt suite checks preview changes, invalid values, acceptance, reset and cancellation. The [Batch fixture](../../tests/max2027/repeat.ms) tests all presets with compound transforms, undo, render coverage and a separate reload process. See the [usage guide](../pattern.md#repeat-and-clipping).

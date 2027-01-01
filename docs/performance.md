@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v37. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Viewport & Performance** on Tecton Pattern v38. Start with **Progressive**, a **Box Limit** or **Sample Limit** of 256, **CPU Threads** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -14,22 +14,22 @@ Open **Performance and instances** on Tecton Floor v37. Start with **Progressive
 | Progressive | Show an evenly spaced sample of candidates after an edit, then request the complete layout after 350 ms of idle time |
 | Nitrous | Keep full geometry in the stack. Use detailed instances at medium distances and cyan wire bounds at long distances |
 
-**Nitrous** is intended for camera navigation. **LOD below (px)** compares the projected diagonal of the world bounding box at its center with a threshold (default 320, range 16–4,096). Increase it to switch to bounds sooner. On the way back, the more detailed mode resumes at 120% of each transition. Each threshold is based on the whole layout.
+**Nitrous** is intended for camera navigation. **LOD Limit (px)** compares the projected diagonal of the world bounding box at its center with a threshold (default 320, range 16–4,096). Increase it to switch to bounds sooner. On the way back, the more detailed mode resumes at 120% of each transition. Each threshold is based on the whole layout.
 
 | At a 500 px threshold | Moving away | Moving closer |
 | --- | --- | --- |
 | Native mesh ↔ detailed instances | Below 1,500 px | At 1,800 px |
 | Detailed instances ↔ wire bounds | Below 500 px | At 600 px |
 
-**GPU detail MB** sets the estimated buffer allowance per evaluated layout (default 32 MiB, maximum 256 MiB). Zero disables the middle level. The allowance excludes the full Max mesh, wire buffers, CPU planning, driver overhead and render items still held by Max. Use **Clear caches** to request a fresh evaluation. Visible geometry can immediately refill the cache.
+**GPU detail MB** sets the estimated buffer allowance per evaluated layout (default 32 MiB, maximum 256 MiB). Zero disables the middle level. The allowance excludes the full Max mesh, wire buffers, CPU planning, driver overhead and render items still held by Max. Use **Clear Caches** to request a fresh evaluation. Visible geometry can immediately refill the cache.
 
 At middle distance, exact translated copies share geometry. Separate prototypes preserve clipped shapes, per-corner normals, face IDs and UV seams on channels 1–4. Use the existing weighted IDs with a Max Multi/Sub-Object material to vary panel finishes. For a different texture placement on each panel, set panel UV mapping and adjust jitter and the surface seed. When too many panels have unique attributes, the planner packs their actual corner streams into batches by material. This costs more memory than sharing identical geometry. A panel using multiple submaterials, a missing or nested submaterial, unsupported streams or an over-budget layout uses native display. The planner accepts at most 131,072 placements, 128 batches and 2.5 million triangles. Unassigned nodes use a flat object color in the middle range.
 
-Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
+Each view tracks its own previous choice. **Box Limit** or **Sample Limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
-**Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar, path or projected layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Projection uses a private copy of the target mesh, face selection and projection settings. The second pass can share the first sample’s read-only projection index. Changes to indexed geometry, relevant face selection or index settings force a rebuild. The first sample, guide displays and layer inspection run in the foreground. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
+**Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar, path or projected layouts. Influence Layers and spline cutouts are copied on the host and checked again before publication. Projection uses a private copy of the target mesh, face selection and projection settings. The second pass can share the first sample’s read-only projection index. Changes to indexed geometry, relevant face selection or index settings force a rebuild. The first sample, guide displays and layer inspection run in the foreground. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
 
-Automatic completions share a redraw when several modifiers finish close together. The first ready modifier starts an 8 ms timer. Other completions can join until the timer fires. This does not delay manual refinement. MAXScript exposes two process-wide counters on every Tecton Floor modifier. Compare changes in `autoRefineRequests` and `autoRefineRedraws` over the same interval. Max can still redraw independently.
+Automatic completions share a redraw when several modifiers finish close together. The first ready modifier starts an 8 ms timer. Other completions can join until the timer fires. This does not delay manual refinement. MAXScript exposes two process-wide counters on every Tecton Pattern modifier. Compare changes in `autoRefineRequests` and `autoRefineRedraws` over the same interval. Max can still redraw independently.
 
 Progressive mode limits the first pass before panel construction. Sampled panels can be reused during refinement. If the entire layout fits under the limit, no extra pass is requested. A later parameter or input change supersedes an earlier timer. The sample is temporary and can omit small features or even miss all visible panels. The limit controls panel candidates, not triangle count. Lower it for expensive meshes. Refine now from MAXScript with TectonMotifs.refinePreview pat. The completed pass can still occupy the Max thread. Turn off the separate viewport draft option to refine to full detail.
 
@@ -43,23 +43,23 @@ In the Qt preview, rapid edits or a previous full refresh over 120 ms trigger a 
 
 ## Workers and memory
 
-- **Workers** includes the caller. Zero (Auto) uses up to the detected logical processor count minus one, with a minimum of one. A custom value from 1 to 4,096 applies a lower ceiling. A 32-thread system can use 31 participants. This is a concurrency limit. Windows still decides where threads run.
+- **CPU Threads** includes the caller. Zero (Auto) uses up to the detected logical processor count minus one, with a minimum of one. A custom value from 1 to 4,096 applies a lower ceiling. A 32-thread system can use 31 participants. This is a concurrency limit. Windows still decides where threads run.
 - **Save your work before enabling Maximum Performance.** Only this checkbox can use the last logical processor on a multicore workstation. It overrides the worker setting and can make Max unresponsive. The opt-in resets when a saved scene is reopened. Leave it off when sharing the CPU with other demanding tasks.
 - Worker threads persist across evaluations and are shared by layouts and Qt previews. Fewer than 128 pending panel jobs use one worker. Larger jobs allow a worker per 16 pending panels, subject to the CPU ceiling, concurrent work and a scratch estimate for captured meshes. The worker count reports assigned capacity. Cache hits need no panel workers. Simple rectangular generation can take a separate serial path.
 - Full viewport meshes with at least 4,096 triangles can retain one extra conversion cache. Its array payload must fit both 64 MiB and 1/32 of currently available physical memory. All live modifiers together can reserve up to 256 MiB for conversion arrays. If a check fails, Max receives a complete conversion without caching. Set **Panel cache MB** to zero to opt out.
-- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
+- **Panel cache MB** retains an estimated 0–128 MiB of panel data per modifier. Zero disables retention of panel, projection, distance and mesh conversion data. **Clear Caches** releases these snapshots. Available physical memory can reduce this setting to 1/32 of the current free amount. The positive limit applies only to panel storage. Working memory, scene geometry, projection and distance data, and editor previews are separate.
 - If a full evaluation exceeds the panel allowance, v30 uses each panel’s estimated storage and prioritizes verified hits within each size pass. It searches uncached slots across up to 64 layout ranges before retaining recently changed pieces. The search rotates within ranges as editing continues. This can preserve work near the far end of a wall. It can also reduce the number of complete 256-panel assembly pages. A sampled preview can retain matching panels outside the visible sample.
 - Repeating an edit can reuse unchanged panel jobs. Distribution sampling, ordered assembly, bending or projection and conversion can still run. Changing a boundary, a shared surface setting or the ordering of candidates can require a larger rebuild. Counters describe panel jobs, so a simple layout can show zero jobs.
 
 ## Bake native instances
 
-Put Tecton Floor at the top of the object stack. With no other edit in progress, click **Bake instances...**. The command adds up to 4,096 full-detail panel nodes at the current time. Undo removes the batch in one step. The original stays in place. Hide it before rendering the baked version to avoid coincident geometry.
+Put Tecton Pattern at the top of the object stack. With no other edit in progress, click **Output → Bake Instances...**. The command adds up to 4,096 full-detail panel nodes at the current time. Undo removes the batch in one step. The original stays in place. Hide it before rendering the baked version to avoid coincident geometry.
 
 Translated copies with identical geometry, visible edges, normals, smoothing, map channels and face material IDs share a base object. Cuts, rotations, mapped UV offsets and even small coordinate differences can produce unique meshes. The new nodes inherit the source material. Their geometry is a snapshot. Later changes to the modifier do not regenerate them.
 
 ## MAXScript
 
-With a Tecton Floor object selected and the modifier on top, try the following in a development scene.
+With a Tecton Pattern object selected and the modifier on top, try the following in a development scene.
 
 ~~~maxscript
 (
@@ -86,7 +86,7 @@ The last detail code reports 0 for full, 1 for draft, 2 for boxes, 3 for a progr
 
 The Performance rollout shows host generation and mesh conversion times in milliseconds. Use the read-only fields below for a breakdown. Start with a cold evaluation, then change only one setting. An edit to one UV channel should normally reuse index, position, normal and other unchanged UV buffers. Changes that reorder panels or alter topology can invalidate more streams.
 
-The adapter retains one set of immutable streams per modifier. It compares their bytes before reuse. **Clear caches** drops the retained generation and requests reevaluation. The hardware budget is an admission estimate. Matching also needs CPU copies of vertex data, and Max may still hold previous display items.
+The adapter retains one set of immutable streams per modifier. It compares their bytes before reuse. **Clear Caches** drops the retained generation and requests reevaluation. The hardware budget is an admission estimate. Matching also needs CPU copies of vertex data, and Max may still hold previous display items.
 
 **Profile wire GPU ticks** is optional and off by default. It samples wire draws without waiting on the GPU. A result can arrive several redraws later or stay unavailable on unsupported devices. The public SDK does not supply a matching timestamp frequency and disjoint status here. Treat raw ticks as diagnostic only. They cannot establish elapsed milliseconds or be compared across devices. Shaded timing uses the host preparation clock.
 
@@ -129,7 +129,7 @@ The v22 run used the same 10,000-panel fixture and timed a second camera range. 
 
 ## Large scenes
 
-Run `floor_tests scale_benchmark` on each CPU build and `./scripts/test-nitrous.ps1` in a separate session. Both fixtures retain ten independent layouts with 10,000 panels each. The CPU test uses flat boxes (1.2 million triangles). The Max scene uses beveled panels (2 million triangles). The separate v24 fixture below measures a single modifier.
+Run `pattern_tests scale_benchmark` on each CPU build and `./scripts/test-nitrous.ps1` in a separate session. Both fixtures retain ten independent layouts with 10,000 panels each. The CPU test uses flat boxes (1.2 million triangles). The Max scene uses beveled panels (2 million triangles). The separate v24 fixture below measures a single modifier.
 
 The local v23 CPU run measured the following medians per 10,000-panel layout. The planning columns compare runs before and after adding the exact consecutive-panel check on this fixture.
 
@@ -144,14 +144,14 @@ In Max 2027.1 at 3264 × 1600, the ten layouts took 196 ms to set up and snapsho
 
 Use a 40 × 25 m rectangle with 95 × 95 mm panels, 5 mm gaps and no edge finishing. The 400 × 250 layout produces 800,000 vertices and 1.2 million triangles. The 131,072 candidate limit includes margins. The 64 MiB geometry payload limit still applies, so complex edges, maps or projection can reduce the achievable count.
 
-Run `floor_tests single_benchmark` with Auto workers. A one-step repeat invokes the scheduled generator. Each of 30 warm iterations checks the complete mesh against the first and requires 100,000 cache hits. Timings below are milliseconds on a Ryzen 9 9950X in RelWithDebInfo. Planning covers the CPU detail plan. Peak working set was sampled at roughly 25 ms intervals and includes the reference mesh.
+Run `pattern_tests single_benchmark` with Auto workers. A one-step repeat invokes the scheduled generator. Each of 30 warm iterations checks the complete mesh against the first and requires 100,000 cache hits. Timings below are milliseconds on a Ryzen 9 9950X in RelWithDebInfo. Planning covers the CPU detail plan. Peak working set was sampled at roughly 25 ms intervals and includes the reference mesh.
 
 | Compiler | Cold generation | Warm median / p95 | Warm plan median / p95 | Sampled peak |
 | --- | ---: | ---: | ---: | ---: |
 | MSVC | 87.21 | 67.55 / 70.39 | 16.23 / 17.03 | 208 MiB |
 | GCC | 61.39 | 44.84 / 53.94 | 10.09 / 10.23 | 209 MiB |
 
-The [Max camera test](../tests/max2027/nitrous.ms) uses one Tecton Floor modifier, a point helper with a 175 mm radius, a 128 MiB panel cache and a 32 MiB GPU detail allowance. Run `./scripts/test-nitrous.ps1` with Max closed or in an independent session. In Max 2027.1 at 3264 × 1600 the final v24 run recorded the following times, in milliseconds.
+The [Max camera test](../tests/max2027/nitrous.ms) uses one Tecton Pattern modifier, a point helper with a 175 mm radius, a 128 MiB panel cache and a 32 MiB GPU detail allowance. Run `./scripts/test-nitrous.ps1` with Max closed or in an independent session. In Max 2027.1 at 3264 × 1600 the final v24 run recorded the following times, in milliseconds.
 
 | Evaluation | Host snapshot | Generation | Conversion | Reused panels |
 | --- | ---: | ---: | ---: | ---: |
@@ -181,7 +181,7 @@ A second Max run took 159 ms initially and 84 ms for the same edit. The pressure
 
 ### v26 cache comparison
 
-Run `floor_tests single_benchmark` to repeat the 100,000-panel helper edit with two cache settings. Timings are standalone generation in milliseconds across 30 alternating moves per setting, with Max closed. Every mesh matched its serial reference.
+Run `pattern_tests single_benchmark` to repeat the 100,000-panel helper edit with two cache settings. Timings are standalone generation in milliseconds across 30 alternating moves per setting, with Max closed. Every mesh matched its serial reference.
 
 | Compiler | Panel allowance | Median | p95 | Field samples reused |
 | --- | ---: | ---: | ---: | ---: |
@@ -194,11 +194,11 @@ A partial cache reduces field sampling but still needs to build missing geometry
 
 The Max 2027.1 camera test recorded 169 ms for the initial snapshot and 77 ms after moving the helper. Generation took 28.08 ms on that edit, and conversion took 6.82 ms. The layout reused 382 assembly pages and retained 122,360 KiB of panel data, up from 88,381 KiB in v25. The initial snapshot took longer than in the v25 run. The test compared every position and triangle index to a cache-disabled rebuild. Twelve camera redraws took a median 100 ms.
 
-In `floor_tests projection_benchmark`, 1,600 panels used a 204,800-triangle target. Median adaptive projection across five thickness edits took 397.64 ms cold and 68.22 ms with index reuse on MSVC, and 131.42 ms cold and 20.78 ms with reuse on GCC. The Max direct mesh fixture checks background index reuse separately.
+In `pattern_tests projection_benchmark`, 1,600 panels used a 204,800-triangle target. Median adaptive projection across five thickness edits took 397.64 ms cold and 68.22 ms with index reuse on MSVC, and 131.42 ms cold and 20.78 ms with reuse on GCC. The Max direct mesh fixture checks background index reuse separately.
 
 ### v27 finished panels
 
-Run `floor_tests execution_benchmark` to exercise a 1,380-panel open path with rounded edges, explicit normals, two UV channels, weighted material IDs and a 64 MiB cache. Each helper move reused 1,362 swept panels and three complete assembly pages. These are individual standalone CPU observations in milliseconds, excluding host conversion and display.
+Run `pattern_tests execution_benchmark` to exercise a 1,380-panel open path with rounded edges, explicit normals, two UV channels, weighted material IDs and a 64 MiB cache. Each helper move reused 1,362 swept panels and three complete assembly pages. These are individual standalone CPU observations in milliseconds, excluding host conversion and display.
 
 | Placement | Faces | MSVC edit | GCC edit |
 | --- | ---: | ---: | ---: |
@@ -212,7 +212,7 @@ Three isolated v27 Max runs on the separate 100,000-panel plain layout recorded 
 
 ## Reproduce the measurements
 
-Run the built floor_tests executable with execution_benchmark. This CPU fixture generates 960 rounded panels with explicit normals, two map channels and material IDs, totaling 34,560 triangles. Each mode checks geometry and attributes against the serial reference. The cache allowance for this benchmark is 64 MiB.
+Run the built pattern_tests executable with execution_benchmark. This CPU fixture generates 960 rounded panels with explicit normals, two map channels and material IDs, totaling 34,560 triangles. Each mode checks geometry and attributes against the serial reference. The cache allowance for this benchmark is 64 MiB.
 
 Median milliseconds across five RelWithDebInfo runs on a Ryzen 9 9950X with 32 logical processors. No Max Batch test ran during this measurement.
 
@@ -382,7 +382,7 @@ Each column reports its own median. The two local edits took 74 and 73 ms. Each 
 
 ### v36 collision checks
 
-Run `floor_tests collision_benchmark` on a standalone build. The first case places 8,192 isolated triangles in one panel and compares the same self-check with index storage disabled and enabled. This sparse arrangement is favorable to spatial pruning. The index used 832 KiB of array storage. Dense intersections and nested surfaces can cost substantially more.
+Run `pattern_tests collision_benchmark` on a standalone build. The first case places 8,192 isolated triangles in one panel and compares the same self-check with index storage disabled and enabled. This sparse arrangement is favorable to spatial pruning. The index used 832 KiB of array storage. Dense intersections and nested surfaces can cost substantially more.
 
 The second case generates 100,000 panels with 5 mm joints. The first scan checks 2 mm clearance. Moving four columns by 6 mm then creates four penetrating pairs in each of 250 rows. The second scan checks penetration with zero clearance. Both scans use the modifier’s 32 million work limit and exclude generation time. Each panel has twelve faces, below the index threshold. The timings measure the panel sweep, self-checks and triangle tests for this layout.
 
@@ -414,7 +414,7 @@ The message call again accounted for most moving-frame time in both modes. A per
 
 ### v37 collision checks
 
-Run `floor_tests collision_benchmark` on both standalone builds. The first two 100,000-panel cases repeat the [v36 fixture](#v36-collision-checks). The indexed triangle test remains separate. The box layout benefits from verifying that each panel has six complete axis-aligned sides. Curved surfaces and most transformed custom meshes still need triangle tests.
+Run `pattern_tests collision_benchmark` on both standalone builds. The first two 100,000-panel cases repeat the [v36 fixture](#v36-collision-checks). The indexed triangle test remains separate. The box layout benefits from verifying that each panel has six complete axis-aligned sides. Curved surfaces and most transformed custom meshes still need triangle tests.
 
 For the incremental case, retain the original clear layout, shift four columns and check again at the original 2 mm clearance. The sweep still visits all panel bounds. Exactly 99,000 panels matched the previous clear snapshot. The changed layout produced 1,000 pairs. A separate scan shrinks and moves every tenth box into its neighbor. The surfaces never cross and containment accounts for all 10,000 pairs. Timings exclude generation, copying the initial snapshot and host conversion.
 

@@ -1,10 +1,10 @@
 # Layout diagnostics and spacing
 
-[Visual guide](README.md) · [Distribution layers](distribution-design.md) · [Viewport detail](performance.md#viewport-detail)
+[Visual guide](README.md) · [Influence Layers](distribution-design.md) · [Viewport detail](performance.md#viewport-detail)
 
 ## Inspect an influence
 
-Open **Distribution → Edit layers**, add **Random lift** and select **Weights**. Switch between the 3D and top views. Increase the transform to see the result and change falloff to see how the selection responds.
+Open **Distribution & Influences → Influence Layers**, add **Random lift** and select **Influence Weights**. Switch between the 3D and top views. Increase the transform to see the result and change falloff to see how the selection responds.
 
 ![Offscreen Qt layer editor showing sampled weights](images/weights.png)
 
@@ -12,7 +12,7 @@ The color ramp shows the selected layer after falloff and inversion. Blue means 
 
 ## Show guides in 3ds Max
 
-After applying the dialog, set **Guide slot** in Distribution to the number printed on the layer. Zero turns guides off. Keep the modifier selected. Gold follows the original outline and holes. Colored crosses represent nominal sample centers, with red overriding weight for possible overlaps. Pivot and spline guides include radius rings. Splines show their sampled segments and rings at the two ends. A camera guide shows the forward depth range. The last evaluated instance owns the overlay, limited to about 8,192 segments.
+After applying the dialog, set **Preview Layer** in Distribution to the number printed on the layer. Zero turns guides off. Keep the modifier selected. Gold follows the original outline and holes. Colored crosses represent nominal sample centers, with red overriding weight for possible overlaps. Pivot and spline guides include radius rings. Splines show their sampled segments and rings at the two ends. A camera guide shows the forward depth range. The last evaluated instance owns the overlay, limited to about 8,192 segments.
 
 The overlay is transient. It adds no geometry to saved or rendered meshes. The plugin rebuilds it on evaluation. MAXScript exposes guideSlot (0–16), guideLineCount, overlapPairs and guideCacheHits. Read the latter three after evaluating the node. A pair count of −1 means unavailable or disabled and −2 means the scan ran out of work.
 
@@ -26,7 +26,7 @@ Rapid edits on evaluated scenes trigger a simplified wireframe draft without rim
 
 ## Space rows
 
-Open **Repeat and clipping**. These options work independently of cycle length.
+Open **Repeat & Clipping**. These options work independently of cycle length.
 
 | Control | MAXScript | Behavior |
 | --- | --- | --- |
@@ -41,10 +41,10 @@ Separate joints and percentage shifts apply to rectangular row layouts including
 
 ## Check finished panels
 
-1. Select the modifier and turn on **Distribution → Check 3D conflicts**. Leave **Guide slot** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout. Red triangle outlines identify the first faces that demonstrate each conflict, up to 3,072 edge segments. Containment can highlight a triangle on the inner mesh alone. The outlines are diagnostic examples and do not trace the whole intersection.
-2. Set **Clearance mm** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The explicit check measures distances between triangle features. For example, offsets of 3 and 4 mm at a corner leave 5 mm of clearance. A 5 mm setting passes and a 5.1 mm setting flags the pair.
-3. Set **Min vol. cm3** to flag small solids after clipping and deformation. Zero skips volume checks. Use closed meshes with consistent winding. [Minimum cut](floor.md) still controls small cuts in the flat layout.
-4. Review the marks before enabling **Remove conflicts + small**. It also enables checking. Small panels go first. Among remaining conflicts, the panel with the lower minimum X in generated coordinates wins, with generation order breaking ties. The option affects rendering and baking. Clear it to restore the layout.
+1. Select the modifier and turn on **Diagnostics → Check 3D Overlaps**. Leave **Preview Layer** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout. Red triangle outlines identify the first faces that demonstrate each conflict, up to 3,072 edge segments. Containment can highlight a triangle on the inner mesh alone. The outlines are diagnostic examples and do not trace the whole intersection.
+2. Set **Clearance (mm)** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The explicit check measures distances between triangle features. For example, offsets of 3 and 4 mm at a corner leave 5 mm of clearance. A 5 mm setting passes and a 5.1 mm setting flags the pair.
+3. Set **Min Vol. (cm3)** to flag small solids after clipping and deformation. Zero skips volume checks. Use closed meshes with consistent winding. [Minimum cut](pattern.md) still controls small cuts in the flat layout.
+4. Review the marks before enabling **Remove Overlaps + Small**. It also enables checking. Small panels go first. Among remaining conflicts, the panel with the lower minimum X in generated coordinates wins, with generation order breaking ties. The option affects rendering and baking. Clear it to restore the layout.
 
 Both options default off. They force full evaluation, so dense scenes may respond more slowly. The preview dialogs keep the faster envelope check. If a panel sits inside an opening, the preview may flag it even when the finished check confirms a clear gap to the rim.
 
@@ -56,9 +56,9 @@ MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `res
 
 ### Check in the background
 
-Enable **Check 3D conflicts**, then **Check in background** for interactive edits. The mesh appears first. The current modifier receives the overlay when analysis finishes. Changing a parameter or deleting the modifier cancels the pending check. Keep background checks off for scripts that need the count immediately.
+Enable **Check 3D Overlaps**, then **Check in Background** for interactive edits. The mesh appears first. The current modifier receives the overlay when analysis finishes. Changing a parameter or deleting the modifier cancels the pending check. Keep background checks off for scripts that need the count immediately.
 
-The modifier reuses previously clear panels when the clearance, face range, triangle indices and positions match. It retests pairs involving changed or previously flagged panels. A change to minimum volume still runs the volume test. A complete prior scan is required. Use **Clear caches** to discard retained results.
+The modifier reuses previously clear panels when the clearance, face range, triangle indices and positions match. It retests pairs involving changed or previously flagged panels. A change to minimum volume still runs the volume test. A complete prior scan is required. Use **Clear Caches** to discard retained results.
 
 The snapshot payload must fit the smaller of the panel cache allowance and 64 MiB. A busy worker queue, unavailable cache space or evaluation outside the interactive main thread can cause a synchronous check. Removal, baking and rendering always wait for the result. The existing full-detail evaluation still generates geometry before submitting the check.
 
@@ -69,20 +69,20 @@ The snapshot payload must fit the smaller of the panel cache allowance and 64 Mi
 | `checkedPanelsReused` | Previously clear panels whose geometry matched. |
 | `conflictEdgeCount` | Diagnostic edge segments collected for conflicts. |
 
-For an existing scene, select one node whose top modifier is Tecton Floor. This example enables a 5 mm check without removing panels.
+For an existing scene, select one node whose top modifier is Tecton Pattern. This example enables a 5 mm check without removing panels.
 
 ```maxscript
 (
-    local floorMod = $.modifiers[1]
-    floorMod.backgroundChecks = false
-    floorMod.resolvePanels = false
-    floorMod.checkPanels = true
-    floorMod.panelClearanceMM = 5
+    local patternMod = $.modifiers[1]
+    patternMod.backgroundChecks = false
+    patternMod.resolvePanels = false
+    patternMod.checkPanels = true
+    patternMod.panelClearanceMM = 5
     local evaluated = snapshotAsMesh $
-    format "Pairs %   Self-intersecting panels %\n" floorMod.overlapPairs floorMod.selfIntersectingPanels
+    format "Pairs %   Self-intersecting panels %\n" patternMod.overlapPairs patternMod.selfIntersectingPanels
 )
 ```
 
 ## Path layouts
 
-In [Follow spline](paths.md), the gold guide follows the input route. The editor marks the start in coral. The layer preview uses curved geometry and the viewport marks each candidate at its mapped position. Overlap checks compare swept panels. Wide panels spanning many bends may give extra envelope warnings. The path editor can also use Manual and Refresh.
+In [Follow Path](paths.md), the gold guide follows the input route. The editor marks the start in coral. The layer preview uses curved geometry and the viewport marks each candidate at its mapped position. Overlap checks compare swept panels. Wide panels spanning many bends may give extra envelope warnings. The path editor can also use Manual and Refresh.

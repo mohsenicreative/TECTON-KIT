@@ -12,4 +12,4 @@ Clip and filter the original footprints before posing whole solids. This preserv
 
 Only stacks with active operations require the polygon path. Muted and zero-chance rows skip source evaluation. An unavailable active source returns a diagnostic. World transforms use the inverse target basis and include its scale and reflection. Camera depth uses an explicit scene camera, independent of the viewport.
 
-See [layer controls and limits](../distribution-design.md) and [automated tests](../floor.md#verification).
+See [layer controls and limits](../distribution-design.md) and [automated tests](../pattern.md#verification).

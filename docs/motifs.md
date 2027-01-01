@@ -10,9 +10,9 @@ The [relief example](../presets/relief.tecton.json) repeats a 300 × 200 mm cell
 
 ## Browse and edit
 
-Open **Motif designer → Library**. The development build starts in the repository [presets folder](../presets). Choose a different folder to browse personal presets. Search matches names, filenames, pitches and the words **mesh** or **panel**. Double-click a card to load it into the draft. Use **Refresh** after editing files outside Max.
+Open **Pattern Editor → Saved Patterns**. The development build starts in the repository [presets folder](../presets). Choose a different folder to browse personal presets. Search matches names, filenames, pitches and the words **mesh** or **panel**. Double-click a card to load it into the draft. Use **Refresh** after editing files outside Max.
 
-The library scans one folder, skips symlinks and stops at 128 files or 32 MiB of preset data. Invalid files and designs exceeding the drawing budget are skipped. Use **Load preset** to open an individual valid file directly. Cards show the plan view at the current seed. Colors help distinguish material IDs and selection. Assign materials in Max for the rendered appearance.
+The library scans one folder, skips symlinks and stops at 128 files or 32 MiB of preset data. Invalid files and designs exceeding the drawing budget are skipped. Use **Load Pattern** to open an individual valid file directly. Cards show the plan view at the current seed. Colors help distinguish material IDs and selection. Assign materials in Max for the rendered appearance.
 
 | Canvas action | Result |
 | --- | --- |
@@ -24,12 +24,12 @@ The library scans one folder, skips symlinks and stops at 128 files or 32 MiB of
 
 ## Author a pattern
 
-1. Apply [Tecton Floor](floor.md) to a closed planar spline. Click **Panel Pattern → Motif designer**. The first draft uses the current rectangular dimensions and gap. **Load preset** opens an existing `.tecton.json` in the draft.
+1. Apply [Tecton Pattern](pattern.md) to a closed planar spline. Click **Pattern & Size → Pattern Editor**. The first draft uses the current rectangular dimensions and gap. **Load Pattern** opens an existing `.tecton.json` in the draft.
 2. Set **Cell U** and **V**. The dashed rectangle shows one cell. The preview shows neighboring cells and the current seed before scene rotation, repeats and layers. It is a plan view, so elevation changes can be invisible.
 3. Add, duplicate, disable or remove elements. **Base center** measures U and V from the lower left of the cell and N from the surface. The rotation turns around that center. Elements can cross cell edges and overlap. Spacing comes from positions, pitch and sizes. The standard width, depth, thickness and gap controls are inactive while using the motif.
 4. Set **Max reduction** independently per axis. For example, 25% on a 200 mm width gives widths from 150 to 200 mm. Dimensions have a 0.1 mm floor before scene effects. Change the distribution seed to resample. Cell coordinates, stable element IDs and seed determine the result. Changes to sibling elements leave existing samples intact.
-5. **Save preset** writes the draft immediately. **Use motif** applies the design to the scene. Cancel discards scene edits and leaves any explicitly saved file intact. Choosing a built-in pattern keeps the last applied motif available in the designer. Loading another preset replaces the draft.
-6. Apply [repeats](floor.md#repeat-and-clipping) to cells and [layers](distribution-design.md) to individual elements. Origin, plane, angle, seed, minimum cut, repeats, clipping, density, height effects and layers belong to the modifier. Reusing the file in another scene can give a different result with different settings.
+5. **Save Pattern** writes the draft immediately. **Apply Pattern** applies the design to the scene. Cancel discards scene edits and leaves any explicitly saved file intact. Choosing a built-in pattern keeps the last applied motif available in the designer. Loading another preset replaces the draft.
+6. Apply [repeats](pattern.md#repeat-and-clipping) to cells and [layers](distribution-design.md) to individual elements. Origin, plane, angle, seed, minimum cut, repeats, clipping, density, height effects and layers belong to the modifier. Reusing the file in another scene can give a different result with different settings.
 
 ## Capture geometry
 
@@ -37,7 +37,7 @@ Click **Pick mesh in viewport**, click the source, then choose **Capture mesh** 
 
 The file contains geometry, edge visibility, face material IDs and UVW data on channels 1–4 when present. It omits node links, animation, other mapping channels, custom normals, smoothing groups, shader graphs and texture files. Check redistribution rights before sharing a preset. Validation checks triangle structure and indices. It does not repair nonmanifold or self-intersecting geometry.
 
-Panels are cut to the spline. Mesh elements are placed whole if their projected bounding box fits, including around holes. This can omit a narrow or concave shape that would otherwise fit. By default the test precedes layer transforms, so moved elements can overhang. Enable **Clip after layer transforms** to test the posed box instead. Minimum cut checks both projected base edge lengths for meshes.
+Panels are cut to the spline. Mesh elements are placed whole if their projected bounding box fits, including around holes. This can omit a narrow or concave shape that would otherwise fit. By default the test precedes layer transforms, so moved elements can overhang. Enable **Clip After Transforms** to test the posed box instead. Minimum cut checks both projected base edge lengths for meshes.
 
 ## Mesh variants and materials
 
@@ -54,10 +54,10 @@ Panels are cut to the spline. Mesh elements are placed whole if their projected 
 
 ### Automated capture
 
-With v37 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
+With v38 loaded, select a mesh or convertible object in Max. This example creates a modifier without applying it to the source.
 
 ~~~maxscript
-localPattern = TectonFloor()
+localPattern = TectonPattern()
 snapshotData = TectonMotifs.capture $
 if snapshotData.count > 0 do (
     localPattern.motifData = snapshotData

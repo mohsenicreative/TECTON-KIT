@@ -2,7 +2,7 @@
 
 Accepted for the second parameter block version.
 
-Treat floors and facades as uses of the same panel layout. Preserve the existing TectonFloor class ID, script name, reference 0, block 0 and field IDs 0–4 from [ADR 005](005-floor.md). Append originUMM (5), originVMM (6), minimumCutMM (7) and patternPlane (8). All default to zero. Field 9 is the read-only transient lastEvaluation integer. New files require the updated plug-in. Keep the grid unchanged.
+Treat floors and facades as uses of the same panel layout. Preserve the existing TectonPattern class ID, script name, reference 0, block 0 and field IDs 0–4 from [ADR 005](005-pattern.md). Append originUMM (5), originVMM (6), minimumCutMM (7) and patternPlane (8). All default to zero. Field 9 is the read-only transient lastEvaluation integer. New files require the updated plug-in. Keep the grid unchanged.
 
 The Max adapter cycles local axes XY, YZ or ZX to a right-handed U/V/normal frame. Node rotation can place that frame in any world direction. PanelPattern uses physical distances in this frame. Signed offsets move the entire infinite lattice relative to the lower bounds. Row parity follows the lattice origin. Classify edge-connected clipped components by their two bounding spans before extrusion. This keeps narrow subdivisions introduced by unrelated holes from causing false removals. Filtering leaves voids and does not guarantee a minimum neck width or automatically rebalance border tiles.
 

@@ -2,7 +2,7 @@
 
 Accepted for the first floor experiment.
 
-A room outline is useful below a modifier because the artist can still edit its knots and transform. Use an object-space modifier in TectonFloor.dlm, alongside the existing TectonKit.dlo. Its class ID is (1525034328, 472489234), internal name TectonFloor. Reference 0 owns block 0 version 1. Parameter IDs 0 through 4 are widthMM, depthMM, thicknessMM, gapMM and stagger. Preserve IDs, class names and units across scene versions. The grid's saved schema is unchanged.
+A room outline is useful below a modifier because the artist can still edit its knots and transform. Use an object-space modifier in TectonPattern.dlm, alongside the existing TectonPanelGrid.dlo. Its class ID is (1525034328, 472489234), internal name TectonPattern. Reference 0 owns block 0 version 1. Parameter IDs 0 through 4 are widthMM, depthMM, thicknessMM, gapMM and stagger. Preserve IDs, class names and units across scene versions. The grid's saved schema is unchanged.
 
 The reusable planar kernel accepts a limited class of polygons. Snap millimetres to tenths, validate rectilinearity, reject self-contact and classify one outer loop and its holes by containment. Subdivide on the sorted distinct knot coordinates. Membership is constant inside each resulting cell, so an even-odd test at the exact doubled midpoint suffices. Intersect tile extents only with the overlapping cell ranges. The generator emits two caps, shares indices inside the tile and emits walls only on the exposed boundary. This handles split remnants and holes even inside one tile. The result is repeatable, with extra coplanar triangles where boundary axes cut through tiles.
 

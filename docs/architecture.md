@@ -2,15 +2,19 @@
 
 ## Implemented data flow
 
-Grid and floor tests or optional Max modules → tecton_generators → tecton_core → C++ standard library. The two libraries are static. Headers live under include/tectonkit. The separate Windows inventory tool is outside this graph.
+Grid and pattern tests or optional Max modules → tecton_generators → tecton_core → C++ standard library. The two libraries are static. Headers live under include/tectonkit. The separate Windows inventory tool is outside this graph.
 
-A caller supplies a GridV1 value and an optional byte budget to generate_grid. The generator checks dimensions, multiplies 32-bit counts in 64 bits, checks index capacity, extents, payload and container limits, reserves both vectors, emits faces in fixed order and checks the result. A variant contains an owned Mesh or GridError. There is no shared state, scene access or partial output.
+A caller supplies a PanelGrid value and an optional byte budget to generate_panel_grid. The generator checks dimensions, multiplies 32-bit counts in 64 bits, checks index capacity, extents, payload and container limits, reserves both vectors, emits faces in fixed order and checks the result. A variant contains an owned Mesh or PanelGridError. There is no shared state, scene access or partial output.
+
+## Product boundaries
+
+[Tecton Pattern](pattern.md#command-panel) is a modifier over spline or mesh input. [Tecton Panel Grid](max2027.md#try-it) constructs an independent object. The Max adapter owns the distinction between input detection, displayed placement and stored controls. The generator receives resolved layout options. See [ADR 042](decisions/042-pattern-identity.md).
 
 ## Planar patterns
 
-The [floor modifier](floor.md) projects straight shape loops into local U/V coordinates and preserves elevation along the normal. [ADR 006](decisions/006-patterns.md) describes the pattern controls and extension path. The planar core validates simple rings and selects the legacy cell path or the [general polygon path](decisions/009-polygon.md). The adapter snapshots scene references and bitmap luminance for the distribution layer stack. The [distribution stage](decisions/007-distribution.md) selects a row shift, occupancy and thickness by signed lattice key. The generator clips retained candidates to the outline and holes, filters cuts and extrudes exposed surfaces. The adapter checks host precision and publishes one native mesh or retains the input shape. [ADR 005](decisions/005-floor.md) records the supported domain, module boundaries and persistence contract.
+The [pattern modifier](pattern.md) projects straight shape loops into local U/V coordinates and preserves elevation along the normal. [ADR 006](decisions/006-patterns.md) describes the pattern controls and extension path. The planar core validates simple rings and selects the legacy cell path or the [general polygon path](decisions/009-polygon.md). The adapter snapshots scene references and bitmap luminance for the distribution layer stack. The [distribution stage](decisions/007-distribution.md) selects a row shift, occupancy and thickness by signed lattice key. The generator clips retained candidates to the outline and holes, filters cuts and extrudes exposed surfaces. The adapter checks host precision and publishes one native mesh or retains the input shape. [ADR 005](decisions/005-pattern.md) records the supported domain, module boundaries and persistence contract.
 
-## Experimental grid v1
+## Tecton Panel Grid
 
 | Field | Default | Accepted range |
 | --- | ---: | --- |
@@ -23,9 +27,9 @@ Positions are local, right-handed double precision millimetres. The first lower 
 
 Each panel contributes eight vertices and twelve outward-facing triangles, counterclockwise from outside. Indices are zero-based uint32. Columns vary fastest. At most 2^29 panels are indexable. The tighter payload limit uses panel_bytes (336 on tested builds), excluding allocator overhead, copies and future host buffers. Keep the default unless a caller has an explicit memory plan.
 
-GridError distinguishes invalid_input, index_limit, extent_limit, budget, allocation and invalid_mesh. valid_triangles rejects empty triangle lists, nonfinite vertices, out-of-range indices and zero or nonfinite cross products. Exact zero suffices for these bounded boxes. Arbitrary polygon input needs separate robust predicates and a scale-aware tolerance policy. The validator does not test intersections, closedness or orientation. Tests separately check edge pairing and outward normals on a fixture.
+PanelGridError distinguishes invalid_input, index_limit, extent_limit, budget, allocation and invalid_mesh. valid_triangles rejects empty triangle lists, nonfinite vertices, out-of-range indices and zero or nonfinite cross products. Exact zero suffices for these bounded boxes. Arbitrary polygon input needs separate robust predicates and a scale-aware tolerance policy. The validator does not test intersections, closedness or orientation. Tests separately check edge pairing and outward normals on a fixture.
 
-GridV1 remains an in-memory contract. The optional [Max 2027 adapter](max2027.md) persists its six inputs in parameter block v1, converts physical lengths to system units and fills the SimpleObject2 triangle mesh on host evaluation. See [ADR 004](decisions/004-grid-object.md) for IDs and limits. It uses smoothing group 0 and one default face material ID. Grid has no UVs or material assets.
+PanelGrid remains an in-memory contract. The optional [Max 2027 adapter](max2027.md) persists its six inputs in parameter block v1, converts physical lengths to system units and fills the SimpleObject2 triangle mesh on host evaluation. See [ADR 004](decisions/004-panel-grid-object.md) for IDs and limits. It uses smoothing group 0 and one default face material ID. Grid has no UVs or material assets.
 
 The [distribution layers](distribution-design.md) separate candidate generation, weight sources, selection policies and per-axis transformations. [ADR 010](decisions/010-layers.md) defines the v6 stack. It snapshots 3D sources, selects panels by stable key and by default poses each retained solid after clipping and extrusion. [ADR 011](decisions/011-repeat.md) adds signed procedural repeats before layer sampling and optional clipping of posed prisms against vertical boundary walls.
 
@@ -33,7 +37,7 @@ The [distribution layers](distribution-design.md) separate candidate generation,
 
 | Component | Responsibilities |
 | --- | --- |
-| Max adapter | Tecton Grid is an independent object. Tecton Floor is a modifier for shape and mesh inputs. The adapter reads scene references, transforms, units and parameter blocks on host threads. It checks host precision and publishes a complete Max mesh. |
+| Max adapter | Tecton Panel Grid is an independent object. Tecton Pattern is a modifier for shape and mesh inputs. The adapter reads scene references, transforms, units and parameter blocks on host threads. It checks host precision and publishes a complete Max mesh. |
 | CPU generators | Own clipping, topology, placement and final attributes. Workers process copied inputs. The host checks revision, input and target data before accepting a background result. See [spatial refinement](decisions/029-spatial-refinement.md). |
 | Nitrous display | Chooses a display representation per view and reuses geometry and buffers. Camera movement leaves the evaluated mesh intact. [Viewport modes](performance.md#viewport-detail) explain which other modes can change downstream geometry. |
 
@@ -70,7 +74,7 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 
 [ADR 020](decisions/020-conformance.md) adds an optional [mesh projection](conformance.md) stage after planar generation. The adapter resolves a target node into a triangle and face-selection snapshot in local millimeters. The CPU generator indexes projected faces, places or refines panels, transfers UV and material attributes, then rebuilds shading and reports coverage. The spline sweep and mesh projection are separate placement modes.
 
-[ADR 021](decisions/021-direct.md) extends Tecton Floor to evaluated mesh input. Direct mode uses the incoming stack mesh and a projected boundary mask. Optional unfolding preserves surface distances on compatible sheets. The CPU preparation cache contains copied geometry, index and chart data. [Direct mesh layouts](direct.md) describes the two input workflows and diagnostics.
+[ADR 021](decisions/021-direct.md) extends Tecton Pattern to evaluated mesh input. Direct mode uses the incoming stack mesh and a projected boundary mask. Optional unfolding preserves surface distances on compatible sheets. The CPU preparation cache contains copied geometry, index and chart data. [Direct mesh layouts](direct.md) describes the two input workflows and diagnostics.
 
 [ADR 022](decisions/022-execution.md) defines optional CPU execution, cancellation, ordered assembly and per-evaluation cache snapshots. Max owns viewport quality selection and explicit scene creation. The generator returns portable panel groups for [proxies and instance baking](performance.md).
 

@@ -4,7 +4,7 @@ Accepted for development v29. Extends [ADR 032](032-retention-and-shutdown.md).
 
 ## Context
 
-A fixed regional cache repeatedly retained panels that changed on the next edit. Equal-sized detailed material groups uploaded identical sequential indices. An intermittent nonzero Max Batch exit after a successful script left no evidence of whether Floor reached its shutdown callback.
+A fixed regional cache repeatedly retained panels that changed on the next edit. Equal-sized detailed material groups uploaded identical sequential indices. An intermittent nonzero Max Batch exit after a successful script left no evidence of whether Pattern reached its shutdown callback.
 
 ## Decision
 
@@ -12,7 +12,7 @@ When a complete evaluation cannot retain all pieces, prefer exact hits at the sa
 
 Within one Nitrous detail build, share a sequential index buffer by corner count. All groups use 32-bit indices and emit one distinct corner per vertex. Never share positions, normals or UVs based on size alone. Reserve known corner counts, release each consumed prior group and discard the cached stream vector when detail is disabled or its estimate shrinks. Keep the existing conservative detail preflight.
 
-The Batch parent creates per-process Windows events with an unpredictable run identifier. Floor signals initialization, shutdown entry and drain completion, then unload entry and cleanup completion. No scene property, file path or scripting callback participates in signaling. Dispose the events after reading them and restore the parent's environment. Keep both listener and exit-code checks.
+The Batch parent creates per-process Windows events with an unpredictable run identifier. Pattern signals initialization, shutdown entry and drain completion, then unload entry and cleanup completion. No scene property, file path or scripting callback participates in signaling. Dispose the events after reading them and restore the parent's environment. Keep both listener and exit-code checks.
 
 ## Consequences
 

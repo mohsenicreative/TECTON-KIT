@@ -8,7 +8,7 @@ The same pattern can start from an evaluated mesh or a spline. Sampling alone ca
 
 ## Decision
 
-Use the existing Tecton Floor class with the SDK deformable object input contract. Inspect the input class at evaluation. Retain the shape branch and accept geometry convertible to TriObject. Consume geometry, topology, selection and subobject channels. Snapshot direct input from the stack in object space without evaluating its owner recursively. The external target branch continues to transform a separate node. Conversion temporaries stay in the adapter.
+Use the existing Tecton Pattern class with the SDK deformable object input contract. Inspect the input class at evaluation. Retain the shape branch and accept geometry convertible to TriObject. Consume geometry, topology, selection and subobject channels. Snapshot direct input from the stack in object space without evaluating its owner recursively. The external target branch continues to transform a separate node. Conversion temporaries stay in the adapter.
 
 The generator uses an empty input boundary to request direct layout bounds. It orients eligible projected triangles consistently, cancels opposite shared edges and traces the remaining rings. Reject nonmanifold edges, ambiguous loops, crossing boundaries and conflicting nesting. Keep a second, bounded mask independent of the original spline and opening limits. The prism sweep inserts events at panel, outline and mask intersections. It intersects ordered interior spans in each column before emitting closed components. This preserves holes and separate islands without restarting the pattern.
 

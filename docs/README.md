@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [Build for 3ds Max](max2027.md) · [First layout](../README.md#make-your-first-panel-layout) · [Troubleshooting](#troubleshooting)
 
-Start with the geometry you want to keep editing. **Tecton Floor** can use a closed outline, a path or a mesh. **Tecton Grid** creates a rectangular array without a source object.
+Start with the geometry you want to keep editing. **Tecton Pattern** can use a closed outline, a path or a mesh. **Tecton Panel Grid** creates a rectangular array without a source object.
 
 ## Choose a surface
 
@@ -13,15 +13,15 @@ Start with the geometry you want to keep editing. **Tecton Floor** can use a clo
 
 | Starting point | First step | What to watch for |
 | --- | --- | --- |
-| [Flat floor, wall or ceiling](floor.md) | Apply Tecton Floor to a closed, straight-sided spline. | Choose the local XY, YZ or ZX plane. Add a second closed loop to the same shape for a hole. |
-| [Curved wall](paths.md) | Enable **Follow spline** on one planar line or Bézier path. | Width runs along the path. Depth sets the panel height. Use rigid placement for boards that must stay flat. |
+| [Flat floor, wall or ceiling](pattern.md) | Apply Tecton Pattern to a closed, straight-sided spline. | Choose the local XY, YZ or ZX plane. Add a second closed loop to the same shape for a hole. |
+| [Curved wall](paths.md) | Enable **Follow Path** on one planar line or Bézier path. | Width runs along the path. Height sets one course. Use rigid placement for boards that must stay flat. |
 | [Mesh or selected faces](direct.md) | Apply the modifier directly to the mesh. | The result contains only panels. Keep a copy of the source if the substrate should render too. |
-| [Separate projection target](conformance.md) | Apply the modifier to the spline and pick a mesh in **Mesh conformance**. | Inspect missed and multiple hits before refining the surface. |
-| [Standalone grid](max2027.md#try-it) | Choose **Create → Geometry → TECTON KIT → Tecton Grid**. | Use this for a rectangular array with fixed rows and columns. |
+| [Separate projection target](conformance.md) | Apply the modifier to the spline and choose **Placement → Project onto Mesh → Pick Target Mesh**. | Inspect missed and multiple hits before refining the surface. |
+| [Standalone grid](max2027.md#try-it) | Choose **Create → Geometry → TECTON KIT → Tecton Panel Grid**. | Use this for a rectangular array with fixed rows and columns. |
 
 ## Try a preset
 
-Draw a **900 × 600 mm** rectangle and apply **Tecton Floor**. Open **Panel Pattern → Motif designer → Library**, double-click **Pyramid relief**, then choose **Use motif**. The rectangle fits three cells across and three down. Each cell has a base panel and a raised pyramid.
+Draw a **900 × 600 mm** rectangle and apply **Tecton Pattern**. Open **Pattern & Size → Pattern Editor → Saved Patterns**, double-click **Pyramid relief**, then choose **Apply Pattern**. The rectangle fits three cells across and three down. Each cell has a base panel and a raised pyramid.
 
 | [Pyramid relief](../presets/relief.tecton.json) | [Mesh variants](motifs.md#mesh-variants-and-materials) |
 | :---: | :---: |
@@ -34,10 +34,10 @@ For masonry, open [Variable ashlar](../presets/ashlar.tecton.json) and change th
 
 | Goal | Where to go |
 | --- | --- |
-| Choose a bond, weave or geometric tile | [Pattern gallery and reference](floor.md#pattern-reference) |
-| Stagger rows, raise alternate panels or skip steps | [Repeat and clipping](floor.md#repeat-and-clipping) |
+| Choose a bond, weave or geometric tile | [Pattern gallery and reference](pattern.md#pattern-reference) |
+| Stagger rows, raise alternate panels or skip steps | [Repeat and clipping](pattern.md#repeat-and-clipping) |
 | Leave a door, window or custom opening | [Architectural openings](openings.md) |
-| Vary size, position, angle or density using a scene object or bitmap | [Distribution layers](distribution-design.md) |
+| Vary size, position, angle or density using a scene object or bitmap | [Influence Layers](distribution-design.md) |
 | Place a door across a loop joint | [Wrapped openings](openings.md#cut-across-the-seam) |
 | Diagnose a sharp junction | [Check thickness at folds](direct.md#check-thickness-at-folds) |
 | Carry a layout across a folded sheet | [Folds and surface joints](direct.md#continue-a-pattern-around-a-fold) |
@@ -47,11 +47,11 @@ For masonry, open [Variable ashlar](../presets/ashlar.tecton.json) and change th
 
 ### Try a movable relief
 
-1. Place a **Point** helper near a panel. Open **Distribution → Edit layers** and add a **Pivot / helper** layer.
+1. Place a **Point** helper near a panel. Open **Distribution & Influences → Influence Layers** and add a **Pivot / helper** layer.
 2. Choose **Pick in viewport** and click the helper. Set the radius to **500 mm**, the falloff to **Smooth** and the **N** scale delta to **−80%**.
 3. Click **Apply**, then move the helper. At the center, panels retain 20% of their original thickness. At 250 mm they retain 60%. Beyond 500 mm they keep their original thickness.
 
-Use **Weights** to see the falloff. If a shifted panel crosses an opening, enable **Clip after layer transforms**. Captured mesh elements must fit whole.
+Use **Influence Weights** to see the falloff. If a shifted panel crosses an opening, enable **Clip After Transforms**. Captured mesh elements must fit whole.
 
 ## Finish the surface
 
@@ -62,7 +62,7 @@ Use **Weights** to see the falloff. If a shifted panel crosses an opening, enabl
 
 ## Edit a dense layout
 
-| What you want to do | Choose in **Performance and instances** |
+| What you want to do | Choose in **Viewport & Performance** |
 | --- | --- |
 | Move a helper or adjust a spline | **Progressive** shows a sample while you edit. Start with a sample limit of 256 and let the full layout settle. |
 | Navigate a large scene | **Nitrous** keeps the full mesh in the stack and switches distant layouts to wire bounds. |
@@ -74,7 +74,7 @@ When editing several modifiers, try **Progressive**. Changes replace pending pre
 
 With a small panel cache, change the same rows a few times and watch the panel reuse counter. Switching to other rows can briefly reduce reuse while the cache adapts. A mix of simple and detailed pieces can show many hits while still spending most of the time rebuilding rounded edges. Compare edit time as well as [reuse counts](performance.md#v30-mixed-panel-pressure). If memory is tight, lower **Panel cache MB**. Setting it to zero disables reuse. Hold **Esc** during a foreground rebuild to cancel, then release it and edit a setting to retry.
 
-For projected layouts, turn off projection guides and set the guide slot to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
+For projected layouts, turn off projection guides and set Preview Layer to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
 
 ## Troubleshooting
 
@@ -83,7 +83,7 @@ For projected layouts, turn off projection guides and set the guide slot to zero
 
 | Symptom | First check |
 | --- | --- |
-| The modifier leaves the original spline visible | Check the selected plane and the [boundary validation messages](floor.md#if-the-shape-passes-through-unchanged). |
+| The modifier leaves the original spline visible | Check the selected plane and the [boundary validation messages](pattern.md#if-the-shape-passes-through-unchanged). |
 | A layer seems to have no effect | Solo the row and inspect its [weights](inspection.md#inspect-an-influence). Earlier layers can remove panels before this row runs. |
 | Editing feels slow | Try [Progressive mode](performance.md#viewport-detail) and lower the sample limit. Use **Full** before collapsing or exporting. |
 | The expected controls are missing | Restart Max with the [workspace configuration](max2027.md#launch-with-a-workspace-build). An older module may already be loaded. |

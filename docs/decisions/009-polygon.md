@@ -1,6 +1,6 @@
 # ADR 009 • Polygonal panels and a searchable library
 
-Accepted for Max parameter block 5. Keep the TectonFloor class and IDs 0–24. Append animatable patternAngle (25) in degrees with default zero. Append diagonal (8), herringbone (9), chevron (10) and hexagon (11). Load v5 before opening its scenes. The original aligned and staggered mapping still applies for patternID -1.
+Accepted for Max parameter block 5. Keep the TectonPattern class and IDs 0–24. Append animatable patternAngle (25) in degrees with default zero. Append diagonal (8), herringbone (9), chevron (10) and hexagon (11). Load v5 before opening its scenes. The original aligned and staggered mapping still applies for patternID -1.
 
 ## Geometry
 

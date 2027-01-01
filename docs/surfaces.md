@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Edge finishing](edges.md) · [Mesh variants](motifs.md#mesh-variants-and-materials)
 
-Open **Tecton Floor → UV and materials → Edit UV and materials**. The four tabs configure independent UV channels. The table selects a material once for each generated panel. Settings belong to the modifier and are embedded in the scene.
+Open **Tecton Pattern → UVs & Materials**. The four tabs configure independent UV channels. The table selects a material once for each generated panel. Settings belong to the modifier and are embedded in the scene.
 
 ![Teal and orange checker textures with seeded rotation, scale and offset on 80 panels](images/surface.png)
 
@@ -33,7 +33,7 @@ With all options off, generated panels use Max material ID 1. If only some faces
 
 ## MAXScript
 
-The example uses a selected node with Tecton Floor at the top of its stack. Channel 1 forms a continuous 500 × 250 mm texture. Channel 2 varies per panel. The material table uses two entries on a fresh modifier.
+The example uses a selected node with Tecton Pattern at the top of its stack. Channel 1 forms a continuous 500 × 250 mm texture. Channel 2 varies per panel. The material table uses two entries on a fresh modifier.
 
 ~~~maxscript
 (

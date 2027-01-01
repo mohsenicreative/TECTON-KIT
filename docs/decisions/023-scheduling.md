@@ -8,7 +8,7 @@ A fixed limit of eight workers left time on the table on a 32-thread workstation
 
 ## Decision
 
-Use one lazy C++20 worker pool per linked generator module. Tecton Floor and its linked Qt editors share that pool. The caller reserves a slot and publishes a ticket for helpers. Each ticket refers to the current evaluation only until all its participants finish. Workers claim batches of eight candidates. Output assembly remains in candidate order. Waiting callers poll cancellation outside the scheduling mutex. A failed thread launch reduces the number of participants. The Max module drains the pool in LibShutdown. Standalone callers can shut it down explicitly and subsequent calls fall back to serial generation.
+Use one lazy C++20 worker pool per linked generator module. Tecton Pattern and its linked Qt editors share that pool. The caller reserves a slot and publishes a ticket for helpers. Each ticket refers to the current evaluation only until all its participants finish. Workers claim batches of eight candidates. Output assembly remains in candidate order. Waiting callers poll cancellation outside the scheduling mutex. A failed thread launch reduces the number of participants. The Max module drains the pool in LibShutdown. Standalone callers can shut it down explicitly and subsequent calls fall back to serial generation.
 
 Auto sets a ceiling of one fewer than the runtime logical CPU count with a minimum of one. A positive custom count cannot exceed that ceiling. Maximum Performance overrides custom limits and allows all logical processors. A modifier-owned transient accessor keeps that exception local to the current session. A save-first warning remains visible beside the checkbox. No process affinity or OS priority settings change.
 

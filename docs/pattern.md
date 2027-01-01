@@ -1,30 +1,50 @@
-# Panel patterns in Tecton Floor v37
+# Tecton Pattern v38
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 
-Use **Tecton Floor** on a closed outline to lay out floors, walls and ceilings. For other inputs, see [spline paths](paths.md), [mesh faces](direct.md) or [projection onto a separate mesh](conformance.md).
+Use **Tecton Pattern** on a closed outline to lay out floors, walls and ceilings. For other inputs, see [spline paths](paths.md), [mesh faces](direct.md) or [projection onto a separate mesh](conformance.md).
 
 ## Use it in 3ds Max 2027
 
 [Build and load the plug-ins](max2027.md#launch-with-a-workspace-build) before opening your scene.
 
 1. Draw a closed, flat spline with straight segments. For a hole, add a second closed loop to the same shape. For doors, windows or linked profiles, use [architectural openings](openings.md).
-2. Apply **Tecton Floor** from the modifier list. Choose the local plane that contains the outline. XY keeps Z constant, YZ keeps X constant and ZX keeps Y constant.
-3. Open **Panel Pattern → Browse patterns**. Search by name and double-click a thumbnail or choose **Use pattern**. Cancel leaves the selection intact.
+2. Apply **Tecton Pattern** from the modifier list. Choose **Placement → Fill Outline** and the local plane that contains the outline. XY keeps Z constant, YZ keeps X constant and ZX keeps Y constant.
+3. Open **Pattern & Size → Built-in Patterns**. Search by name and double-click a thumbnail or choose **Apply Pattern**. Cancel leaves the selection intact.
 4. Edit the shape below the modifier to change the footprint. For a large scene, try [progressive previews](performance.md#viewport-detail).
 
 <details>
 <summary><strong>MAXScript example for a selected outline</strong></summary>
 
 ~~~maxscript
-addModifier $ (TectonFloor widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 patternID:9 patternAngle:17.25 patternSeed:73 densityPercent:85 heightVariationPercent:30 originUMM:-75 originVMM:45 minimumCutMM:50)
+addModifier $ (TectonPattern widthMM:500 depthMM:250 thicknessMM:40 gapMM:10 patternID:9 patternAngle:17.25 patternSeed:73 densityPercent:85 heightVariationPercent:30 originUMM:-75 originVMM:45 minimumCutMM:50)
 ~~~
 
 </details>
 
+## Command panel
+
+Placement and Pattern & Size open first. Expand the other rollouts as needed.
+
+| Rollout | What to do |
+| --- | --- |
+| Placement | Choose **Fill Outline**, **Follow Path** or **Project onto Mesh** on a spline. **Cover Mesh Faces** appears automatically on a mesh. |
+| Pattern & Size | Pick a built-in layout or open Pattern Editor for saved patterns and custom meshes. On a path, Height is one course and Wall Height spans the whole path surface. |
+| Layout & Joints | Adjust Joint, origin, Min Piece and Repeat & Clipping. |
+| Distribution & Influences | Set density, height variation and seed. Choose a Preview Layer from 1 to 16 or enter 0 to turn it off. |
+| Mesh Fitting | Choose rigid or bent panels, normal alignment, reach, subdivision and projection guides. |
+| Openings & Cutouts | Add doors, windows or spline profiles and set clearances. |
+| Edges & Shading | Tune edge profiles, smoothing and normals. |
+| UVs & Materials | Choose physical scale, texture channels and weighted material IDs. |
+| Diagnostics | Inspect overlap and self-intersection counts. Cleanup removes pieces and runs synchronously. |
+| Viewport & Performance | Set preview quality, CPU threads and cache budgets. Save first before using Maximum Performance. |
+| Output | Bake Instances adds full-detail nodes while keeping the procedural original. |
+
+Switching spline placement changes both mode flags in one undo step. Returning to a mode keeps its settings. A mesh uses the faces below the modifier, even if the modifier previously followed a path.
+
 ## Pattern reference
 
-![Twenty built-in Tecton Floor layouts rendered in 3ds Max](images/patterns.png)
+![Twenty built-in Tecton Pattern layouts rendered in 3ds Max](images/patterns.png)
 
 The chooser shows each pattern at full density in a fixed window. The Random thumbnail uses the current seed. The viewport shows actual clipping, density and heights. Choose **About TECTON KIT** in the gallery for author and license details.
 
@@ -50,13 +70,13 @@ The chooser shows each pattern at full density in a fixed window. The Random thu
 | Diamond | 17 | Staggered rhombi with Width and Depth as diagonals and a perpendicular gap |
 | Triangles | 18 | Split rectangular cells into two triangles, leaving a perpendicular gap along the diagonal |
 | Cross split | 19 | Alternate split direction on adjacent cells |
-| [Custom motif](motifs.md) | 20 | Use **Motif designer** to build a cell or load a preset. The gallery holds the twenty built-in patterns. |
+| [Custom motif](motifs.md) | 20 | Use **Pattern Editor** to build a cell or load a preset. The gallery holds the twenty built-in patterns. |
 
 ## Layout controls
 
 Angle rotates the lattice counterclockwise in the selected plane about the lower bounding-box corner. U/V offsets move along the rotated axes. The boundary and influence sources stay fixed. Columns advance along U and rows along V. Earlier rows and columns can still intersect the boundary. Pitch includes the gap. For the original bonds, row shifts round down to a 0.1 mm tick. Thickness extends along the positive remaining axis.
 
-**Distribution → Edit layers** opens the [layer editor](distribution-design.md). Three base controls apply before the stack. Density is a probability per candidate, so a small room may differ from the requested percentage. Increasing it restores panels without moving the ones already present. Height variation reduces thickness independently from panel to panel, down to at least 0.1 mm. It never changes the base. Change the seed for a different realization of all enabled variations. With full density, constant height and a regular bond, changing the seed has no visible effect.
+**Distribution & Influences → Influence Layers** opens the [layer editor](distribution-design.md). Three base controls apply before the stack. Density is a probability per candidate, so a small room may differ from the requested percentage. Increasing it restores panels without moving the ones already present. Height variation reduces thickness independently from panel to panel, down to at least 0.1 mm. It never changes the base. Change the seed for a different realization of all enabled variations. With full density, constant height and a regular bond, changing the seed has no visible effect.
 
 | Control | Default | Range in the Max adapter |
 | --- | ---: | --- |
@@ -79,19 +99,19 @@ Lengths are local physical millimetres. Positive gaps separate tiles. Zero minim
 
 ## Project onto a mesh
 
-Use the [Mesh conformance rollout](conformance.md) with a flat closed outline. Pick a separate target and choose Rigid or Deform. Disable Follow spline first. Layout editors work in the source plane. Inspect the projected result in the Max viewport.
+Choose [Placement → Project onto Mesh](conformance.md) on a flat closed outline. Pick a separate target, then choose Rigid or Bend to Surface under Mesh Fitting. Layout editors work in the source plane. Inspect the projected result in the Max viewport.
 
 ## Editing and viewport detail
 
 Leave an editor open to orbit, zoom or pick a source. The draft belongs to the original modifier even if selection changes. Opening another editor brings the existing one forward. Finish or cancel that draft first. Preview geometry uses the last evaluated input at editor launch. Reopen after changing the underlying shape. Standard file dialogs and confirmations can still block interaction.
 
-Use **Panel Pattern → Draft viewport** for a lighter mesh. It omits edge profiles, generated shading and procedural map and material passes. It uses a minimum path sampling tolerance of 2 mm. Scanline rendering requests full detail. Turn draft off before exporting, taking snapshots, collapsing the stack or editing by face index. These operations can use viewport geometry. Plain flat panels already using sharp edges may show little change. Set Guide slot to 0 to hide inspection strokes.
+Use **Viewport & Performance → Draft Preview** for a lighter mesh. It omits edge profiles, generated shading and procedural map and material passes. It uses a minimum path sampling tolerance of 2 mm. Scanline rendering requests full detail. Turn draft off before exporting, taking snapshots, collapsing the stack or editing by face index. These operations can use viewport geometry. Plain flat panels already using sharp edges may show little change. Set Preview Layer to 0 to hide inspection strokes.
 
 ## Repeat and clipping
 
 See [spacing and diagnostics](inspection.md) for per-row offsets, independent V joints and whole-grid fitting. These spacing settings also work with the repeat cycle switched off.
 
-Open **Panel Pattern → Repeat and clipping**. Select a cycle length from 1 to 16. Zero switches off the offsets and skips while leaving clipping available. Choose rows, columns, their sum or their difference. Phase shifts the starting step. The first step is numbered zero and negative addresses wrap around the same cycle.
+Open **Layout & Joints → Repeat & Clipping**. Select a cycle length from 1 to 16. Zero switches off the offsets and skips while leaving clipping available. Choose rows, columns, their sum or their difference. Phase shifts the starting step. The first step is numbered zero and negative addresses wrap around the same cycle.
 
 U and V move along the rotated pattern axes. N lifts or lowers the entire panel along the local surface normal. For each axis the offset equals the step number times the per-step increment plus that step’s adjustment. **Skip** removes the step. Try **Half bond**, **Stair steps** or **Alternate gaps** to populate a new cycle. These replace the cycle and keep your clipping choice. Enable **Adjust individual steps** for overrides. The [live preview](edges.md#draft-previews) includes the layers and cuts. Compare both clipping orders with a Move layer to see the difference. OK commits the draft together, Cancel discards it and Reset restores the defaults.
 
@@ -123,25 +143,25 @@ The tabs use one-based MAXScript indexing. Index 1 controls step zero. The contr
 )
 ~~~
 
-By default the repeat is placed first, the panel is cut and then layers move the solid. **Clip after layer transforms** instead cuts the posed solid against the outline and openings along the surface normal. The search includes panels that can move into the boundary. Minimum cut then uses the projected span of each final piece along the first projected edge and its perpendicular. If that edge projects to a point, the next edge sets the direction.
+By default the repeat is placed first, the panel is cut and then layers move the solid. **Clip After Transforms** instead cuts the posed solid against the outline and openings along the surface normal. The search includes panels that can move into the boundary. Minimum cut then uses the projected span of each final piece along the first projected edge and its perpendicular. If that edge projects to a point, the next edge sets the direction.
 
 Large offsets, scaling or tilt can increase the candidate count and cut work. Reduce their reach or enlarge the panel pitch if a limit is reached. Offsets and their combined value must stay within ±100,000 mm per axis. The editor does not resolve panel-to-panel collisions. For split triangles the diagonal gap must be small enough to leave two nonempty pieces.
 
 ## Edge finishing
 
-Open **Edge finishing → Edit edges and normals** for the [profile and shading controls](edges.md). All scene and image influences now live in [distribution layers](distribution-design.md). The separate influence parameters were removed without migration. Start with a new scene or a disposable copy.
+Open **Edges & Shading** for the [profile and shading controls](edges.md). All scene and image influences now live in [distribution layers](distribution-design.md). The separate influence parameters were removed without migration. Start with a new scene or a disposable copy.
 
 ## If the shape passes through unchanged
 
 - For mesh projection, check the target and eligible faces (−21), then the reach and coverage (−22). Disable projection to see the source layout.
 - For path mode, use a single planar spline and check its [turns and thickness](paths.md). In outline mode check for open, curved or nonplanar segments. Max must provide a Bezier representation. The adapter checks effective linearity and allows up to 0.01 mm normal deviation from the first knot.
 - In outline mode use one outer ring and disjoint holes wholly inside it. Winding and ring order do not matter. No touching, crossing, nested islands, overlapping segments or duplicated closing knots. Keep at most 128 total knots and local coordinates within ±100,000 mm.
-- Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no floor.
+- Coordinates and dimensions round to 0.1 mm before clipping. Tiny features can disappear or become invalid. Distinct vertices that would collapse in the host conversion are rejected. A layout that misses the entire footprint produces no panels.
 - Increase the tile size if the layout exceeds the work or memory limits below. If every panel is removed, including at zero density, Max shows the source shape.
 
 ### Evaluation status
 
-Check the status below **Motif designer** or read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces, excluding candidates omitted by density. Instances share the most recent evaluation.
+Check the status below **Pattern Editor** or read `$.modifiers[1].lastEvaluation` in MAXScript. A nonnegative value counts removed pieces, excluding candidates omitted by density. Instances share the most recent evaluation.
 
 | Code | Meaning | Code | Meaning |
 | ---: | --- | ---: | --- |
@@ -159,9 +179,9 @@ Check the status below **Motif designer** or read `$.modifiers[1].lastEvaluation
 
 ## Standalone contract
 
-[planar::decompose](../include/tectonkit/core/planar.hpp) accepts a Boundary of implicitly closed rings in mm. It returns an integer cell grid or planar::Error. The overlap helper takes a sorted axis and returns a half-open range of intersecting cells. [generate_floor](../include/tectonkit/generators/floor.hpp) returns a Floor, planar::Error or FloorError. The standalone dimensions each accept 0.1–10,000 mm. Floor contains an owned indexed Mesh, a visibility mask per triangle and an occupied tile count. A tile split by a cutout counts once even if it has several components.
+[planar::decompose](../include/tectonkit/core/planar.hpp) accepts a Boundary of implicitly closed rings in mm. It returns an integer cell grid or planar::Error. The overlap helper takes a sorted axis and returns a half-open range of intersecting cells. [generate_pattern](../include/tectonkit/generators/pattern.hpp) returns PatternGeometry, planar::Error or PatternError. The standalone dimensions each accept 0.1–10,000 mm. PatternGeometry contains an owned indexed Mesh, a visibility mask per triangle and an occupied tile count. A tile split by a cutout counts once even if it has several components.
 
-For unrotated IDs 0–7 on orthogonal boundaries without active layers, edge settings or repeats, each pass permits 131,072 candidates and 250,000 tile-cell intersections including empty cells. Both passes classify cuts identically. The first counts retained cells. The default 64 MiB payload budget reserves at most eight vertices, twelve triangles and twelve edge masks per occupied cell, excluding temporary storage and Max's mesh copy. See [ADR 005](decisions/005-floor.md).
+For unrotated IDs 0–7 on orthogonal boundaries without active layers, edge settings or repeats, each pass permits 131,072 candidates and 250,000 tile-cell intersections including empty cells. Both passes classify cuts identically. The first counts retained cells. The default 64 MiB payload budget reserves at most eight vertices, twelve triangles and twelve edge masks per occupied cell, excluding temporary storage and Max's mesh copy. See [ADR 005](decisions/005-pattern.md).
 
 Active edge settings, repeats, layers, rotated and polygonal cases use the [polygon path](decisions/009-polygon.md). [ADR 011](decisions/011-repeat.md) describes the transformed clipping path. The straight-edge boundary may be concave, with disjoint interior holes. Triangles are supported. Input vertices snap to 0.1 mm. Intersections use double precision. Very thin features can be lost or rejected in float conversion.
 
@@ -169,12 +189,12 @@ Active edge settings, repeats, layers, rotated and polygonal cases use the [poly
 
 ### Desktop checklist for a future authorized session
 
-Run [preview-floor.ms](../scripts/preview-floor.ms) in a fresh empty Max session after building. The fixture creates a 3,200 × 2,100 mm L-shaped room with two openings. V1 desktop testing verified the editable openings and gap changes. V14 desktop testing is pending.
+Run [preview-pattern.ms](../scripts/preview-pattern.ms) in a fresh empty Max session after building. The fixture creates a 3,200 × 2,100 mm L-shaped room with two openings. V1 desktop testing verified the editable openings and gap changes. V14 desktop testing is pending.
 
 1. Verify the repeat preview, reset, cancel, one-step undo and clip order. Check all twenty thumbnail labels and the selected highlight. Choose Third bond, undo and redo. Compare joint placement to the schematic.
 2. Set Random, density 65, height variation 75 and seed 73. Inspect heights in perspective. Change seed and restore 73.
 3. Set density to zero and check the recovery message. Restore 100. Move the left opening with Show End Result enabled. Check that unaffected panels retain their heights.
-4. Check layout at different display scales, including scrolling to the status text. Verify the six rollouts, edge diagram, profile options and source-specific controls.
+4. Check layout at different display scales, including scrolling to the status text. Verify the eleven rollouts, edge diagram, profile options and source-specific controls.
 
 ### Automated checks
 
@@ -184,7 +204,7 @@ Run ./scripts/test-max2027.ps1 -Test path to test the [spline workflow](paths.md
 
 Run ./scripts/test-max2027.ps1 -Test inspection to exercise fitted panels, shift undo, guide snapshots and cache invalidation with a moving helper. A fresh process verifies saved controls and recomputed overlap counts.
 
-Run the CPU presets and then `./scripts/test-max2027.ps1 -Test floor`. The Batch fixture builds a 3,000 × 2,100 mm footprint, removes a 1,100 × 900 mm corner and a 500 × 500 mm opening. A single oversized tile must give 5,060,000 mm² of top area. The test switches to smaller staggered panels, saves and reopens the scene, checks that it remains editable and renders floor.png. The test also verifies six physical scales, threshold equality, empty-result recovery and YZ and ZX dimensions. A second Batch process loads pattern.max and distributed.max and edits the saved controls. The distribution fixture checks undo, zero-density recovery, varied heights, a seed change, vertex-for-vertex replay and Scanline rendering. Pass `-PreviousPattern` with the v2 pattern.max fixture to verify its 864 faces. Optionally pass `-LegacyFloor` with a trusted floor.max from the original v1 test to verify the original 928 faces and zero defaults. The runner prints a unique directory under out/max-tests containing the scene, image and logs.
+Run the CPU presets and then `./scripts/test-max2027.ps1 -Test pattern`. The Batch fixture builds a 3,000 × 2,100 mm footprint, removes a 1,100 × 900 mm corner and a 500 × 500 mm opening. A single oversized tile must give 5,060,000 mm² of top area. The test switches to smaller staggered panels, saves and reopens the scene, checks that it remains editable and renders pattern.png. The test also verifies six physical scales, threshold equality, empty-result recovery and YZ and ZX dimensions. A second Batch process loads pattern.max and distributed.max and edits the saved controls. The distribution fixture checks undo, zero-density recovery, varied heights, a seed change, vertex-for-vertex replay and Scanline rendering. The runner prints a unique directory under out/max-tests containing the scene, image and logs.
 
 Run `./scripts/test-max2027.ps1 -Test edges` for rim profiles, mapped triangles, smoothing, Scanline shading and fresh-process reload.
 
@@ -198,4 +218,4 @@ Run `./scripts/test-max2027.ps1 -Test motif` to exercise the original two [examp
 
 Run `./scripts/test-max2027.ps1 -Test variants` to capture a Max box and edited mesh, delete the source, verify the rebuilt UV and material ID, then generate the mosaic example. The fixture checks weights, UV seams, both rendered colors and a fresh-process reload. Pass `-PreviousMotif` with a trusted v8 motif.max to verify legacy data.
 
-Run `./scripts/test-max2027.ps1 -Test surface` to check physical projection, independent channels, seeded material choices, undo, clone, invalid input, Scanline rendering, reload and captured overrides. Supply `-PreviousVariants` with a trusted v9 variants.max to check migration. The floor fixture also verifies texture scale across six system-unit settings.
+Run `./scripts/test-max2027.ps1 -Test surface` to check physical projection, independent channels, seeded material choices, undo, clone, invalid input, Scanline rendering, reload and captured overrides. Supply `-PreviousVariants` with a trusted v9 variants.max to check migration. The pattern fixture also verifies texture scale across six system-unit settings.

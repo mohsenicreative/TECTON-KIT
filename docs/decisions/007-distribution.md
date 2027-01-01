@@ -1,6 +1,6 @@
 # ADR 007 • Stable placement keys and selectable patterns
 
-Accepted for Tecton Floor parameter block version 3. Supersedes the gallery and distribution planning items of [ADR 006](006-patterns.md).
+Accepted for Tecton Pattern parameter block version 3. Supersedes the gallery and distribution planning items of [ADR 006](006-patterns.md).
 
 Keep the existing class, block and field IDs 0–9. Append patternID (10), patternSeed (11), densityPercent (12) and heightVariationPercent (13). The default pattern ID -1 resolves the legacy stagger flag. Selecting a thumbnail writes an explicit ID 0–3 in one undo operation. Returning to -1 restores the old flag. Never reuse a published ID. Keep defaults at seed zero, full density and no height variation. V3 scenes require the updated binary.
 

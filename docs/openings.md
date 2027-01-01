@@ -1,8 +1,8 @@
 # Architectural openings
 
-[Visual guide](README.md) · [Spline paths](paths.md) · [Repeat and clipping](floor.md#repeat-and-clipping)
+[Visual guide](README.md) · [Spline paths](paths.md) · [Repeat and clipping](pattern.md#repeat-and-clipping)
 
-Open **Architectural openings → Doors, windows and cuts** on Tecton Floor. Choose **Door**, **Window** or **Spline** to add a cut. Select its row to adjust it or use **Remove**. The preview uses the last evaluated shape. If the editor shows a sample, evaluate the modifier first for actual dimensions. OK stores the list as one edit.
+Open **Openings & Cutouts** on Tecton Pattern. Choose **Door**, **Window** or **Spline** to add a cut. Select its row to adjust it or use **Remove**. The preview uses the last evaluated shape. If the editor shows a sample, evaluate the modifier first for actual dimensions. OK stores the list as one edit.
 
 ![Offscreen Qt preview showing a door, window and triangular profile in the same wall](images/openings.png)
 
@@ -20,7 +20,7 @@ Distances are local millimetres. Measure from the lower left of the original bou
 
 For a 4,000 × 2,600 mm wall, try a 900 × 2,100 mm door at U 300 and a 900 × 1,200 mm window at U 1,600 with sill 900. With 10 mm opening clearance the door spans U 290 to 1,210. A 20 mm outer inset leaves its threshold at V 20 and head at V 2,110.
 
-Use **Repeat and clipping → Clip after layer transforms** to keep moved panels out of the openings. Closed paths already use that mode. Whole captured meshes that cross a cut are omitted. The modifier generates the surrounding panels only. Frames and glazing are separate scene geometry.
+Use **Repeat & Clipping → Clip After Transforms** to keep moved panels out of the openings. Closed paths already use that mode. Whole captured meshes that cross a cut are omitted. The modifier generates the surrounding panels only. Frames and glazing are separate scene geometry.
 
 ## Limits
 
@@ -45,7 +45,7 @@ The opening tabs are one-based. Assign a closed shape node to openingNode for ty
 ~~~maxscript
 (
 local wall = rectangle width:(4000 * units.decodeValue "1mm") length:(2600 * units.decodeValue "1mm")
-local panels = TectonFloor boundaryClearanceMM:20 openingClearanceMM:10
+local panels = TectonPattern boundaryClearanceMM:20 openingClearanceMM:10
 addModifier wall panels
 panels.openingUMM[1] = 300
 panels.openingWidthMM[1] = 900

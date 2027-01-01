@@ -8,9 +8,9 @@ Build a curved panel surface using the same patterns and layers as the flat layo
 
 ## First layout
 
-1. Draw a circle of radius 1,400 mm in the local XY plane. Apply **Tecton Floor**.
-2. Open **Spline path** and enable **Follow spline**. Choose **Edit path and corners** and set Height to 1,472 mm. Choose Center alignment.
-3. Set panel width to 490 mm, depth to 200 mm, thickness to 110 mm and gap to 12 mm. Width runs along the path. Depth sets the panel height. Thickness extends across the path.
+1. Draw a circle of radius 1,400 mm in the local XY plane. Apply **Tecton Pattern**.
+2. Choose **Placement → Follow Path**. Open **Path & Corners** and set **Wall Height** to 1,472 mm. Choose Center alignment.
+3. Set panel width to 490 mm, height to 200 mm and thickness to 110 mm. Set **Layout & Joints → Joint** to 12 mm. Width runs along the path. Height sets one course. Thickness extends across the path.
 4. Choose Aligned, leave the pattern angle at zero and enable **Fit whole rows and columns** in Repeat and clipping. Move the loop seam to 12% and switch to Top view to see the start.
 5. For a test with a bend, replace the circle with an open L-shaped spline. Try Miter, Bevel and Round. The gold line shows the input and coral marks the layout start.
 
@@ -20,7 +20,7 @@ In XY the wall rises along local Z. YZ rises along X and ZX rises along Y. Rotat
 
 ## Panel placement
 
-In **Spline path → Edit path and corners**, choose **Panel placement**.
+In **Placement → Follow Path → Path & Corners**, choose **Panel placement**.
 
 | Mode | When to use it | What happens on a bend |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Turn unwrapping off and use 3D projection to measure distances in the object’s
 ~~~maxscript
 (
 local wall = circle radius:(units.decodeValue "1400mm")
-local panels = TectonFloor followSpline:true pathHeightMM:1472 widthMM:490 depthMM:200 thicknessMM:110 gapMM:12
+local panels = TectonPattern followSpline:true pathHeightMM:1472 widthMM:490 depthMM:200 thicknessMM:110 gapMM:12
 panels.patternID = 0
 panels.fitPanels = true
 panels.pathSeamPercent = 12

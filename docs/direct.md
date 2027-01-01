@@ -2,17 +2,17 @@
 
 [Visual guide](README.md) · [Project a spline](conformance.md) · [Large layouts](performance.md)
 
-Apply **Tecton Floor** directly to a mesh. The modifier reads the evaluated triangles below it in the stack. You can also use [a spline and a separate target](conformance.md) to control the layout footprint independently.
+Apply **Tecton Pattern** directly to a mesh. The modifier reads the evaluated triangles below it in the stack. You can also use [a spline and a separate target](conformance.md) to control the layout footprint independently.
 
 ![Scanline render of the direct mesh test with panels crossing a roof ridge](images/direct.png)
 
 ## First layout
 
 1. Start with an open, welded mesh roof or an Editable Poly. Choose a surface visible from above. For a closed solid, select just the roof faces and leave the selection available below the modifier.
-2. Apply **Tecton Floor** to the mesh and choose XY. For vertical work choose YZ or ZX. In **Mesh conformance**, enable **Selected faces only** when working on part of the object.
-3. Direct input automatically uses the underlying mesh and clips to its edges. The external pick controls are disabled. The modifier outputs the generated panels alone. Keep a separate copy of the input if the substrate should also render.
-4. Choose **Rigid** for individual boards or **Deform** for cladding. For the roof above use a 320 mm width, 190 mm depth, 14 mm gap, Deform and two subdivisions. Turn off normal alignment for vertical thickness.
-5. Turn on **Adaptive subdivision**, start at 1 mm error and compare the refined count with a higher tolerance. Turn off **Draft viewport** to see full detail.
+2. Apply **Tecton Pattern** to the mesh and choose XY. For vertical work choose YZ or ZX. In **Placement**, enable **Selected Faces Only** when working on part of the object.
+3. Direct input automatically uses the underlying mesh and clips to its edges. The external target picker stays hidden. The modifier outputs the generated panels alone. Keep a separate copy of the input if the substrate should also render.
+4. Open **Mesh Fitting** and choose **Rigid** for individual boards or **Bend to Surface** for cladding. For the roof above use a 320 mm width, 190 mm depth, 14 mm joint, Bend to Surface and two subdivisions. Turn off normal alignment for vertical thickness.
+5. Turn on **Adaptive subdivision**, start at 1 mm error and compare the refined count with a higher tolerance. Turn off **Draft Preview** to see full detail.
 6. For joints measured along a slope, try **Preserve surface joints**. Check the fold lines. Switch it off for surfaces that cannot unfold without stretching.
 
 ## What gets cut
@@ -27,21 +27,21 @@ For directional layouts, choose a single sheet without overlapping projections. 
 
 **Preserve surface joints** unfolds connected triangles across shared edges using their measured lengths. For example, a 2 mm gap across a roof crest with 3:4 slopes projects to 1.6 mm from above. The setting preserves the 2 mm distance measured on the developed surface. It applies to direct input only. Start with a slope or a folded strip and use the panel origin and angle to position the joints.
 
-The first eligible triangle in each component establishes the orientation. A vertical first triangle is supported in unfolded mode. Its horizontal tangent sets U and the face winding determines the sheet normal. Check the direction of thickness before applying offsets. The layout uses unfolded coordinates, including the coordinates for pattern origins, openings and local layers. The face frames supply orientation and thickness. Reach and interpolated target normals are intended for directional projection. A rigid panel spanning a crease uses one frame and can bridge the fold. Use Deform to cut the panel at the fold. No mode guarantees a fixed gap between raised outer edges.
+The first eligible triangle in each component establishes the orientation. A vertical first triangle is supported in unfolded mode. Its horizontal tangent sets U and the face winding determines the sheet normal. Check the direction of thickness before applying offsets. The layout uses unfolded coordinates, including the coordinates for pattern origins, openings and local layers. The face frames supply orientation and thickness. Reach and interpolated target normals are intended for directional projection. A rigid panel spanning a crease uses one frame and can bridge the fold. Use Bend to Surface to cut the panel at the fold. No mode guarantees a fixed gap between raised outer edges.
 
 ### Continue a pattern around a fold
 
-Start with a welded mesh. Choose **Preserve surface joints** and **Deform**. Try zero subdivisions first. A panel crossing a shared fold now gets vertices where its edges meet the crease in the unfolded sheet. Both skins and the rim follow the fold. Each new UV corner interpolates within its original face, so separate texture charts stay separate. Child triangles inherit the material ID.
+Start with a welded mesh. Choose **Preserve surface joints** and **Bend to Surface**. Try zero subdivisions first. A panel crossing a shared fold now gets vertices where its edges meet the crease in the unfolded sheet. Both skins and the rim follow the fold. Each new UV corner interpolates within its original face, so separate texture charts stay separate. Child triangles inherit the material ID.
 
 For example, a 125 mm sheet can fold at 37.5 mm without a joint or a midpoint sample there. On the tested roof, the 5 mm skin reaches 28.75 mm at a 22.5 mm ridge. The two slopes each measure 5 mm to that raised edge. Extra subdivisions still control the rest of the panel. The refined counter includes only panels that received regular subdivision. Crease cuts alone do not increase it.
 
 Crease cuts stop at the endpoints of the shared edge. A fold on one tab of a sheet leaves the flat tab across a gap alone. When a fold ends inside a triangle, the new endpoint also connects to surrounding vertices for triangulation. Those extra edges are hidden.
 
-Two planes share a miter. At three to twelve distinct face directions, the solver fits a common offset in the least-squares sense, once per direction. This is exact when all planes agree and the system has full rank. At an incompatible junction the skin can depart from the requested thickness. A singular system, more than twelve directions or a displacement above four times the requested offset falls back to the winning source face. Use [Check 3D conflicts](inspection.md#check-finished-panels) to flag crossing faces before committing to a sharp corner.
+Two planes share a miter. At three to twelve distinct face directions, the solver fits a common offset in the least-squares sense, once per direction. This is exact when all planes agree and the system has full rank. At an incompatible junction the skin can depart from the requested thickness. A singular system, more than twelve directions or a displacement above four times the requested offset falls back to the winning source face. Use [Check 3D Overlaps](inspection.md#check-finished-panels) to flag crossing faces before committing to a sharp corner.
 
 ### Check thickness at folds
 
-With **Preserve surface joints** and **Deform** enabled, evaluate the modifier and read the projection rollout. The fold count includes vertices on both skins and the rim. A fallback means the corner solver used the source face because it could not compute a stable common offset. The maximum error is the largest absolute difference between the requested offset and the achieved distance along a sampled plane normal.
+With **Preserve surface joints** and **Bend to Surface** enabled, evaluate the modifier and read the projection rollout. The fold count includes vertices on both skins and the rim. A fallback means the corner solver used the source face because it could not compute a stable common offset. The maximum error is the largest absolute difference between the requested offset and the achieved distance along a sampled plane normal.
 
 Turn on **Show projection guides** to mark individual fallback vertices and errors above 0.001 mm with amber crosses. The display records up to 512 problem vertices. It shares the overlay limit with the other guides.
 
@@ -68,7 +68,7 @@ Select an open mesh before running this example in a disposable scene.
 ~~~maxscript
 (
     local owner = $
-    local panels = TectonFloor widthMM:320 depthMM:190 thicknessMM:25 gapMM:14
+    local panels = TectonPattern widthMM:320 depthMM:190 thicknessMM:25 gapMM:14
     panels.conformMode = 1
     panels.adaptiveProjection = true
     panels.projectionSteps = 2
@@ -83,7 +83,7 @@ Select an open mesh before running this example in a disposable scene.
 | Additional property | Default | Effect |
 | --- | --- | --- |
 | clipTargetBoundary | false | Enable perimeter clipping on a separate target. Always active for direct input. |
-| adaptiveProjection | false | Test midpoint error before each level in Deform mode. |
+| adaptiveProjection | false | Test midpoint error before each level in Bend to Surface mode. |
 | projectionToleranceMM | 1 | Error threshold from 0.001 to 10,000 mm. |
 | preserveSurfaceJoints | false | Unfold a direct input before placement. |
 | cornerSamples | Read-only | Final placed vertices with at least two incident plane directions. |

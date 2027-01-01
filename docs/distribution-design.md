@@ -1,8 +1,8 @@
-# Distribution layers
+# Influence Layers
 
 [Visual guide](README.md) · [Movable relief example](README.md#try-a-movable-relief) · [Inspect weights](inspection.md#inspect-an-influence)
 
-Open **Distribution → Edit layers** on Tecton Floor. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. **Apply** updates the viewport and leaves the draft open. Each successful apply is one Max undo step. **OK** saves pending changes and closes. **Cancel** discards changes made since the last Apply. Save errors appear inside the editor so the draft remains available.
+Open **Distribution & Influences → Influence Layers** on Tecton Pattern. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. **Apply** updates the viewport and leaves the draft open. Each successful apply is one Max undo step. **OK** saves pending changes and closes. **Cancel** discards changes made since the last Apply. Save errors appear inside the editor so the draft remains available.
 
 ## Recover an edit
 
@@ -18,9 +18,9 @@ Try **Random lift** to vary panel elevations, **Scatter** to remove panels by se
 
 For example, add a Pivot / helper layer, select a point helper, set the radius to 500 mm, choose Smooth and set the N scale delta to −80%. Panels at the helper shrink to 20% thickness. At 250 mm they keep 60%. Beyond 500 mm they remain unchanged. Add a second Bitmap layer with Threshold to remove panels where the map is dark.
 
-Select a row and click **Weights** to inspect [influence heatmaps, viewport guides and overlap diagnostics](inspection.md). Guide slot uses the number on the layer, independent of list order.
+Select a row and click **Influence Weights** to inspect [influence heatmaps, viewport guides and overlap diagnostics](inspection.md). Preview Layer uses the number on the layer, independent of list order.
 
-In [Follow spline](paths.md), local U spans the path and local V rises from it. Project local helpers and spline endpoints onto the path with **Unwrap local influences**. Closed loops use the shorter distance across the seam.
+In [Follow Path](paths.md), local U spans the path and local V rises from it. Project local helpers and spline endpoints onto the path with **Unwrap local influences**. Closed loops use the shorter distance across the seam.
 
 ## Weights and presence
 
@@ -42,7 +42,7 @@ Chance defaults to 100%. A skipped row leaves the current result alone. Zero cha
 
 ## Transforms and limits
 
-Scale uses additive percentages from −99 to +900 per axis. Zero preserves size. Translation uses mm and rotation uses degrees. Each row multiplies its deltas by the weight, scales, rotates in X/Y/Z order and translates relative to the nominal base center. Later rows can rotate and scale earlier offsets. Normal scaling anchors the underside. Normal translation moves it. By default minimum cut and clipping precede all poses. [Repeat and clipping](floor.md#repeat-and-clipping) can move both operations after the pose. This removes overhang while allowing overlap between neighboring pieces.
+Scale uses additive percentages from −99 to +900 per axis. Zero preserves size. Translation uses mm and rotation uses degrees. Each row multiplies its deltas by the weight, scales, rotates in X/Y/Z order and translates relative to the nominal base center. Later rows can rotate and scale earlier offsets. Normal scaling anchors the underside. Normal translation moves it. By default minimum cut and clipping precede all poses. [Repeat and clipping](pattern.md#repeat-and-clipping) can move both operations after the pose. This removes overhang while allowing overlap between neighboring pieces.
 
 At most 16 slots, 1,024 segments per guide, 8,388,608 guide checks and 32 MiB of new grayscale snapshots, up to 4096 × 4096 per bitmap. Host decoding and cache storage are separate. Active missing or invalid sources return −14 and preserve the input. Mute or repair the affected row. Keep bitmap files available when moving scenes. Avoid instanced stacks across differently transformed nodes pending broader validation.
 
