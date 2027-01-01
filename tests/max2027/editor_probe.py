@@ -297,6 +297,23 @@ def probe(log):
             box = d.findChild(QtWidgets.QDialogButtonBox)
             apply = box.button(QtWidgets.QDialogButtonBox.StandardButton.Apply)
             if not steps:
+                source = d.findChild(QtWidgets.QComboBox, "Source")
+                radius = d.findChild(QtWidgets.QDoubleSpinBox, "influenceRadius")
+                handle = d.findChild(QtWidgets.QPushButton, "armRadius")
+                old_radius = radius.value()
+                source.setCurrentIndex(1)
+                radius.setValue(60)
+                handle.click()
+                assert handle.isChecked()
+                viewport_drag((60, 0), (110, 0))
+                assert radius.value() == 110, radius.value()
+                assert mod.layerType[0] == 1
+                wait_for(lambda: mod.draftLineCount > 0, "grid preview")
+                assert d.grab().save(str(folder / "influence.png"))
+                radius.setValue(old_radius)
+                source.setCurrentIndex(0)
+                assert not handle.isChecked()
+                print("Grid period drag and disarm passed", file=log)
                 weight.setValue(65)
                 apply.click()
                 assert rt.execute("$.modifiers[1].layerLevel[1]") == 65, (
@@ -338,6 +355,59 @@ def probe(log):
     if errors or len(steps) != 2:
         raise RuntimeError(str(errors or steps))
     print(*steps, sep=chr(10), file=log)
+    def reach():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle().endswith("Influence Layers")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, reach)
+            else:
+                errors.append("Influence Layers did not open")
+            return
+        d = dialogs[0]
+        try:
+            radius = d.findChild(QtWidgets.QDoubleSpinBox, "influenceRadius")
+            handle = d.findChild(QtWidgets.QPushButton, "armRadius")
+            assert radius.value() == 60
+            handle.click()
+            assert handle.isChecked()
+            viewport_drag((80, 0), (120, 0))
+            assert radius.value() == 100, radius.value()
+            assert rt.execute("$.modifiers[1].layerRadiusMM[1]") == 60
+            steps.append("reach")
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    for kind in (6, 5):
+        rt.execute("""(
+            local board = $TK_EditorProbe
+            local pat = board.modifiers[1]
+            local mm = units.decodeValue "1mm"
+            local source = if KIND == 6 then point pos:([20,0,0]*mm) else (
+                local guide = splineShape()
+                addNewSpline guide
+                addKnot guide 1 #corner #line ([20,0,0]*mm)
+                addKnot guide 1 #corner #line ([20,100,0]*mm)
+                updateShape guide
+                guide
+            )
+            pat.layerType[1] = KIND
+            pat.layerNode[1] = source
+            pat.layerRadiusMM[1] = 60
+            select board
+            modPanel.setCurrentObject pat
+            completeRedraw()
+        )""".replace("KIND", str(kind)))
+        steps.clear()
+        deadline = time.monotonic() + 12
+        QtCore.QTimer.singleShot(150, reach)
+        rt.windows.sendMessage(controls("Influence Layers...")[0], 0x00F5, 0, 0)
+        wait_for(lambda: errors or steps, "reach")
+        if errors:
+            raise RuntimeError(errors)
+        assert mod.draftLineCount == 0
+    print("Helper pivot and spline radius drags passed", file=log)
     # Reusing a path modifier on mesh input must use direct coverage.
     rt.execute("""(
         local roof = plane width:100 length:100 widthsegs:1 lengthsegs:1

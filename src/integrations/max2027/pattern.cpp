@@ -2660,7 +2660,8 @@ MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, 
                       L"clearCaches", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, 4,
                       L"refinePreview", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, p_end);
 
-tectonkit::editor::Scene preview_scene(Target, IParamBlock2&, TimeValue);
+tectonkit::editor::Scene preview_scene(Target, IParamBlock2&, TimeValue,
+                                       std::shared_ptr<unsigned long long> baseline = {});
 void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
     if (!tectonkit::designer::decode(pb.GetStr(motifData, t), design)) {
@@ -2695,7 +2696,8 @@ void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
                         patternName, MB_OK | MB_ICONWARNING);
     }
 }
-tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValue t) {
+tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValue t,
+                                       std::shared_ptr<unsigned long long> baseline) {
     tectonkit::editor::Scene scene;
     auto* owner = pb.GetOwner();
     if (!owner || owner->ClassID() != patternClassId)
@@ -2707,9 +2709,17 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
     scene.projected = cache->projected;
     scene.target = cache->surface;
     scene.projection = cache->config;
-    if (target.stamp && (!scene.projected || scene.target)) {
-        scene.viewport = [target, t, cache](const tectonkit::PatternGeometry* f) noexcept {
+    auto valid = [target, baseline, t]() {
+        auto* pb = target.get();
+        return pb && GetCOREInterface()->GetTime() == t &&
+               (!baseline ||
+                *baseline == static_cast<PatternMod*>(pb->GetOwner())->revision.load());
+    };
+    if ((target.stamp || baseline) && (!scene.projected || scene.target)) {
+        scene.viewport = [target, t, cache, valid](const tectonkit::PatternGeometry* f) noexcept {
             try {
+                if (f && !valid())
+                    return;
                 if (auto* current = target.get())
                     static_cast<PatternMod*>(current->GetOwner())->showDraft(*cache, t, f);
             } catch (...) {
@@ -2717,10 +2727,11 @@ tectonkit::editor::Scene preview_scene(Target target, IParamBlock2& pb, TimeValu
         };
     }
     if (cache->handle && (!scene.projected || scene.target)) {
-        scene.arm = [target, t, cache](std::function<void(tectonkit::editor::Handle)> update) {
-            auto show = [target, t, cache](const tectonkit::editor::Handle* state) {
+        scene.arm = [target, t, cache,
+                     valid](std::function<void(tectonkit::editor::Handle)> update) {
+            auto show = [target, t, cache, valid](const tectonkit::editor::Handle* state) {
                 auto* current = state ? target.get() : Target{target.owner, target.block}.get();
-                if (!current || (state && GetCOREInterface()->GetTime() != t))
+                if (!current || (state && !valid()))
                     return false;
                 auto* mod = static_cast<PatternMod*>(current->GetOwner());
                 if (state && !mod->TestAFlag(A_MOD_BEING_EDITED))
@@ -2754,11 +2765,13 @@ void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
             if (row.handle)
                 if (auto* n = GetCOREInterface()->GetINodeByHandle(row.handle))
                     nodes.push_back({row.handle, n->GetName()});
-        auto scene = preview_scene(target, *current, t);
+        auto version = std::make_shared<unsigned long long>(
+            static_cast<PatternMod*>(current->GetOwner())->revision.load());
+        auto scene = preview_scene(target, *current, t, version);
         scene.pick = pick_for(target);
         bool reload = false;
         scene.reloadLayers = [&] { reload = true; };
-        scene.commit = [target, t,
+        scene.commit = [target, t, version,
                         baseline = rows](const std::vector<Row>& draft) mutable -> std::wstring {
             try {
                 auto* dest = target.get();
@@ -2769,8 +2782,10 @@ void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
                 auto result = commit_layers(target, t, draft);
                 if (result.empty()) {
                     dest = target.get();
-                    if (dest)
+                    if (dest) {
                         baseline = layer_draft(*dest, t);
+                        *version = static_cast<PatternMod*>(dest->GetOwner())->revision.load();
+                    }
                 }
                 return result;
             } catch (...) {
@@ -2778,6 +2793,8 @@ void edit_layers(Target target, TimeValue t, IParamBlock2& pb) {
             }
         };
         tectonkit::editor::edit(rows, nodes, scene);
+        if (scene.viewport)
+            scene.viewport(nullptr);
         if (!reload)
             break;
         current = target.get();

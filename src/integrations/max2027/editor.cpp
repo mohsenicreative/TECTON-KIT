@@ -166,8 +166,18 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     auto* frame = combo("Frame", {"Surface   U / V / N", "World   X / Y / Z"});
     auto* projection = combo("Projection", {"UV / XY", "VN / YZ", "NU / ZX", "3D"});
     auto* radius = new QDoubleSpinBox;
+    radius->setObjectName("influenceRadius");
     radius->setRange(0.1, 1000000);
     form->addRow("Radius / period (mm)", radius);
+    auto* handle = new QPushButton("Edit radius in viewport");
+    handle->setObjectName("armRadius");
+    handle->setAutoDefault(false);
+    handle->setCheckable(true);
+    handle->setToolTip("Drag the gold ring to set grid spacing or reach. Spline reach is measured "
+                       "from the first guide point. Hold Shift for 10 mm increments.");
+    form->addRow(handle);
+    std::shared_ptr<HandleTool> tool;
+    Point anchor{};
     auto number = [&](const char* title, int max = 100) {
         auto* value = new QSpinBox;
         value->setRange(0, max);
@@ -229,6 +239,40 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     bool applied = false;
     main->addWidget(buttons);
     bool loading = false;
+    QObject::connect(handle, &QPushButton::toggled, &dialog, [&](bool on) {
+        tool.reset();
+        if (!on)
+            return;
+        auto i = list->currentRow();
+        if (!scene.arm || i < 0 || i >= int(draft.size())) {
+            handle->setChecked(false);
+            return;
+        }
+        auto r = draft[i];
+        anchor = {};
+        if (r.kind != SourceKind::grid) {
+            LayerStack stack;
+            r.muted = false;
+            r.chance = 100;
+            if (!scene.resolve || !scene.resolve({r}, stack) || stack.rows.empty() ||
+                stack.rows.front().guides.empty()) {
+                handle->setChecked(false);
+                hint->setText("Choose a valid source before editing its radius.");
+                return;
+            }
+            anchor = stack.surface.local(stack.rows.front().guides.front().a);
+        }
+        tool = scene.arm([radius](Handle h) { radius->setValue(h.radius); });
+        if (tool)
+            tool->sync({anchor, r.radius, 0, true});
+        else
+            handle->setChecked(false);
+    });
+    QObject::connect(list, &QListWidget::currentRowChanged, &dialog,
+                     [&] { handle->setChecked(false); });
+    for (auto* field : {kind, projection, node, frame})
+        QObject::connect(field, &QComboBox::currentIndexChanged, &dialog,
+                         [&] { handle->setChecked(false); });
     auto refresh = [&] {
         const int index = list->currentRow(), count = int(draft.size());
         const bool selected = index >= 0 && index < count;
@@ -256,6 +300,18 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
             file->setEnabled(r.kind == SourceKind::image);
             browse->setEnabled(file->isEnabled());
             level->setEnabled(r.kind == SourceKind::uniform);
+            bool period = r.kind == SourceKind::grid;
+            bool supports =
+                scene.arm && !r.world && !scene.options.path.enabled &&
+                (r.projection == Projection::xy || r.projection == Projection::xyz) &&
+                (period ||
+                 ((r.kind == SourceKind::pivot || r.kind == SourceKind::spline) && r.handle));
+            form->setRowVisible(handle, supports);
+            handle->setText(period ? "Edit period in viewport" : "Edit radius in viewport");
+            if (!supports)
+                handle->setChecked(false);
+            if (tool)
+                tool->sync({anchor, r.radius, 0, true});
             radius->setEnabled(r.kind == SourceKind::grid || r.kind >= SourceKind::spline);
             projection->setEnabled(r.kind == SourceKind::grid ||
                                    (r.kind >= SourceKind::image && r.kind != SourceKind::camera));
@@ -421,6 +477,7 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
             rebuild(i + step);
         });
     auto save = [&](bool close) {
+        handle->setChecked(false);
         if (scene.commit && !applied) {
             auto error = scene.commit(draft);
             if (!error.empty()) {
