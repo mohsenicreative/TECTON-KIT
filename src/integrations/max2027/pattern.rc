@@ -83,7 +83,7 @@ BEGIN
     CONTROL "", THICK_SPIN, "SpinnerControl", 0, 105, 84, 8, 11
     PUSHBUTTON "Pattern Editor...", EDIT_MOTIF, 4, 100, 108, 15
 END
-ID_LAYOUT DIALOGEX 0, 0, 116, 104
+ID_LAYOUT DIALOGEX 0, 0, 116, 124
 STYLE DS_SETFONT | WS_CHILD | WS_VISIBLE
 FONT 8, "Microsoft Sans Serif"
 BEGIN
@@ -100,6 +100,7 @@ BEGIN
     CONTROL "", CUT_EDIT, "CustEdit", WS_TABSTOP | WS_GROUP, 62, 49, 42, 11
     CONTROL "", CUT_SPIN, "SpinnerControl", 0, 105, 49, 8, 11
     PUSHBUTTON "Repeat && Clipping...", EDIT_REPEAT, 4, 64, 108, 15
+    PUSHBUTTON "Layout Studio...", EDIT_LAYOUT, 4, 103, 108, 15
     LTEXT "Smaller pieces are removed after cutting.", -1, 4, 82, 108, 20
 END
 ID_DISTRIBUTION DIALOGEX 0, 0, 116, 100

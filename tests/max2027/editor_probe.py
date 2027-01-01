@@ -154,6 +154,75 @@ def probe(log):
     rt.execute("$.modifiers[1].depthMM=95")
     print("Pattern gallery preview, filter, selection and undo passed", file=log)
 
+    mod = rt.execute("$.modifiers[1]")
+    initial = (mod.originUMM, mod.originVMM, mod.patternAngle)
+    rt.completeRedraw()
+
+    def studio(action):
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle().endswith("Layout Studio")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, lambda: studio(action))
+            else:
+                errors.append("Layout Studio did not open")
+            return
+        d = dialogs[0]
+        try:
+            u, v, a = [d.findChild(QtWidgets.QDoubleSpinBox, "layout" + key)
+                       for key in ("U", "V", "Angle")]
+            if action == "reload":
+                assert u.value() == 71
+                d.reject()
+                steps.append(action)
+                return
+            u.setValue(24)
+            v.setValue(-15)
+            a.setValue(30)
+            assert (mod.originUMM, mod.originVMM, mod.patternAngle) == initial
+            if action == "cancel":
+                wait_for(lambda: mod.draftLineCount > 0, "wire")
+                rt.completeRedraw()
+                print("Draft lines and draws", mod.draftLineCount, mod.draftDrawCount, file=log)
+                assert 0 < mod.draftLineCount <= 8192 and mod.draftDrawCount > 0
+                assert d.grab().save(str(folder / "studio.png"))
+                d.findChild(QtWidgets.QCheckBox, "liveWire").click()
+                assert mod.draftLineCount == 0
+                d.reject()
+            elif action == "external":
+                mod.originUMM = 71
+                reload_button = d.findChild(QtWidgets.QPushButton, "reloadDraft")
+                wait_for(reload_button.isVisible, "stale draft")
+                assert mod.draftLineCount == 0
+                QtCore.QTimer.singleShot(150, lambda: studio("reload"))
+                reload_button.click()
+                return
+            else:
+                d.accept()
+            steps.append(action)
+            return
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    for action in ("cancel", "apply", "external"):
+        deadline = time.monotonic() + 12
+        QtCore.QTimer.singleShot(150, lambda: studio(action))
+        rt.windows.sendMessage(controls("Layout Studio...")[0], 0x00F5, 0, 0)
+        wait_for(lambda: errors or steps, action)
+        if errors:
+            raise RuntimeError(errors)
+        steps.clear()
+        assert mod.draftLineCount == 0
+        if action == "apply":
+            assert (mod.originUMM, mod.originVMM, mod.patternAngle) == (24, -15, 30)
+            rt.execute("max undo")
+        if action == "external":
+            assert mod.originUMM == 71
+            mod.originUMM = initial[0]
+        assert (mod.originUMM, mod.originVMM, mod.patternAngle) == initial
+    print("Layout Studio overlay, cancel, apply, undo and stale reload passed", file=log)
+
     def exercise():
         dialogs = [
             w for w in app.topLevelWidgets()

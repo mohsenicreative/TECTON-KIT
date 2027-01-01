@@ -1577,8 +1577,16 @@ class PatternMod final : public Modifier {
     IParamBlock2* GetParamBlockByID(BlockID id) override { return id == 0 ? block : nullptr; }
     void BeginEditParams(IObjParam* ip, ULONG flags, Animatable* prev) override {
         descriptor.BeginEditParams(ip, this, flags, prev);
+        auto t = ip->GetTime();
+        NotifyDependents(Interval(t, t), PART_ALL, REFMSG_BEGIN_EDIT);
+        NotifyDependents(Interval(t, t), PART_ALL, REFMSG_MOD_DISPLAY_ON);
+        SetAFlag(A_MOD_BEING_EDITED);
     }
     void EndEditParams(IObjParam* ip, ULONG flags, Animatable* next) override {
+        ClearAFlag(A_MOD_BEING_EDITED);
+        auto t = ip->GetTime();
+        NotifyDependents(Interval(t, t), PART_ALL, REFMSG_END_EDIT);
+        NotifyDependents(Interval(t, t), PART_ALL, REFMSG_MOD_DISPLAY_OFF);
         descriptor.EndEditParams(ip, this, flags, next);
     }
     RefTargetHandle Clone(RemapDir& remap) override {
@@ -2710,6 +2718,27 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
         return FALSE;
     auto hwnd = GetCOREInterface()->GetMAXHWnd();
     {
+        if (button == EDIT_LAYOUT) {
+            auto scene = preview_scene(target, *pb, t);
+            auto draft = scene.options;
+            auto u = pb->GetFloat(origin_u, t), v = pb->GetFloat(origin_v, t),
+                 a = pb->GetFloat(rotation_id, t);
+            draft.origin_u_mm = u;
+            draft.origin_v_mm = v;
+            draft.angle_degrees = a;
+            if (tectonkit::editor::edit_layout(draft, scene) && target.get() &&
+                !theHold.Holding()) {
+                auto x = float(draft.origin_u_mm), y = float(draft.origin_v_mm),
+                     r = float(draft.angle_degrees);
+                if (x != u || y != v || r != a)
+                    edit_control(t, L"Edit pattern layout", [&] {
+                        return (x == u || pb->SetValue(origin_u, t, x)) &&
+                               (y == v || pb->SetValue(origin_v, t, y)) &&
+                               (r == a || pb->SetValue(rotation_id, t, r));
+                    });
+            }
+            return TRUE;
+        }
         if (button == EDIT_OPENINGS) {
             auto draft = read_cuts(*pb, t);
             auto scene = preview_scene(target, *pb, t);
@@ -3059,9 +3088,9 @@ INT_PTR PatternDialog::DlgProc(TimeValue t, IParamMap2* map, HWND hwnd, UINT msg
             });
             return TRUE;
         }
-        if (button != EDIT_OPENINGS && button != EDIT_MOTIF && button != EDIT_LAYERS &&
-            button != EDIT_REPEAT && button != PATH_EDIT && button != EDIT_SURFACE &&
-            button != EDIT_EDGES && button != CHOOSE_PATTERN)
+        if (button != EDIT_LAYOUT && button != EDIT_OPENINGS && button != EDIT_MOTIF &&
+            button != EDIT_LAYERS && button != EDIT_REPEAT && button != PATH_EDIT &&
+            button != EDIT_SURFACE && button != EDIT_EDGES && button != CHOOSE_PATTERN)
             return FALSE;
         Target target{Animatable::GetHandleByAnim(pb->GetOwner()), Animatable::GetHandleByAnim(pb)};
         // Return to Max before starting an editor so its rollout undo scope has ended.

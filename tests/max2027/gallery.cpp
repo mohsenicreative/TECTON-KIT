@@ -39,6 +39,40 @@ int main(int argc, char** argv) {
         qEnvironmentVariableIsSet("TK_PATH_CAPTURE") ||
         qEnvironmentVariableIsSet("TK_OPENINGS_CAPTURE"))
         app.setFont(QFont("Segoe UI", 9));
+    PanelPattern layout;
+    layout.width_mm = 97;
+    layout.gap_mm = 3;
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        auto* dial = d->findChild<QWidget*>("layoutDial");
+        auto mouse = [&](QEvent::Type type, QPointF delta) {
+            auto pos = QRectF(dial->rect()).center() + delta;
+            QMouseEvent e(type, pos, pos, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                          Qt::ShiftModifier);
+            QApplication::sendEvent(dial, &e);
+        };
+        mouse(QEvent::MouseButtonPress, {});
+        mouse(QEvent::MouseMove, {17, -9});
+        mouse(QEvent::MouseButtonRelease, {17, -9});
+        mouse(QEvent::MouseButtonPress, {80, 0});
+        mouse(QEvent::MouseMove, {54, -59});
+        mouse(QEvent::MouseButtonRelease, {54, -59});
+        d->accept();
+    });
+    if (!editor::edit_layout(layout, {}) || layout.origin_u_mm != 20 || layout.origin_v_mm != 10 ||
+        layout.angle_degrees != 45)
+        return 91;
+    editor::Session stale{[] { return false; }};
+    editor::session = &stale;
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        d->findChild<QDoubleSpinBox*>("layoutU")->setValue(55);
+        d->accept();
+    });
+    if (editor::edit_layout(layout, {}) || layout.origin_u_mm != 20)
+        return 92;
+    editor::session = nullptr;
     editor::Scene pickTest;
     bool reloaded = false;
     pickTest.reloadLayers = [&] { reloaded = true; };

@@ -39,6 +39,7 @@ struct Scene {
     std::function<void(const PatternGeometry*)> viewport;
     bool available = true;
 };
+bool edit_layout(PanelPattern&, const Scene&);
 bool edit_path(PathSettings&, const Scene& scene = {});
 bool edit_edges(EdgeSettings&, const Scene& scene = {});
 bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& scene = {});

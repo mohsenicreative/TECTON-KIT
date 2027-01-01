@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2027 Mohammadreza Mohseni
+// SPDX-License-Identifier: Apache-2.0
+
+#include "preview.hpp"
+#include "window.hpp"
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <cmath>
+#include <numbers>
+
+namespace tectonkit::editor {
+namespace {
+constexpr double rad = std::numbers::pi / 180;
+class Dial final : public QWidget {
+    QPointF start;
+    double u0{}, v0{}, a0{}, previous{}, delta{};
+    bool rotating = false;
+    QPointF center() const { return QRectF(rect()).center(); }
+    double angle(QPointF p) const {
+        auto v = p - center();
+        return std::atan2(-v.y(), v.x()) / rad;
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(), QColor("#19242b"));
+        p.translate(center());
+        p.setPen(QColor("#3c535e"));
+        for (int i = -6; i <= 6; ++i) {
+            p.drawLine(i * 16, -72, i * 16, 72);
+            p.drawLine(-96, i * 16, 96, i * 16);
+        }
+        QColor cyan("#58d6c8"), gold("#ffbc65");
+        p.setPen(QPen(gold, 2));
+        p.drawEllipse(QPointF(), 80, 80);
+        for (int i = 0; i < 24; ++i) {
+            p.drawLine(80, 0, i % 6 ? 84 : 89, 0);
+            p.rotate(15);
+        }
+        p.setPen(cyan);
+        p.drawText(96, 5, "U");
+        p.drawText(10, -84, "V");
+        p.save();
+        p.rotate(-a->value());
+        p.setPen(QPen(gold, 2));
+        p.drawLine(0, 0, 80, 0);
+        p.setBrush(gold);
+        p.drawEllipse(QPointF(80, 0), 6, 6);
+        p.restore();
+        auto x = std::remainder(u->value() / pitch, 1.) * 80;
+        auto y = -std::remainder(v->value() / pitch, 1.) * 80;
+        p.setPen(QPen(cyan, 2));
+        p.drawLine(QPointF(x - 10, y), QPointF(x + 10, y));
+        p.drawLine(QPointF(x, y - 10), QPointF(x, y + 10));
+        p.setBrush(cyan);
+        p.drawEllipse(QPointF(x, y), 4, 4);
+    }
+    void mousePressEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton)
+            return;
+        start = e->position();
+        rotating = QLineF(center(), start).length() >= 68;
+        u0 = u->value();
+        v0 = v->value();
+        a0 = a->value();
+        previous = angle(start);
+        delta = 0;
+    }
+    void mouseMoveEvent(QMouseEvent* e) override {
+        auto pos = e->position();
+        if (!(e->buttons() & Qt::LeftButton)) {
+            setCursor(QLineF(center(), pos).length() >= 68 ? Qt::CrossCursor : Qt::SizeAllCursor);
+            return;
+        }
+        auto snap = [&](double n, double unit) {
+            return e->modifiers() & Qt::ShiftModifier ? std::round(n / unit) * unit : n;
+        };
+        if (rotating) {
+            if (QLineF(center(), pos).length() < 8)
+                return;
+            double next = angle(pos);
+            delta += std::remainder(next - previous, 360.);
+            previous = next;
+            a->setValue(snap(a0 + delta, 15));
+        } else {
+            u->setValue(snap(u0 + (pos - start).x() * pitch / 80, 10));
+            v->setValue(snap(v0 - (pos - start).y() * pitch / 80, 10));
+        }
+    }
+
+  public:
+    QDoubleSpinBox *u, *v, *a;
+    double pitch;
+};
+} // namespace
+bool edit_layout(PanelPattern& draft, const Scene& scene) {
+    QDialog d;
+    d.setWindowTitle("TECTON KIT — Layout Studio");
+    auto* root = new QVBoxLayout(&d);
+    auto* body = new QHBoxLayout;
+    root->addLayout(body);
+    auto* preview = new Preview(scene);
+    body->addWidget(preview);
+    auto* right = new QVBoxLayout;
+    body->addLayout(right);
+    auto* dial = new Dial;
+    dial->setObjectName("layoutDial");
+    dial->setMinimumSize(248, 200);
+    dial->setMouseTracking(true);
+    dial->pitch = std::max(1., draft.width_mm + draft.gap_mm);
+    right->addWidget(dial);
+    right->addWidget(new QLabel("Drag inside to move • Drag ring to rotate"));
+    right->addWidget(new QLabel("Hold Shift to snap to 10 mm or 15°"));
+    auto* form = new QFormLayout;
+    right->addLayout(form);
+    auto field = [&](const char* id, const char* title, double value, double limit) {
+        auto* b = new QDoubleSpinBox;
+        b->setObjectName(id);
+        b->setRange(-limit, limit);
+        b->setDecimals(3);
+        b->setValue(value);
+        form->addRow(title, b);
+        return b;
+    };
+    dial->u = field("layoutU", "Origin U (mm)", draft.origin_u_mm, 100000);
+    dial->v = field("layoutV", "Origin V (mm)", draft.origin_v_mm, 100000);
+    dial->a = field("layoutAngle", "Rotation (°)", draft.angle_degrees, 360000);
+    auto g = draft;
+    auto refresh = [&] {
+        dial->update();
+        preview->request([&] { preview->draw(g); });
+    };
+    auto bind = [&](QDoubleSpinBox* box, double& value) {
+        QObject::connect(box, &QDoubleSpinBox::valueChanged, &d, [&](double x) {
+            value = x;
+            refresh();
+        });
+    };
+    bind(dial->u, g.origin_u_mm);
+    bind(dial->v, g.origin_v_mm);
+    bind(dial->a, g.angle_degrees);
+    auto* row = new QHBoxLayout;
+    right->addLayout(row);
+    auto action = [&](const char* title, auto fn) {
+        auto* b = new QPushButton(title);
+        b->setAutoDefault(false);
+        QObject::connect(b, &QPushButton::clicked, &d, fn);
+        row->addWidget(b);
+    };
+    action("−90°", [&] { dial->a->setValue(dial->a->value() - 90); });
+    action("+90°", [&] { dial->a->setValue(dial->a->value() + 90); });
+    action("Reset", [&] {
+        dial->u->setValue(0);
+        dial->v->setValue(0);
+        dial->a->setValue(0);
+    });
+    root->addWidget(new QLabel(
+        scene.viewport
+            ? "Cyan wires preview the draft over the original mesh. Apply to update geometry."
+            : "Source layout only. Viewport wires require an evaluated outline or spline path."));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText("Apply Layout");
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    root->addWidget(buttons);
+    refresh();
+    if (run(d) != QDialog::Accepted)
+        return false;
+    draft = std::move(g);
+    return true;
+}
+} // namespace tectonkit::editor
