@@ -453,6 +453,11 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
     if (error.load() >= 0)
         return FloorError(error.load());
     run.stats.generated = todo.size();
+    // Dispatch has joined every helper. Only sampled previews still need
+    // unshown jobs for cache matching during assembly.
+    decltype(todo){}.swap(todo);
+    if (stride == 1)
+        std::vector<Job>{}.swap(jobs);
     size_t demand = 0;
     auto remaining = maxWork;
     // Validate the aggregate (including hits) before allocating the merged mesh.
