@@ -93,3 +93,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 034](decisions/034-mixed-memory.md) describes storage-aware partial caching, additional shutdown observations and standalone sanitizer coverage.
 
 [ADR 035](decisions/035-interactive-shading.md) covers per-vertex normal reuse, cancellation inside panel tasks and coalescing automatic redraw requests on the Max application thread.
+
+[ADR 036](decisions/036-layer-recovery.md) describes conflict detection in the layer editor, asset resolution and slot-specific feedback.

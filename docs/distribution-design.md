@@ -4,6 +4,14 @@
 
 Open **Distribution → Edit layers** on Tecton Floor. Add a row, choose a source and set a transform or presence rule. A new row keeps every panel and applies zero change. Duplicate gives the copy its own random stream. Use Up and Down for order. Mute leaves the reference in place. Solo evaluates only marked rows, with mute taking precedence. Neither changes node visibility. **Apply** updates the viewport and leaves the draft open. Each successful apply is one Max undo step. **OK** saves pending changes and closes. **Cancel** discards changes made since the last Apply. Save errors appear inside the editor so the draft remains available.
 
+## Recover an edit
+
+You can use the Max viewport while the editor stays open. If you undo a layer change, change frames or edit the same layers elsewhere, the next **Apply** checks the current frame and layer values. A conflict leaves the scene unchanged and keeps your draft visible. **Reload layers** discards unapplied changes and opens the current scene values. To keep the draft after scrubbing, return to the original frame before applying. The check covers layer settings, order, node handles and bitmap paths. It cannot detect changes to the contents of a file at the same path.
+
+A failed source can show **Layer N** in the rollout. Match N to the number beside the row, even after reordering. Pick a replacement node, browse to a readable bitmap or mute that row. A bitmap must resolve through Max’s asset system. A missing file may otherwise appear as a placeholder. Reassign a restored map to trigger reevaluation. MAXScript exposes `lastLayerIssue` after evaluation. Values 1–16 identify a failing slot. Zero means there is no slot-specific diagnostic. Also inspect `lastEvaluation` for stack-wide errors.
+
+On smaller displays, scroll the list and controls inside the window. Apply, Reload layers, OK and Cancel stay outside that scrolling region.
+
 For a spline, pivot, helper or camera choose **Pick in viewport** and click the source. Right-click to leave pick mode. The menu contains referenced and newly picked nodes, avoiding a scan of the entire scene. Use a separate source that does not depend on the target modifier. For scripted transfers, TectonMotifs.copyLayers sourceModifier targetModifier copies the layer settings and source references through the same save function. It returns false for a cycle or an active undo hold.
 
 Try **Random lift** to vary panel elevations, **Scatter** to remove panels by seeded weight, or **Grid gaps** for a repeating mask. Each adds an editable row. The inspector shows the inputs for the selected source. Expand **Edit falloff and seed** to adjust the response curve, start and end. The [preview](edges.md#draft-previews) shows the whole draft stack. Use Solo to inspect one row.

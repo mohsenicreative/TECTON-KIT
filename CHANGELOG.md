@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v32 | Detect layer conflicts after Undo and timeline changes, reload stale drafts, identify missing source slots and keep layer controls reachable on smaller displays. Added animated instance, bitmap recovery and closed-curve tests. |
 | v31 | Reuse weighted corner normals, check cancellation within complex panels and share automatic redraws across progressive modifiers. Added dense shading, edit burst and stationary camera tests. |
 | v30 | Mixed-size panel caching, extended pressure tests, split redraw timings, shutdown diagnostics, standalone AddressSanitizer and public CPU regression checks. |
 | v29 | History-aware partial cache retention, shared index buffers, per-frame camera profiling, sustained editing tests and Batch shutdown tracing. |

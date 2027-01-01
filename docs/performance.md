@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v31. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v32. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -338,3 +338,9 @@ The 100,000-panel fixture reused 99,976 panels in each session. Local edits took
 | 2 | 8.52 | 8.38 | 8.58 | 8.97 | 2.42 | 5.82 |
 
 In session one, frame time dropped during the last moving block, before the camera stopped. The posted-message phase varied most. The moving redraw medians stayed between 1.39 and 1.50 ms. The stationary control ran last, so these results cannot isolate the cost of motion or establish a GPU speedup.
+
+### v32 regression checks
+
+The full Max 2027.1 run measured a 70 ms local edit on one modifier with 100,000 panels and 1.2 million triangles. It reused 99,976 panels. All vertex positions and triangle indices matched the uncached rebuild. The progressive burst grouped seven automatic requests into one explicit redraw. In detail, native, native and detail order the median moving frame times were 8.21, 8.70, 9.04 and 8.63 ms. These are observations from one session. See [v31](#v31-shading-and-redraws) for the variation within and across sessions.
+
+MSVC and GCC each completed all eight standalone benchmarks and 12,000 mixed-pattern edits. Each compiler passed 30 repetitions of six suites covering execution, sustained edits, pressure, shading, viewport preparation and [closed-path seam changes](paths.md). The [real editor probe](max2027.md#layer-editor-automation) checks repeated changes separately inside Max.
