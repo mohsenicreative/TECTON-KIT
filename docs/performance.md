@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v35. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v36. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -379,3 +379,35 @@ MSVC and GCC each passed all eight standalone benchmarks and 12,000 mixed-patter
 | 2 · Nitrous detail | 1.58 ms | 28.43 ms | 30.25 ms | 45.45 ms |
 
 Each column reports its own median. The two local edits took 74 and 73 ms. Each reused 99,976 panels and matched the full rebuild. Stationary redraws alone took 15.10–15.18 ms. Both modes spent most moving-frame time inside message processing. That interval can include waits and other host work. These observations do not isolate a GPU bottleneck or explain the faster historical sessions. Capture host and presentation traces before changing viewport defaults.
+
+### v36 collision checks
+
+Run `floor_tests collision_benchmark` on a standalone build. The first case places 8,192 isolated triangles in one panel and compares the same self-check with index storage disabled and enabled. This sparse arrangement is favorable to spatial pruning. The index used 832 KiB of array storage. Dense intersections and nested surfaces can cost substantially more.
+
+The second case generates 100,000 panels with 5 mm joints. The first scan checks 2 mm clearance. Moving four columns by 6 mm then creates four penetrating pairs in each of 250 rows. The second scan checks penetration with zero clearance. Both scans use the modifier’s 32 million work limit and exclude generation time. Each panel has twelve faces, below the index threshold. The timings measure the panel sweep, self-checks and triangle tests for this layout.
+
+Medians of three standalone runs per compiler, alternating MSVC and GCC on the reference workstation after the Batch suite finished.
+
+| Build | 8,192 faces direct | 8,192 faces indexed | 100,000 clear panels | 100,000 panels with 1,000 conflicts |
+| --- | ---: | ---: | ---: | ---: |
+| MSVC RelWithDebInfo | 697.35 ms | 2.01 ms | 1,721 ms | 1,799 ms |
+| GCC RelWithDebInfo | 134.76 ms | 1.28 ms | 418 ms | 425 ms |
+
+All runs found exactly the expected pairs with no self-intersection flags. The large difference between standalone builds merits profiling the small-panel path in the MSVC build used by Max. These figures exclude viewport conversion, rendering and scene evaluation.
+
+### v36 desktop timing
+
+Run `./scripts/test-nitrous.ps1 -Composition` to start the camera test and a separate observer. The observer reads Windows desktop composition counters until the test process exits. It writes `composition.csv` to the run directory. The runner matches performance-counter timestamps to the first and last of the 96 [paired samples](#v35-paired-redraws). Run without the switch to omit the observer. Editor automation runs separately.
+
+The refresh interval comes from the desktop timing report. These counters describe the whole desktop. They cannot measure Max frame delivery or distinguish a driver wait from other work inside the message loop.
+
+Both full Max 2027.1 sessions sampled 100,000 plain panels with inspection off. Local edits took 75 and 72 ms, reused 99,976 panels and matched the uncached geometry. Both sessions reported a desktop refresh interval of 16.67 ms and 251 desktop samples over about 3.81 seconds. The table shows independent medians in milliseconds for 24 pairs per mode.
+
+| Run and mode | Moving redraw | Moving messages | Moving total | Stationary total |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Full | 1.55 | 28.65 | 30.28 | 45.24 |
+| 1 · Nitrous detail | 1.61 | 28.82 | 30.40 | 45.49 |
+| 2 · Full | 1.57 | 28.41 | 30.15 | 45.54 |
+| 2 · Nitrous detail | 1.61 | 28.54 | 30.43 | 45.62 |
+
+The message call again accounted for most moving-frame time in both modes. A per-process trace is still needed to identify the cause. The composition counters advanced once per observer sample in these runs, so their deltas cannot establish the application’s presentation rate.
