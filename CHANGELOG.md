@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v35 | Stop crease cuts at shared endpoints, fit complex corners, test triangle clearance and containment, flag self-intersections and pair moving and stationary viewport samples. |
 | v34 | Split deformable panels at unfolded creases, interpolate UVs and fit three-plane corners. Inspect finished panels for clearance and minimum volume, with optional removal. |
 | v33 | Wrap openings across closed-wall joints, place doors on stepped thresholds, unfold vertical sheets, miter sampled creases and report conflicting source triangles. |
 | v32 | Detect layer conflicts after Undo and timeline changes, reload stale drafts, identify missing source slots and keep layer controls reachable on smaller displays. Added animated instance, bitmap recovery and closed-curve tests. |

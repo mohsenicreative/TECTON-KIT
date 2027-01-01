@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v34. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v35. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -364,3 +364,18 @@ Both full Max 2027.1 sessions used one modifier with 100,000 plain panels and 1.
 The last four columns are moving-frame medians in test order. The previous v33 session measured about 8 ms. Repeating the test with the retained v33 modules immediately after the v34 sessions reproduced the slower frame times in both modes. The cause of the change between sessions remains open. These runs do not establish a viewport speedup.
 
 MSVC and GCC each completed eight standalone benchmarks, 12,000 mixed-pattern edits and 30 repeats each of eight targeted suites. See the [verification table](roadmap.md#verification).
+
+### v35 paired redraws
+
+Run `./scripts/test-nitrous.ps1` with an active hardware viewport. On the single modifier with 100,000 panels, the script measures 24 pairs per display mode. Each pair includes one camera change and one stationary redraw. The order alternates between pairs. Both steps call `completeRedraw()` and `windows.processPostedMessages()`. The log records each phase and the combined time. Movement includes setting the camera position. Read the `Paired sample` lines in the run’s `result.txt` for individual measurements.
+
+MSVC and GCC each passed all eight standalone benchmarks and 12,000 mixed-pattern edits. Two separate full Max editor sessions each applied 60 consecutive layer changes and checked conflict handling. The following viewport runs started after the CPU and Batch suites finished. Panel inspection was off. Explicit triangle checks run synchronously and have their own work limit.
+
+| Run and mode | Moving redraw | Moving messages | Moving total | Stationary total |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Full | 1.53 ms | 28.92 ms | 30.50 ms | 45.80 ms |
+| 1 · Nitrous detail | 1.51 ms | 28.78 ms | 30.28 ms | 45.51 ms |
+| 2 · Full | 1.48 ms | 29.02 ms | 30.59 ms | 45.51 ms |
+| 2 · Nitrous detail | 1.58 ms | 28.43 ms | 30.25 ms | 45.45 ms |
+
+Each column reports its own median. The two local edits took 74 and 73 ms. Each reused 99,976 panels and matched the full rebuild. Stationary redraws alone took 15.10–15.18 ms. Both modes spent most moving-frame time inside message processing. That interval can include waits and other host work. These observations do not isolate a GPU bottleneck or explain the faster historical sessions. Capture host and presentation traces before changing viewport defaults.
