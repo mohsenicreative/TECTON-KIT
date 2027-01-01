@@ -12,6 +12,7 @@
 namespace tectonkit::editor {
 bool edit_surface(SurfaceSettings&);
 struct Row : LayerSettings {
+    bool operator==(const Row&) const = default;
     int slot = 0;
     unsigned handle = 0;
     std::wstring file;
@@ -30,6 +31,7 @@ bool edit_cuts(CutDraft&, const struct Scene&);
 struct Scene {
     std::function<bool(unsigned, planar::Ring&)> profile;
     Pick pick;
+    std::function<void()> reloadLayers;
     std::function<std::wstring(const std::vector<Row>&)> commit;
     planar::Boundary rings;
     PanelPattern options;

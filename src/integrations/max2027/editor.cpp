@@ -20,6 +20,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <algorithm>
 #include <array>
@@ -78,8 +80,15 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     QDialog dialog(QApplication::activeWindow());
     dialog.setWindowTitle("TECTON KIT   /   Distribution layers");
     auto* main = new QVBoxLayout(&dialog);
-    auto* body = new QHBoxLayout;
-    main->addLayout(body);
+    auto* scroller = new QScrollArea;
+    scroller->setObjectName("layerBody");
+    scroller->setWidgetResizable(true);
+    scroller->setFrameShape(QFrame::NoFrame);
+    auto* content = new QWidget;
+    auto* body = new QHBoxLayout(content);
+    body->setSizeConstraint(QLayout::SetMinimumSize);
+    scroller->setWidget(content);
+    main->addWidget(scroller, 1);
     auto* left = new QVBoxLayout;
     body->addLayout(left);
     auto* preview = new Preview(scene, true);
@@ -191,6 +200,15 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     main->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto* apply = scene.commit ? buttons->addButton(QDialogButtonBox::Apply) : nullptr;
+    if (scene.reloadLayers) {
+        auto* reload = buttons->addButton("Reload layers", QDialogButtonBox::ActionRole);
+        reload->setObjectName("reloadLayers");
+        reload->setToolTip("Discard unapplied changes and reload the current frame.");
+        QObject::connect(reload, &QPushButton::clicked, &dialog, [&] {
+            scene.reloadLayers();
+            dialog.reject();
+        });
+    }
     bool applied = false;
     main->addWidget(buttons);
     bool loading = false;
@@ -404,6 +422,10 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
         QObject::connect(apply, &QPushButton::clicked, &dialog, [&] { save(false); });
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     rebuild(draft.empty() ? -1 : 0);
+    // Qt sizes and the work area are both expressed in logical pixels.
+    auto area = dialog.screen()->availableGeometry().size();
+    auto preferred = content->sizeHint() + QSize(52, 115);
+    dialog.resize(preferred.boundedTo(area * .92));
     if (tectonkit::editor::run(dialog) != QDialog::Accepted)
         return false;
     rows = std::move(draft);

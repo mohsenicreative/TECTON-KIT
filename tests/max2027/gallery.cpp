@@ -16,11 +16,14 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -36,6 +39,25 @@ int main(int argc, char** argv) {
         qEnvironmentVariableIsSet("TK_OPENINGS_CAPTURE"))
         app.setFont(QFont("Segoe UI", 9));
     editor::Scene pickTest;
+    bool reloaded = false;
+    pickTest.reloadLayers = [&] { reloaded = true; };
+    QTimer::singleShot(0, [] {
+        auto* d = editor::current.data();
+        if (!d || d->isModal())
+            std::abort();
+        d->resize(480, 340);
+        d->layout()->activate();
+        auto* scroller = d->findChild<QScrollArea*>("layerBody");
+        auto* reload = d->findChild<QPushButton*>("reloadLayers");
+        if (!scroller || !reload || !reload->isVisible() ||
+            scroller->verticalScrollBar()->maximum() <= 0 ||
+            scroller->horizontalScrollBar()->maximum() <= 0)
+            std::abort();
+        reload->click();
+    });
+    std::vector<editor::Row> original(1);
+    if (editor::edit(original, {}, pickTest) || !reloaded || original.size() != 1)
+        return 32;
     int attempts = 0;
     pickTest.pick = [](SourceKind type, auto receive) {
         if (type != SourceKind::spline)
