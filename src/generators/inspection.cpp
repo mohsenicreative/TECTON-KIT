@@ -12,7 +12,7 @@ namespace tectonkit {
 void Inspection::reset() {
     probes.clear();
     guides.clear();
-    pairs = 0;
+    pairs = self_intersections = 0;
     incomplete = false;
     cache.hits = cache.misses = 0;
 }
@@ -27,18 +27,152 @@ Point cross(Point a, Point b) {
 }
 double dot(Point a, Point b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 constexpr double epsilon = 1e-7;
+Point scaled(Point a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+double squared(Point a) { return dot(a, a); }
+using Facet = std::array<Point, 3>;
+Facet facet(const Mesh& m, size_t i) {
+    auto t = m.triangles[i];
+    return {m.vertices[t[0]], m.vertices[t[1]], m.vertices[t[2]]};
+}
+Point normal(const Facet& t) { return cross(diff(t[1], t[0]), diff(t[2], t[0])); }
+bool interior(Point p, const Facet& t, Point n, double tolerance) {
+    for (int k = 0; k < 3; ++k) {
+        auto edge = diff(t[(k + 1) % 3], t[k]);
+        if (dot(cross(edge, diff(p, t[k])), n) <= tolerance * std::sqrt(squared(edge)))
+            return false;
+    }
+    return true;
+}
+// Strict edge piercing excludes boundary contact. For positive clearance
+// enumerate vertex/face and edge/edge closest features as well.
+bool near_faces(const Facet& a, const Facet& b, double gap) {
+    double limit = gap * gap;
+    for (int side = 0; side < 2; ++side) {
+        const auto& x = side ? a : b;
+        const auto& y = side ? b : a;
+        auto n = normal(y);
+        double length = std::sqrt(squared(n));
+        if (length == 0)
+            continue;
+        n = scaled(n, 1 / length);
+        for (int i = 0; i < 3; ++i) {
+            Point p = x[i], q = x[(i + 1) % 3], u = diff(q, p);
+            double h = dot(diff(p, y[0]), n), k = dot(diff(q, y[0]), n);
+            if (std::min(h, k) < -epsilon && std::max(h, k) > epsilon &&
+                interior(diff(p, scaled(u, h / (h - k))), y, n, gap > 0 ? -epsilon : epsilon))
+                return true;
+            if (gap <= 0)
+                continue;
+            if (std::abs(h) < gap && interior(p, y, n, -epsilon))
+                return true;
+            for (int j = 0; j < 3; ++j) {
+                auto v = diff(y[(j + 1) % 3], y[j]), w = diff(p, y[j]);
+                auto vv = squared(v);
+                if (vv == 0)
+                    continue;
+                if (squared(diff(w, scaled(v, std::clamp(dot(w, v) / vv, 0., 1.)))) < limit)
+                    return true;
+                if (side)
+                    continue;
+                auto axis = cross(u, v);
+                auto det = squared(axis);
+                if (det == 0)
+                    continue;
+                auto s = -dot(cross(w, v), axis) / det, t = -dot(cross(w, u), axis) / det;
+                if (s > 0 && s < 1 && t > 0 && t < 1 &&
+                    squared(diff(diff(w, scaled(v, t)), scaled(u, -s))) < limit)
+                    return true;
+            }
+        }
+    }
+    return false;
+}
+struct Exhausted {};
+struct SolidCheck {
+    const Mesh& mesh;
+    size_t& work;
+    Inspection* inspect;
+    void step() {
+        if (!work || ((work & 1023) == 0 && cancelled(inspect)))
+            throw Exhausted{};
+        --work;
+    }
+    bool inside(Point p, const Probe& shell) {
+        double omega = 0;
+        for (size_t i = shell.first; i < shell.end; ++i) {
+            step();
+            auto t = facet(mesh, i);
+            auto n = normal(t);
+            auto len = std::sqrt(squared(n));
+            if (len == 0)
+                continue;
+            if (std::abs(dot(diff(p, t[0]), n)) <= epsilon * len &&
+                interior(p, t, scaled(n, 1 / len), -epsilon))
+                return false;
+            auto a = diff(t[0], p), b = diff(t[1], p), c = diff(t[2], p);
+            auto x = std::sqrt(squared(a)), y = std::sqrt(squared(b)), z = std::sqrt(squared(c));
+            omega += 2 * std::atan2(dot(a, cross(b, c)),
+                                    x * y * z + x * dot(b, c) + y * dot(c, a) + z * dot(a, b));
+        }
+        return std::abs(omega) > 6.283185307179586;
+    }
+    bool check(const Probe& a, const Probe& b, double gap) {
+        bool self = &a == &b;
+        for (auto i = a.first; i < a.end; ++i) {
+            auto x = facet(mesh, i);
+            for (auto j = self ? i + 1 : b.first; j < b.end; ++j) {
+                step();
+                if (self) {
+                    auto t = mesh.triangles[j];
+                    int shared = 0;
+                    for (auto v : mesh.triangles[i])
+                        shared += std::find(t.begin(), t.end(), v) != t.end();
+                    if (shared >= 2)
+                        continue;
+                }
+                if (near_faces(x, facet(mesh, j), gap))
+                    return true;
+            }
+        }
+        if (self)
+            return false;
+        // Solid-angle containment also catches nested components and coincident skins.
+        // Probe both sides of each centroid to tolerate reversed winding.
+        for (auto source : {&a, &b}) {
+            auto& target = source == &a ? b : a;
+            for (auto i = source->first; i < source->end; ++i) {
+                auto t = facet(mesh, i);
+                Point center{(t[0].x + t[1].x + t[2].x) / 3, (t[0].y + t[1].y + t[2].y) / 3,
+                             (t[0].z + t[1].z + t[2].z) / 3};
+                if (inside(t[0], target) || inside(center, target))
+                    return true;
+                auto n = normal(t);
+                double len = std::sqrt(squared(n));
+                if (!len)
+                    continue;
+                for (auto sign : {-1., 1.}) {
+                    auto p = diff(center, scaled(n, sign * 4 * epsilon / len));
+                    if (inside(p, target) && inside(p, *source))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+};
 } // namespace
 // Sweep in X, reject by Y/Z, then test face normals and edge cross products.
 // Each candidate is a single convex envelope. Concavities may produce warnings.
 void Inspection::analyze(const Floor& floor, std::size_t work, double clearance, double minimum_mm3,
-                         bool resolve) {
+                         bool resolve, bool precise) try {
     const auto& mesh = floor.mesh;
-    pairs = 0;
+    pairs = self_intersections = 0;
     incomplete = false;
     if (!(clearance >= 0 && clearance <= 1e7 && minimum_mm3 >= 0 && minimum_mm3 <= 1e21)) {
         incomplete = true;
         return;
     }
+    SolidCheck solids{mesh, work, this};
     std::vector<Box> sweep;
     auto each = [&](const Probe& p, auto fn) {
         for (auto i = p.first; i < p.end; ++i)
@@ -61,6 +195,10 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
             a = {std::min(q.x, a.x), std::min(q.y, a.y), std::min(q.z, a.z)};
             b = {std::max(q.x, b.x), std::max(q.y, b.y), std::max(q.z, b.z)};
         });
+        if (precise && solids.check(p, p, 0)) {
+            p.conflict = true;
+            ++self_intersections;
+        }
         if (minimum_mm3 > 0) {
             double volume = 0;
             for (auto j = p.first; j < p.end; ++j) {
@@ -152,7 +290,7 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
                 continue;
             auto& u = probes[a.index];
             auto& v = probes[b.index];
-            if (intersect(u, v)) {
+            if (precise ? solids.check(u, v, std::max(0., clearance - epsilon)) : intersect(u, v)) {
                 u.conflict = v.conflict = true;
                 ++pairs;
                 if (resolve)
@@ -162,6 +300,8 @@ void Inspection::analyze(const Floor& floor, std::size_t work, double clearance,
                 return;
         }
     }
+} catch (Exhausted&) {
+    incomplete = true;
 }
 bool Inspection::compact(Floor& f) {
     if (incomplete || cancelled(this))
