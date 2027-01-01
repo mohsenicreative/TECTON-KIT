@@ -44,7 +44,7 @@ struct Hit {
     Point normal{0, 0, 1};
     std::size_t id = SIZE_MAX;
     bool multiple = false;
-    std::size_t other = SIZE_MAX;
+    std::size_t other = SIZE_MAX, third = SIZE_MAX;
     bool junction = false;
 };
 // Median BVH over projected triangles. Equal distances favor the original face order.
@@ -196,13 +196,33 @@ struct Index {
             auto z = f.a.z + f.u.z * u + f.v.z * v;
             if (hit.id != SIZE_MAX && std::abs(z - hit.z) > 1e-6)
                 hit.multiple = true;
-            // Collect the two planes at an exact shared crease. A junction of
-            // three or more distinct planes retains the ordinary face tie break.
-            if (!folded.empty() && hit.id != SIZE_MAX &&
-                len(sub(folded[hit.id], folded[f.id])) > 1e-7) {
-                if (hit.other != SIZE_MAX && len(sub(folded[hit.other], folded[f.id])) > 1e-7)
-                    hit.junction = true;
-                hit.other = f.id < hit.id ? hit.id : f.id;
+            // Retain distinct incident plane normals independently of face traversal order.
+            if (!folded.empty() && hit.id != SIZE_MAX) {
+                auto different = [&](size_t id) {
+                    return id == SIZE_MAX || len(sub(folded[id], folded[f.id])) > 1e-7;
+                };
+                if (different(hit.id)) {
+                    if (f.id < hit.id) {
+                        // The winner changes below. Replace its duplicate in the set, if any.
+                        if (!different(hit.other))
+                            hit.other = hit.id;
+                        else if (!different(hit.third))
+                            hit.third = hit.id;
+                        else if (hit.other == SIZE_MAX)
+                            hit.other = hit.id;
+                        else if (hit.third == SIZE_MAX)
+                            hit.third = hit.id;
+                        else
+                            hit.junction = true;
+                    } else if (different(hit.other) && different(hit.third)) {
+                        if (hit.other == SIZE_MAX)
+                            hit.other = f.id;
+                        else if (hit.third == SIZE_MAX)
+                            hit.third = f.id;
+                        else
+                            hit.junction = true;
+                    }
+                }
             }
             if (std::pair{std::abs(z), f.id} >= std::pair{std::abs(hit.z), hit.id})
                 continue;
@@ -381,8 +401,66 @@ struct Frame3 {
 };
 // Unfold a welded sheet across shared edges. A previously placed vertex is a
 // closure constraint, including at the far side of a hole. Never scale to fit.
+// Split each crossing edge once in geometry space. UV corners are local to a
+// face so a chart seam never inherits coordinates from the opposite chart.
+void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, GuideLine line,
+              size_t limit, size_t& work, Inspection* inspect) {
+    auto axis = unit(sub(line.b, line.a));
+    auto distance = [&](unsigned i) {
+        auto d = cross(axis, sub(mesh.vertices[i], line.a)).z;
+        return std::abs(d) < 1e-8 ? 0. : d;
+    };
+    std::map<std::pair<unsigned, unsigned>, unsigned> shared;
+    auto count = mesh.triangles.size();
+    if (count > work)
+        throw FloorError::work_limit;
+    work -= count;
+    for (size_t i = 0; i < count; ++i) {
+        checkpoint(inspect, i);
+        // A triangle has at most two crossing edges. After the first split only
+        // one child can still straddle the plane.
+        size_t face = i;
+        for (int step = 0; step < 2; ++step) {
+            auto tri = mesh.triangles[face];
+            unsigned j = 0;
+            while (j < 3 && distance(tri[j]) * distance(tri[(j + 1) % 3]) >= 0)
+                ++j;
+            if (j == 3)
+                break;
+            if (mesh.triangles.size() >= limit)
+                throw FloorError::budget;
+            auto k = (j + 1) % 3, l = (j + 2) % 3;
+            auto a = tri[j], b = tri[k], c = tri[l];
+            auto t = distance(a) / (distance(a) - distance(b));
+            auto split = [&](Mesh& m, bool geometric) {
+                auto old = m.triangles[face];
+                unsigned id = unsigned(m.vertices.size());
+                if (geometric)
+                    id = shared.emplace(std::minmax(a, b), id).first->second;
+                if (id == m.vertices.size())
+                    m.vertices.push_back(
+                        add(mul(m.vertices[old[j]], 1 - t), mul(m.vertices[old[k]], t)));
+                m.triangles[face] = {old[j], id, old[l]};
+                m.triangles.push_back({id, old[k], old[l]});
+            };
+            split(mesh, true);
+            for (int ch = 0; ch < SurfaceSettings::channels; ++ch)
+                if (!surface.map(ch).triangles.empty())
+                    split(surface.map(ch), false);
+            if (!surface.materials.empty())
+                surface.materials.push_back(surface.materials[face]);
+            auto bit = [&](unsigned n) { return (bits[face] >> n) & 1; };
+            auto ridge = distance(c) == 0;
+            bits.push_back(uint8_t(bit(j) | (bit(k) << 1) | (ridge ? 4 : 0)));
+            bits[face] = uint8_t(bit(j) | (ridge ? 2 : 0) | (bit(l) << 2));
+            if (distance(b) * distance(c) < 0)
+                face = mesh.triangles.size() - 1;
+        }
+    }
+}
 struct Basis {
     std::vector<Frame3> frames;
+    std::vector<GuideLine> folds;
     Point place(Point p, std::size_t id) const {
         return frames.empty() || id == SIZE_MAX ? p : frames[id].place(p);
     }
@@ -390,6 +468,16 @@ struct Basis {
         double distance = p.z + offset;
         if (hit.other != SIZE_MAX && !hit.junction) {
             auto a = frames[hit.id].z, b = frames[hit.other].z;
+            if (hit.third != SIZE_MAX) {
+                auto c = frames[hit.third].z;
+                auto det = dot(a, cross(b, c));
+                if (std::abs(det) > 1e-8) {
+                    auto delta = mul(add(cross(a, b), add(cross(b, c), cross(c, a))), 1 / det);
+                    if (len(delta) <= 4)
+                        return add(place({p.x, p.y, hit.z}, hit.id), mul(delta, distance));
+                }
+                return place(add({p.x, p.y, hit.z}, mul(hit.normal, distance)), hit.id);
+            }
             double denominator = 1 + dot(a, b);
             // Intersect the two offset planes. Cap near-foldback amplification.
             if (denominator >= .125)
@@ -495,6 +583,15 @@ struct Basis {
                 }
             }
         }
+        for (size_t i = 0; i < count; ++i)
+            for (unsigned j = 0; j < 3; ++j) {
+                auto peer = adjacent[i][j];
+                if (visited[i] && peer != SIZE_MAX && peer / 3 > i &&
+                    len(sub(frames[i].z, frames[peer / 3].z)) > 1e-7) {
+                    auto ids = m.triangles[i];
+                    folds.push_back({uv[ids[j]], uv[ids[(j + 1) % 3]]});
+                }
+            }
         return !queue.empty();
     }
 };
@@ -649,6 +746,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         bool multiple = anchor.multiple;
         bool missing = anchor.id == SIZE_MAX, distant = !missing && std::abs(anchor.z) > p.distance;
         int levels = 0;
+        SurfaceRange dst;
+        std::vector<std::uint8_t> bits;
         if (!missing && !distant) {
             while (p.deform && levels < p.subdivisions) {
                 if (part.triangles.size() > work)
@@ -695,6 +794,33 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                 refine(part);
                 ++levels;
             }
+            bits.assign(flat->visible.begin() + first, flat->visible.begin() + end);
+            for (int i = 0; i < levels; ++i)
+                split_edges(bits);
+            if (src) {
+                auto factor = std::size_t(1) << (levels * 2);
+                for (auto id : src->materials)
+                    dst.materials.insert(dst.materials.end(), factor, id);
+                for (int ch = 0; ch < SurfaceSettings::channels; ++ch) {
+                    auto& map = dst.map(ch);
+                    map = src->map(ch);
+                    if (!map.triangles.empty())
+                        for (int i = 0; i < levels; ++i)
+                            refine(map);
+                }
+            }
+
+            if (p.deform)
+                for (auto line : basis.folds) {
+                    if (!work)
+                        return FloorError::work_limit;
+                    --work;
+                    if (std::max(line.a.x, line.b.x) < lo.x ||
+                        std::min(line.a.x, line.b.x) > hi.x ||
+                        std::max(line.a.y, line.b.y) < lo.y || std::min(line.a.y, line.b.y) > hi.y)
+                        continue;
+                    cut_fold(part, dst, bits, line, budget / bytes, work, inspect);
+                }
             auto n = anchor.normal;
             auto x = unit(Point{n.z, 0, -n.x}), y = cross(n, x);
             center.z = anchor.z;
@@ -742,7 +868,7 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         work -= count;
         if (levels)
             ++report.refined;
-        auto factor = std::size_t(1) << (levels * 2);
+
         if (p.preserve && !p.deform)
             for (auto& v : part.vertices)
                 v = basis.place(v, anchor.id);
@@ -757,25 +883,13 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                 v += unsigned(start);
             out.mesh.triangles.push_back(tri);
         }
-        std::vector<std::uint8_t> bits(flat->visible.begin() + first, flat->visible.begin() + end);
-        for (int i = 0; i < levels; ++i)
-            split_edges(bits);
         out.visible.insert(out.visible.end(), bits.begin(), bits.end());
         if (src) {
             if (budget < sizeof(SurfaceRange))
                 return FloorError::budget;
             budget -= sizeof(SurfaceRange);
-            auto& dst = out.surfaces.emplace_back();
             dst.first_face = probe.first;
-            for (auto id : src->materials)
-                dst.materials.insert(dst.materials.end(), factor, id);
-            for (int ch = 0; ch < SurfaceSettings::channels; ++ch) {
-                auto& map = dst.map(ch);
-                map = src->map(ch);
-                if (!map.triangles.empty())
-                    for (int i = 0; i < levels; ++i)
-                        refine(map);
-            }
+            out.surfaces.push_back(std::move(dst));
         }
         FloorError failure = FloorError::budget;
         if (!detail::shade(out, probe.first, start, options.edges, budget, work, failure,
@@ -795,6 +909,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
         inspect->guides = std::move(trace.guides);
     }
     return out;
+} catch (FloorError e) {
+    return e;
 } catch (const Interrupted&) {
     return FloorError::cancelled;
 } catch (const std::bad_alloc&) {
