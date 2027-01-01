@@ -13,6 +13,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <tectonkit/generators/viewport.hpp>
 
 namespace tectonkit::nitrous {
@@ -203,6 +204,7 @@ struct Streams {
     ng::IndexBufferHandle indices;
     size_t count = 0;
 };
+using IndexPool = std::map<size_t, ng::IndexBufferHandle>;
 struct Cache {
     std::shared_ptr<QueryStats> queries = std::make_shared<QueryStats>();
     size_t estimate = 0;
@@ -223,23 +225,30 @@ class Panels final : public vi::InstanceDisplayGeometry {
   public:
     bool create(::Mesh& mesh, const DetailGroup& group, const ng::MaterialRequiredStreams& required,
                 int& mask, INode& owner, Streams& dest, const Streams* previous, Counters& counters,
-                ng::BaseMaterialHandle* material) {
+                ng::BaseMaterialHandle* material, IndexPool& pool) {
         auto first = int(group.first_faces.front());
         auto anchor = [&](int face) { return mesh.verts[mesh.faces[face].v[0]]; };
         auto origin = anchor(first);
         auto* spec = mesh.GetSpecifiedNormals();
         std::vector<Point3> positions, normals;
-        std::vector<unsigned> indices;
+        const auto corners = 3 * group.triangles;
+        positions.reserve(corners);
+        normals.reserve(corners);
         std::array<std::vector<Point3>, 4> uv;
+        std::array<bool, 4> mapped{};
+        for (int ch = 1; ch <= 4; ++ch) {
+            mapped[ch - 1] = mesh.mapSupport(ch) && mesh.getNumMapFaces(ch) == mesh.numFaces;
+            if (mapped[ch - 1])
+                uv[ch - 1].reserve(corners);
+        }
         for (size_t i = 0; i < group.triangles; ++i) {
             auto face = group.packed_faces.empty() ? first + int(i) : int(group.packed_faces[i]);
             for (int j = 0; j < 3; ++j) {
                 positions.push_back(mesh.verts[mesh.faces[face].v[j]] - origin);
                 normals.push_back(spec ? spec->GetNormal(face, j)
                                        : mesh.ComputeRenderNormal(face, j));
-                indices.push_back(unsigned(indices.size()));
                 for (int ch = 1; ch <= 4; ++ch)
-                    if (mesh.mapSupport(ch) && mesh.getNumMapFaces(ch) == mesh.numFaces) {
+                    if (mapped[ch - 1]) {
                         auto id = mesh.mapFaces(ch)[face].t[j];
                         if (id >= unsigned(mesh.getNumMapVerts(ch)))
                             return false;
@@ -253,7 +262,7 @@ class Panels final : public vi::InstanceDisplayGeometry {
         ng::MaterialRequiredStreams streams;
         auto add = [&](std::vector<Point3>& values, ng::MeshChannelCategory kind, int channel = 0,
                        int usage = 0) {
-            if (values.size() != indices.size())
+            if (values.size() != corners)
                 return false;
             auto slot = channel ? channel + 1 : kind == ng::MeshChannelPosition ? 0 : 1;
             auto& stream = dest.attributes[slot];
@@ -302,16 +311,22 @@ class Panels final : public vi::InstanceDisplayGeometry {
                     return false;
                 mask |= 1 << (ch - 1);
             }
-        dest.count = indices.size();
-        if (previous && previous->count == dest.count) {
+        dest.count = corners;
+        if (auto match = pool.find(corners); match != pool.end()) {
+            dest.indices = match->second;
+            ++counters.streamHits;
+        } else if (previous && previous->count == dest.count) {
             dest.indices = previous->indices;
             ++counters.streamHits;
         } else {
+            std::vector<unsigned> indices(corners);
+            std::iota(indices.begin(), indices.end(), 0u);
             if (!dest.indices.Initialize(ng::IndexTypeInt, indices.size(), indices.data()) ||
                 !dest.indices.RealizeToHWMemory(true))
                 return false;
             ++counters.streamWrites;
         }
+        pool.try_emplace(corners, dest.indices);
         SetIndexBuffer(dest.indices);
         SetStreamRequirement(streams);
         SetPrimitiveType(ng::PrimitiveTriangleList);
@@ -388,6 +403,7 @@ class Preview final : public TriObject {
         stats->streamHits = stats->streamWrites = 0;
         std::vector<Streams> next(plan->groups.size());
         std::vector<Streams> old;
+        IndexPool pool;
         {
             std::lock_guard lock(cache->mutex);
             old.swap(cache->streams);
@@ -417,8 +433,10 @@ class Preview final : public TriObject {
             ng::IRenderGeometryPtr keep(geo);
             int mask = 0;
             if (!geo->create(GetMesh(), group, *requirements, mask, *owner, next[index],
-                             index < old.size() ? &old[index] : nullptr, *stats, sub))
+                             index < old.size() ? &old[index] : nullptr, *stats, sub, pool))
                 return false;
+            if (index < old.size())
+                old[index] = {};
             active |= mask;
             ng::RenderItemHandleArray target;
             geo->GenerateInstances(false, ctx, node, target);
@@ -448,8 +466,9 @@ class Preview final : public TriObject {
         stats->packed = packed ? int(plan->count) : 0;
         stats->materials = int(submaterials.size());
         size_t retained = 0;
+        for (const auto& entry : pool)
+            retained += entry.first * sizeof(unsigned);
         for (auto& buffers : next) {
-            retained += buffers.count * sizeof(unsigned);
             for (auto& attr : buffers.attributes)
                 retained += attr.values.size() * sizeof(Point3);
         }
@@ -559,7 +578,7 @@ class Preview final : public TriObject {
         if (changed || cache->last.size() != next.size())
             cache->aggregate.reset();
         if (!plan || !plan->count || plan->bytes < cache->estimate)
-            cache->streams.clear();
+            std::vector<Streams>{}.swap(cache->streams);
         cache->estimate = plan ? plan->bytes : 0;
         cache->last = next;
         batches = std::move(next);
