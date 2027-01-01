@@ -24,6 +24,7 @@
 #include <max.h>
 #include <memory>
 #include <modstack.h>
+#include <notify.h>
 #include <shape.h>
 #include <splshape.h>
 #include <stdmat.h>
@@ -2754,10 +2755,32 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
         module = instance;
     return TRUE;
 }
-extern "C" {
-__declspec(dllexport) int LibShutdown() noexcept try {
+namespace {
+bool listening = false;
+void drain_workers() {
     tectonkit::shutdown_refinements();
     tectonkit::shutdown_workers();
+}
+// Drain while Max is still live. Module unload also covers deferred plug-ins
+// and hosts that skip the shutdown notification.
+void on_shutdown(void*, NotifyInfo*) noexcept try { drain_workers(); } catch (...) {
+    // LibShutdown retries without throwing across the SDK boundary.
+}
+} // namespace
+extern "C" {
+__declspec(dllexport) int LibInitialize() noexcept try {
+    if (!listening)
+        listening = RegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN) != 0;
+    return listening ? TRUE : FALSE;
+} catch (...) {
+    return FALSE;
+}
+__declspec(dllexport) int LibShutdown() noexcept try {
+    if (listening) {
+        UnRegisterNotification(on_shutdown, nullptr, NOTIFY_SYSTEM_SHUTDOWN);
+        listening = false;
+    }
+    drain_workers();
     return TRUE;
 } catch (...) {
     return FALSE;
