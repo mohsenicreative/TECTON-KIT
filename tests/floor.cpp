@@ -1097,6 +1097,25 @@ void execution_tests(bool benchmark) {
             CHECK(task.stats.generated > 0 && task.stats.field_reused > 400 &&
                   task.stats.merged_pages > 0);
         }
+        // Cancel during the sweep after the flat cache has been assembled.
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point requested;
+        task.poll = [&] {
+            if (task.stats.sweeps_reused < 100)
+                return false;
+            requested = Clock::now();
+            return true;
+        };
+        CHECK(std::get<FloorError>(generate_floor(path, curved, 64u << 20, &info)) ==
+              FloorError::cancelled);
+        const auto returned = Clock::now();
+        CHECK(requested != Clock::time_point{} && task.stats.sweeps_reused == 100);
+        if (benchmark)
+            std::cout << "Sweep cancellation to return ms "
+                      << std::chrono::duration<double, std::milli>(returned - requested).count()
+                      << std::endl;
+        task.poll = {};
+        verifySweep(false);
         path[0].back().y += 50;
         verifySweep(false);
         curved.edges.explicit_normals = false;
@@ -1230,6 +1249,10 @@ void execution_tests(bool benchmark) {
     match(run(nullptr), run(&trace));
     CHECK(execution.stats.generated > 0 && execution.stats.reused > 0);
     CHECK(execution.stats.retained <= execution.cache_limit);
+    CHECK(execution.stats.last_retained_slot > built / 2);
+    auto last = execution.stats.last_retained_slot;
+    match(run(nullptr), run(&trace));
+    CHECK(execution.stats.last_retained_slot == last);
     execution.cache_limit = 1;
     match(run(nullptr), run(&trace));
     CHECK(!execution.cache && execution.stats.retained == 0);
@@ -1254,6 +1277,10 @@ void execution_tests(bool benchmark) {
     CHECK(plan.groups.size() == 1 && plan.count == 960 && plan.bytes > 0);
     CHECK(plan.groups.front().first_faces.back() == 959 * 12);
     CHECK(plan_detail(identical, trace, plan.bytes - 1).groups.empty());
+    CHECK(plan_detail(identical, trace, 128 * plan.count - 1).groups.empty());
+    auto sparse = trace;
+    sparse.probes.resize(trace.probes.size() + 2000);
+    CHECK(plan_detail(identical, sparse, plan.bytes).count == plan.count);
     CHECK(plan_detail(identical, malformed, 1 << 20).groups.empty());
     {
         auto mapped = identical;
@@ -1307,6 +1334,9 @@ void execution_tests(bool benchmark) {
         g.angle_degrees = 23;
         g.repeat = {};
         match(run(nullptr), run(&trace));
+    }
+    {
+        std::jthread a(shutdown_workers), b(shutdown_workers);
     }
     shutdown_workers();
     CHECK(pool_size() == 0);
@@ -1403,6 +1433,8 @@ void single_benchmark() {
         }
     }
     report("partial helper edit", moves);
+    CHECK(run.stats.last_retained_slot > 98000);
+    std::cout << "partial last slot " << run.stats.last_retained_slot << std::endl;
     std::cout << "partial reused fields " << run.stats.field_reused << " retained bytes "
               << run.stats.retained << std::endl;
 }
@@ -1666,6 +1698,9 @@ void viewport_tests() {
     shutdown_refinements();
     CHECK(draining->ready());
     CHECK(!start_refinement(stamp, domain, g, exec));
+    {
+        std::jthread a(shutdown_workers), b(shutdown_workers);
+    }
     shutdown_workers();
 }
 void projection_benchmark() {
