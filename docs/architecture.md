@@ -91,3 +91,5 @@ See [core decision](decisions/001-core.md), [host decision](decisions/002-host.m
 [ADR 033](decisions/033-edit-history.md) explains how verified hits influence partial retention, how equal-size GPU groups share sequential indices and how Batch observes shutdown phases.
 
 [ADR 034](decisions/034-mixed-memory.md) describes storage-aware partial caching, additional shutdown observations and standalone sanitizer coverage.
+
+[ADR 035](decisions/035-interactive-shading.md) covers per-vertex normal reuse, cancellation inside panel tasks and coalescing automatic redraw requests on the Max application thread.

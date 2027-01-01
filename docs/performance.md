@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v30. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v31. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -28,6 +28,8 @@ At middle distance, exact translated copies share geometry. Separate prototypes 
 Each view tracks its own previous choice. **Box / sample limit** caps the number of boxes. Each box has twelve segments and can enclose multiple panels. Detailed display uses Max mesh materials. The wire preview ignores materials. Camera motion reuses the buffers. Each spatial group instances one unit wire box using local transforms. Fully visible wire groups can share one submission. Partial visibility and localized edits use separate chunks. Offscreen groups are skipped. A geometry edit replaces changed groups and reuses groups whose ordered bounds are identical. A substantial layout change can repartition the entire preview. This mode ignores viewport draft and still pays full geometry generation and mesh storage costs.
 
 **Background refinement** applies to Progressive. Leave it enabled to compute the second pass on copied CPU inputs for eligible planar, path or projected layouts. Distribution layers and spline cutouts are copied on the host and checked again before publication. Projection uses a private copy of the target mesh, face selection and projection settings. The second pass can share the first sample’s read-only projection index. Changes to indexed geometry, relevant face selection or index settings force a rebuild. The first sample, guide displays and layer inspection run in the foreground. If the queue is full or a result cannot be reused, Max can finish the work synchronously. Conversion of the final mesh still runs on the host. A zero panel cache disables reuse and keeps background work available.
+
+Automatic completions share a redraw when several modifiers finish close together. The first ready modifier starts an 8 ms timer. Other completions can join until the timer fires. This does not delay manual refinement. MAXScript exposes two process-wide counters on every Tecton Floor modifier. Compare changes in `autoRefineRequests` and `autoRefineRedraws` over the same interval. Max can still redraw independently.
 
 Progressive mode limits the first pass before panel construction. Sampled panels can be reused during refinement. If the entire layout fits under the limit, no extra pass is requested. A later parameter or input change supersedes an earlier timer. The sample is temporary and can omit small features or even miss all visible panels. The limit controls panel candidates, not triangle count. Lower it for expensive meshes. Refine now from MAXScript with TectonMotifs.refinePreview pat. The completed pass can still occupy the Max thread. Turn off the separate viewport draft option to refine to full detail.
 
@@ -317,3 +319,22 @@ Two separate 3ds Max 2027.1 processes ran the same 100,000-panel scene. Each blo
 Most elapsed time fell inside `windows.processPostedMessages()` after `completeRedraw()`. That call can include deferred work and waits. The timings do not establish GPU execution cost or a speed advantage for either mode. Compare with the [v29 session variation](#v29-cache-and-viewport) before generalizing to other systems.
 
 The local edits took 71 and 68 ms. Both reused 99,976 panels, changed 192 vertices and matched cache-disabled rebuilds. Both sessions passed image, buffer reuse and pressure checks. Three conversion caches were retained and three bypassed under the shared limit.
+
+### v31 shading and redraws
+
+The standalone shading benchmark uses a 160 × 160 grid of quads, split into 51,200 triangles with alternating slopes. Each of 21 passes builds adjacency, smoothing groups and explicit normals. The test checks every corner against the expected slope outside the timed interval. Median time on MSVC fell from 75.30 ms with the v30 generator to 29.92 ms with v31. Two further v31 runs measured 30.48 and 30.56 ms. This measures shading alone. Scene evaluation, mesh conversion and rendering are separate.
+
+A 128-face fan exercises the full temporary buffer. A 129-face fan must return the work-limit error. The test also interrupts each of three shading phases and requires a cancellation error. A checkpoint interval bounds work in loop iterations. It does not guarantee a response time in milliseconds.
+
+The separate curved sweep benchmark observed 1.60 ms on MSVC and 1.76 ms on GCC between detecting cancellation and returning to the caller. These figures exclude time waiting for the next poll. Both 12,000-edit runs matched the v30 hit counts. Peak standalone working sets were 16.28 MiB on MSVC and 14.92 MiB on GCC. These runs overlapped Batch regression tests, so they are functional stress checks.
+
+In two full Max 2027.1 runs, the script changed seven progressive modifiers three times each, then deleted one source before refinement. Each run recorded seven automatic requests and one explicit plug-in redraw. The six remaining meshes matched uncached positions and triangle indices at their latest thicknesses. An initial assertion expected exactly six requests and failed. Deleting a node does not prove its modifier has been destroyed. The test now checks that the node is invalid, permits six or seven requests and requires at least one shared redraw.
+
+The 100,000-panel fixture reused 99,976 panels in each session. Local edits took 73 and 69 ms and matched full rebuilds. Each moving block and the final stationary block measured 36 frames. Values below are medians in milliseconds. The first four columns report complete moving frames. The last two report separate phases for the stationary control.
+
+| Session | Detail | Native | Native | Detail | Stationary redraw | Stationary messages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 30.25 | 30.47 | 30.22 | 9.77 | 2.37 | 5.49 |
+| 2 | 8.52 | 8.38 | 8.58 | 8.97 | 2.42 | 5.82 |
+
+In session one, frame time dropped during the last moving block, before the camera stopped. The posted-message phase varied most. The moving redraw medians stayed between 1.39 and 1.50 ms. The stationary control ran last, so these results cannot isolate the cost of motion or establish a GPU speedup.

@@ -11,7 +11,7 @@ TECTON KIT remains a source-only development preview. This checklist tracks evid
 | Memory safety | Run `scripts/test-asan.cmd` with the MSVC AddressSanitizer component installed | CTest result and any sanitizer diagnostics |
 | Repeated edits | Run `pwsh -NoProfile -File scripts/test-pressure.ps1` after the VS build | The local CSV covers 500 cache evictions in one process |
 | Host behavior | Run the [Max Batch suite](max2027.md) and compare native and registered controls | Listener checks, process exit and lifecycle events for each stage |
-| Graphics | Run `scripts/test-nitrous.ps1` on a dedicated desktop session | Image parity, camera order, frame phase timings and cache pressure results |
+| Graphics | Run `scripts/test-nitrous.ps1` on a dedicated desktop session | Image parity, simultaneous edits, deleted pending sources, stationary and moving frame timings and cache pressure results |
 
 Keep private host logs, scenes, SDK files and generated binaries out of Git. A nonzero process exit counts as a failure even after a successful listener check.
 
