@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v39 | Illustrate placement modes, bends and corners. Filter built-in patterns by family, switch to compact cards and zoom into a sample based on modifier settings. Keep the first layer inspector visible when starting with an empty stack. |
 | v38 | Rename the modifier to Tecton Pattern and the object to Tecton Panel Grid. Start with input-aware placement, separate diagnostics and output, and unify the editor names. Script constructors and native module filenames change. |
 | v37 | Reuse collision checks, scan in the background, accelerate box and containment tests, outline conflict faces and mark fold errors. Add process timing to the camera harness. |
 | v36 | Index dense triangle sets, detect coplanar self-overlaps and matching intersection chords, report fold accuracy, extend cancellation checks and correlate camera tests with desktop composition timing. |

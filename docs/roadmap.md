@@ -1,10 +1,10 @@
 # Roadmap
 
-**v38 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v39 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v38
+## Milestone status through v39
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
@@ -19,6 +19,18 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 
 ## Verification
 
+| v39 check | Result | Scope |
+| --- | --- | --- |
+| Standalone builds | 30/30 each | MSVC, GCC and MSVC AddressSanitizer. No changes to the CPU generator. |
+| [Native build](max2027.md) | 32/32 | Includes normal and 200% Qt tests. All 20 cards rendered distinct images. Family filtering, zoom, compact layout, invalid sample recovery and bend and corner icons passed. The Autodesk SDK sample also built and loaded. |
+| [Max editor](max2027.md#placement-and-layer-editor-automation) | Passed in Max 2027.1 | Verified the three painted spline buttons, selection state, placement undo, automatic mesh input and 60 successive layer edits. The browser used the 95 × 38 mm fixture and restored the previous pattern on undo. |
+| [Batch workflows](max2027.md) | 19/19 plus two controls | All 38 processes exited cleanly with markers. All 37 registered sessions signaled worker drain and cleanup. |
+| [Nitrous](performance.md) | Passed | One modifier with 100,000 instances. Verified 192 changed vertices against a fresh build. The composition run captured 251 desktop samples. |
+
+The full Batch matrix and Nitrous run used the first v39 build. A final editor-only fix reserves inspector space when adding the first layer. The Windows Qt capture confirmed that both columns were visible. Native CTest and the full Max editor probe passed again after relinking the modifier. The layer, grid, physical unit and pattern workflows also passed again across seven Batch processes.
+
+### Previous verification
+
 | v38 check | Result | Scope |
 | --- | --- | --- |
 | [Standalone builds](development.md) | MSVC, GCC and MSVC AddressSanitizer each passed 30/30 | Eight stress and geometry suites passed five repeats on MSVC and GCC. The MSVC pressure run completed 12,000 edits across 500 eviction cycles. |
@@ -26,8 +38,6 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | [Max Batch](max2027.md) | 19 workflows, 17 fresh-process reloads and two controls | All 38 processes returned success markers and exited with code zero. All 37 with the plug-in registered signaled drain and cleanup. |
 | [Full Max editor](max2027.md#placement-and-layer-editor-automation) | Passed | Placement switching, undo, path height, face selection visibility, 60 consecutive layer edits, stale drafts and reuse on mesh input. |
 | [Nitrous](performance.md) | Passed on the reference workstation | One modifier with 100,000 instances and 1.2 million triangles. Camera LOD, uploads, cache pressure and 192 edited vertices checked against a cold rebuild. The composition run recorded 251 desktop samples. |
-
-### Previous verification
 
 | v37 check | Result | Scope |
 | --- | --- | --- |
@@ -44,7 +54,7 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | [Max Batch](max2027.md) | 19/19 on the usual profile | All 36 stages reached their success markers and exited cleanly, including 17 fresh-process reloads. The two additional control workflows exited cleanly. |
 | [Full Max 2027.1](performance.md#v37-process-timing) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. The progressive edit burst also checks deleted sources and final geometry. |
 
-**Open stability issue.** The usual-profile v30 through v38 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
+**Open stability issue.** The usual-profile v30 through v39 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -243,6 +253,9 @@ The entries below record results and follow-up items at each stage. Use the summ
 - **2–3 • Product identity and placement v38.** [ADR 042](decisions/042-pattern-identity.md) separates the Tecton Pattern modifier from the Tecton Panel Grid object. The native binaries, script constructors, C++ generators, tests and guides use the new names. Earlier development scenes carry no migration guarantee.
   - [Placement](pattern.md#command-panel) handles outline fill, spline paths, direct faces and a separate projection mesh. Paths expose individual panel height and overall wall height. Mesh Fitting, Diagnostics and Output have dedicated rollouts.
   - Verify narrow command panels, keyboard navigation and physical mixed-DPI transitions before release. Automated editor tests cover behavior and cannot judge every label or preview visually.
+
+- **3 • Visual interface v39.** [Built-in Patterns](pattern.md#browse-built-in-patterns) filters by family and name. A bounded sample uses launch-time dimensions, joint width, angle and seed. Compact cards and zoom are local to the browser. Native Placement and the Qt Path & Corners editor show diagrams. Influence Layers reserves space for its first selection.
+  - The browser sample omits boundary clipping, custom repeats, projection and influences. Test mixed-DPI transitions, keyboard-only navigation and visual contrast across more Max themes. Review stale drafts when changing modifier parameters behind a modeless editor.
 
 ## Public source
 
