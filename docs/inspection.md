@@ -41,7 +41,7 @@ Separate joints and percentage shifts apply to rectangular row layouts including
 
 ## Check finished panels
 
-1. Select the modifier and turn on **Distribution → Check 3D conflicts**. Leave **Guide slot** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout.
+1. Select the modifier and turn on **Distribution → Check 3D conflicts**. Leave **Guide slot** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout. Red triangle outlines identify the first faces that demonstrate each conflict, up to 3,072 edge segments. Containment can highlight a triangle on the inner mesh alone. The outlines are diagnostic examples and do not trace the whole intersection.
 2. Set **Clearance mm** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The explicit check measures distances between triangle features. For example, offsets of 3 and 4 mm at a corner leave 5 mm of clearance. A 5 mm setting passes and a 5.1 mm setting flags the pair.
 3. Set **Min vol. cm3** to flag small solids after clipping and deformation. Zero skips volume checks. Use closed meshes with consistent winding. [Minimum cut](floor.md) still controls small cuts in the flat layout.
 4. Review the marks before enabling **Remove conflicts + small**. It also enables checking. Small panels go first. Among remaining conflicts, the panel with the lower minimum X in generated coordinates wins, with generation order breaking ties. The option affects rendering and baking. Clear it to restore the layout.
@@ -50,15 +50,31 @@ Both options default off. They force full evaluation, so dense scenes may respon
 
 Use closed, consistently oriented solids for containment. The check covers panels on the same modifier. A self-intersection warning can mean that faces pierce one another, intersect along a matching chord or overlap across an area on the same plane. Two adjacent triangles can share an edge without triggering a warning. Self-intersection alone never removes a panel. Grazing contacts, ambiguous boundaries and nearly degenerate triangles can still escape detection.
 
-The explicit check builds a temporary spatial index for larger groups of triangles. When the index would exceed its 16 MiB allowance, the scan compares triangle bounds directly. A dense panel or many surrounding panels can still exhaust the work budget. Isolate a smaller part of the layout and repeat the check if the count is −2. See the [collision measurements](performance.md#v36-collision-checks).
+The explicit check reuses the most recent spatial index when consecutive comparisons share the same larger panel. It recognizes axis-aligned boxes from their six triangulated sides, skips their internal crossing test and uses their bounds for containment. When the index would exceed its 16 MiB allowance, the scan compares triangle bounds directly. A dense panel or many surrounding panels can still exhaust the work budget. Isolate a smaller part of the layout and repeat the check if the count is −2. See the [collision measurements](performance.md#v37-collision-checks).
 
 MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `resolvePanels`. Evaluate the node before reading `overlapPairs`. Check mode counts conflicting pairs. Removal mode counts the conflicts encountered while choosing survivors. Read `selfIntersectingPanels` with the explicit check enabled for the number of affected panels, counted once each. Self-intersection and volume flags are independent of the pair count. A partial scan (−2) cannot apply a partial removal. An empty result follows the modifier’s usual empty-output behavior.
+
+### Check in the background
+
+Enable **Check 3D conflicts**, then **Check in background** for interactive edits. The mesh appears first. The current modifier receives the overlay when analysis finishes. Changing a parameter or deleting the modifier cancels the pending check. Keep background checks off for scripts that need the count immediately.
+
+The modifier reuses previously clear panels when the clearance, face range, triangle indices and positions match. It retests pairs involving changed or previously flagged panels. A change to minimum volume still runs the volume test. A complete prior scan is required. Use **Clear caches** to discard retained results.
+
+The snapshot payload must fit the smaller of the panel cache allowance and 64 MiB. A busy worker queue, unavailable cache space or evaluation outside the interactive main thread can cause a synchronous check. Removal, baking and rendering always wait for the result. The existing full-detail evaluation still generates geometry before submitting the check.
+
+| MAXScript property | Meaning |
+| --- | --- |
+| `backgroundChecks` | Request background analysis. Off by default. |
+| `checkPending` | 1 while the current scan awaits publication. |
+| `checkedPanelsReused` | Previously clear panels whose geometry matched. |
+| `conflictEdgeCount` | Diagnostic edge segments collected for conflicts. |
 
 For an existing scene, select one node whose top modifier is Tecton Floor. This example enables a 5 mm check without removing panels.
 
 ```maxscript
 (
     local floorMod = $.modifiers[1]
+    floorMod.backgroundChecks = false
     floorMod.resolvePanels = false
     floorMod.checkPanels = true
     floorMod.panelClearanceMM = 5

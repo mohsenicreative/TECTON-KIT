@@ -41,6 +41,7 @@ For masonry, open [Variable ashlar](../presets/ashlar.tecton.json) and change th
 | Place a door across a loop joint | [Wrapped openings](openings.md#cut-across-the-seam) |
 | Diagnose a sharp junction | [Check thickness at folds](direct.md#check-thickness-at-folds) |
 | Carry a layout across a folded sheet | [Folds and surface joints](direct.md#continue-a-pattern-around-a-fold) |
+| Continue editing during a scan | [Background checks](inspection.md#check-in-the-background) |
 | Check clearances, self-intersections and small panels | [Check finished panels](inspection.md#check-finished-panels) |
 | See the reach of a layer or find overlapping panels | [Heatmaps and viewport guides](inspection.md) |
 

@@ -43,6 +43,8 @@ Two planes share a miter. At three to twelve distinct face directions, the solve
 
 With **Preserve surface joints** and **Deform** enabled, evaluate the modifier and read the projection rollout. The fold count includes vertices on both skins and the rim. A fallback means the corner solver used the source face because it could not compute a stable common offset. The maximum error is the largest absolute difference between the requested offset and the achieved distance along a sampled plane normal.
 
+Turn on **Show projection guides** to mark individual fallback vertices and errors above 0.001 mm with amber crosses. The display records up to 512 problem vertices. It shares the overlay limit with the other guides.
+
 A nonzero error can occur without a fallback at an incompatible multi-plane corner. Reduce the thickness, move a joint onto the crease or split a sharp junction into separate selections. If several vertices occupy the same position, each contributes a sample. The count excludes adaptive trial points. With more than twelve distinct incident directions the fit falls back and the error covers the retained directions only.
 
 ### Find overlapping faces

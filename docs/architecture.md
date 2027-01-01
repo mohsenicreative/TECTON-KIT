@@ -41,6 +41,8 @@ The [distribution layers](distribution-design.md) separate candidate generation,
 
 [ADR 040](decisions/040-collision-index.md) adds a bounded triangle hierarchy to explicit checks and reports the worst fold residual through the projection result. Desktop timing uses a separate test executable. The native modules do not link to the observer.
 
+[ADR 041](decisions/041-background-inspection.md) defines when a previously clear panel can be reused and how the host publishes a completed collision check. The same coordinator handles refinement and inspection. Removal remains synchronous.
+
 ## Future boundaries
 
 - **Optional compute.** Evaluate Direct3D 12 and CUDA only on measured workloads. Include upload, execution and readback costs. Require CPU parity, bounded memory, cancellation and recovery on device failure. Keep device preferences out of geometry data.
