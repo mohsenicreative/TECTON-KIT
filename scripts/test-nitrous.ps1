@@ -4,26 +4,29 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 # Explicit full-host test. Requires an interactive Windows session and a hardware viewport.
-param([string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027")
+param([string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027", [switch]$Editor)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 & "$PSScriptRoot\start-max2027.ps1" -MaxRoot $MaxRoot -PrepareOnly
 $run=New-Item -ItemType Directory -Path "$root\out\max-tests\nitrous-$([guid]::NewGuid())"
 "Logs: $($run.FullName)"
-$config="$root\out\max2027\tecton-v31.ini"
-$script="$root\tests\max2027\nitrous.ms"
+$config="$root\out\max2027\tecton-v32.ini"
+$script=if ($Editor) { "$root\tests\max2027\editor.ms" } else { "$root\tests\max2027\nitrous.ms" }
+$marker=if ($Editor) { '^TECTON_PASS editor$' } else { '^TECTON_PASS nitrous$' }
 $startup="$run\startup.ms"
+$finish=if ($Editor) { 'if not scheduled do quitMAX #noPrompt exitCode:1' } else { 'quitMAX #noPrompt exitCode:0' }
 # Only this new process receives the test token. Do not send commands to an existing session.
 @"
 (
     local env=dotNetClass "System.Environment"
     if (env.GetEnvironmentVariable "TK_NITROUS_DIR")==@"$run" and objects.count==0 do (
-        try(fileIn @"$script")catch(
+        local scheduled=false
+        try(scheduled=(fileIn @"$script"))catch(
             local err=createFile @"$run\failure.txt"
             format "%" (getCurrentException()) to:err
             close err
         )
-        quitMAX #noPrompt exitCode:0
+        $finish
     )
 )
 "@ | Set-Content -LiteralPath $startup -Encoding utf8BOM
@@ -37,6 +40,6 @@ $child=[Diagnostics.Process]::Start($settings)
 if(!$child.WaitForExit(180000)){throw "Timed out waiting for isolated Max process $($child.Id). Inspect $run"}
 if(Test-Path "$run\failure.txt"){throw (Get-Content "$run\failure.txt" -Raw)}
 Get-Content "$run\result.txt"
-if ($child.ExitCode -ne 0 -or !(Select-String -Path "$run\result.txt" -Pattern '^TECTON_PASS nitrous$' -Quiet)) {
-    throw "Nitrous verification failed (exit $($child.ExitCode)). Inspect $run"
+if ($child.ExitCode -ne 0 -or !(Select-String -Path "$run\result.txt" -Pattern $marker -Quiet)) {
+    throw "Full Max verification failed (exit $($child.ExitCode)). Inspect $run"
 }
