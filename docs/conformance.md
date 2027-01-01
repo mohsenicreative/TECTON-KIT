@@ -67,6 +67,8 @@ The example assumes a target named TK_Target and a rectangle named TK_Conform wi
 | projectionOffsetMM | 0 | −100,000 to 100,000 mm |
 | projectionSteps | 1 | 0–3 in Deform |
 
+When a target edge coincides with the spline, switching system units can introduce a tiny gap in the converted coordinates. The Max adapter aligns external target X and Y values to the local 0.1 mm grid only within one relative float epsilon, capped at 0.00001 mm. It leaves depth and direct mesh inputs unchanged. The output check still rejects triangles that collapse at Max precision.
+
 For adaptive subdivision, boundary clipping, diagnostics and cache behavior see the [direct mesh guide](direct.md).
 
 Read-only counts are projectionFaces, projectionIgnored, projectionPlaced, projectionMissed, projectionDistant and projectionMultiple. They describe the latest evaluation.

@@ -20,6 +20,7 @@
 #include <hold.h>
 #include <iparamb2.h>
 #include <iparamm2.h>
+#include <limits>
 #include <max.h>
 #include <memory>
 #include <modstack.h>
@@ -1027,10 +1028,20 @@ bool read_target(INode* ref, INode* owner, TimeValue t, int axis, double z, doub
             return false;
         toLocal = ref->GetObjTMAfterWSM(t) * Inverse(tm);
     }
+    // A float unit conversion can put a coincident target just beyond the
+    // spline lattice, leaving a sliver that collapses on the way back to Max.
+    auto planar_mm = [scale, input](float value) {
+        const double mm = value * scale;
+        if (input)
+            return mm;
+        const double tick = std::round(mm * 10.) / 10.;
+        const double error = std::min(1e-5, std::abs(mm) * std::numeric_limits<float>::epsilon());
+        return std::abs(mm - tick) <= error ? tick : mm;
+    };
     for (int i = 0; i < nv; ++i) {
         auto v = mesh.verts[i] * toLocal;
         target.mesh.vertices.push_back(
-            {v[axis] * scale, v[(axis + 1) % 3] * scale, v[(axis + 2) % 3] * scale - z});
+            {planar_mm(v[axis]), planar_mm(v[(axis + 1) % 3]), v[(axis + 2) % 3] * scale - z});
     }
     auto& sel = mesh.FaceSel();
     for (int i = 0; i < nf; ++i) {
