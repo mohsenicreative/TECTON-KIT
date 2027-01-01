@@ -28,8 +28,7 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
     layout->setContentsMargins(0, 0, 0, 0);
     auto* header = new QHBoxLayout;
     layout->addLayout(header);
-    header->addWidget(
-        new QLabel(scene.rings.empty() ? "SAMPLE   /   Layout" : "LAST EVALUATED SHAPE"));
+    header->addWidget(new QLabel(scene.rings.empty() ? "Sample Layout" : "Last Evaluated Layout"));
     header->addStretch();
     auto* toggle = new QPushButton("Top view");
     toggle->setAutoDefault(false);
@@ -64,7 +63,7 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
         return button;
     };
     if (layers)
-        heat = action("Weights");
+        heat = action("Influence Weights");
     overlaps = action("Overlaps");
     manual = action("Manual");
     auto* update = action("Refresh", false);
@@ -113,7 +112,7 @@ Preview::Preview(const Scene& input, bool layers) : scene(input) {
 void Preview::request(std::function<void()> fn) {
     refresh = std::move(fn);
     if (manual->isChecked()) {
-        stats->setText("Draft changed. Press Refresh to update.");
+        stats->setText("Draft changed. Refresh to preview.");
         return;
     }
     if (scene.rings.empty()) {
@@ -369,7 +368,7 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
         inspection.analyze(*f);
     auto pix = thumbnail(*f, rings, plan, inspection, weights, conflicts, coarse, g.path);
     if (pix.isNull())
-        return clear("Preview exceeds drawing budget.");
+        return clear("Too many pieces to preview. Try larger panels.");
     image->setPixmap(pix);
     QString summary = QString("%1 panels   /   %2 triangles   /   Gold = cut boundary")
                           .arg(f->occupied_tiles)
@@ -425,7 +424,7 @@ void Preview::draw(const PanelPattern& settings, const std::vector<Row>* rows, i
 }
 bool edit_edges(EdgeSettings& settings, const Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT   /   Edges and normals");
+    dialog.setWindowTitle("TECTON KIT — Edges & Shading");
     auto* layout = new QVBoxLayout(&dialog);
     auto* body = new QHBoxLayout;
     layout->addLayout(body);

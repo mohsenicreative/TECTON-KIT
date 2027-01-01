@@ -48,13 +48,13 @@ QIcon preview(PatternId id, int seed) {
 } // namespace
 const wchar_t* label(PatternId id) noexcept {
     if (id == PatternId::motif)
-        return L"Custom motif";
+        return L"Custom Pattern";
     const auto i = static_cast<std::size_t>(id);
     return i < names.size() ? names[i] : L"Select pattern";
 }
 PatternId choose(PatternId current, int seed) {
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT  /  Pattern library");
+    dialog.setWindowTitle("TECTON KIT — Built-in Patterns");
     dialog.resize(760, 590);
     auto* layout = new QVBoxLayout(&dialog);
     auto* filter = new QLineEdit;
@@ -84,7 +84,7 @@ PatternId choose(PatternId current, int seed) {
     layout->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto* apply = buttons->button(QDialogButtonBox::Ok);
-    apply->setText("Use pattern");
+    apply->setText("Apply Pattern");
     auto* about = buttons->addButton("About TECTON KIT", QDialogButtonBox::HelpRole);
     QObject::connect(about, &QPushButton::clicked, &dialog, [&dialog] {
         QMessageBox::about(&dialog, "About TECTON KIT",
@@ -105,14 +105,15 @@ PatternId choose(PatternId current, int seed) {
         }
         switch (static_cast<PatternId>(item->data(Qt::UserRole).toInt())) {
         case PatternId::basket:
-            hint->setText("Depth sets strip width. Two strips form a square.");
+            hint->setText("The second dimension sets strip width. Two strips form a square.");
             break;
         case PatternId::basket3:
         case PatternId::basket4:
-            hint->setText("Depth sets strip width. Strips alternate direction by block.");
+            hint->setText(
+                "The second dimension sets strip width. Strips alternate direction by block.");
             break;
         case PatternId::diamond:
-            hint->setText("Width and Depth set the two diagonals.");
+            hint->setText("Panel dimensions set the two diagonals.");
             break;
         case PatternId::triangles:
         case PatternId::alternating:
@@ -125,7 +126,7 @@ PatternId choose(PatternId current, int seed) {
             hint->setText("Adds 45 degrees to the layout angle.");
             break;
         case PatternId::herringbone:
-            hint->setText("Use Width greater than Depth for interlocking boards.");
+            hint->setText("Use a panel width at least as large as the second dimension.");
             break;
         default:
             hint->setText("Use the layout angle to rotate the entire pattern.");

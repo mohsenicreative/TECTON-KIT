@@ -43,7 +43,7 @@ struct Controls {
 bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, double angle,
                  const Motif* motif, const editor::Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT  /  Repeat and clipping");
+    dialog.setWindowTitle("TECTON KIT — Repeat & Clipping");
     auto* layout = new QVBoxLayout(&dialog);
     auto* body = new QHBoxLayout;
     layout->addLayout(body);
@@ -72,7 +72,7 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     gapV->setObjectName("gapV");
     gapV->setRange(0, 10000);
     gapV->setDecimals(1);
-    gapV->setSpecialValueText("Same as U");
+    gapV->setSpecialValueText("Match U Joint");
     gapV->setValue(repeat.gap_v_mm);
     auto* fit = new QCheckBox("Fit whole rows and columns");
     fit->setObjectName("fit");
@@ -82,7 +82,7 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     bool rectangular = id <= PatternId::checker || id == PatternId::diagonal ||
                        (id >= PatternId::fifth && id <= PatternId::wave);
     left->addRow("Row shift (%)", rowShift);
-    left->addRow("V joint (mm)", gapV);
+    left->addRow("V Joint (mm)", gapV);
     left->addRow(fit);
     left->addRow(readout);
     left->setRowVisible(rowShift, rectangular);
@@ -115,10 +115,10 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
     Controls delta;
     delta.init(repeat.step);
     int index = 0;
-    for (auto text : {"Across / U (mm)", "Along / V (mm)", "Lift / N (mm)"})
+    for (auto text : {"Across / U (mm)", "Along / V (mm)", "Normal Offset (mm)"})
         left->addRow(text, delta.fields[index++]);
     delta.fields[2]->setObjectName("rise");
-    auto* clip = new QCheckBox("Clip after layer transforms");
+    auto* clip = new QCheckBox("Clip After Transforms");
     clip->setObjectName("clip");
     clip->setChecked(clip_after);
     left->addRow(clip);

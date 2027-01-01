@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
                 std::abort();
             library->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
         });
-        d->findChild<QPushButton*>("Library...")->click();
+        d->findChild<QPushButton*>("Saved Patterns...")->click();
         if (d->findChild<QComboBox*>("variant")->count() != 2 ||
             d->findChild<QSpinBox*>("weight")->value() != 3)
             std::abort();
@@ -606,7 +606,7 @@ int main(int argc, char** argv) {
         auto before = image->pixmap().toImage();
         click("Random lift");
         auto lifted = image->pixmap().toImage();
-        click("Weights");
+        click("Influence Weights");
         if (image->pixmap().isNull() || lifted == image->pixmap().toImage() ||
             !dialog->findChild<QLabel*>("summary")->text().contains("Layer 1"))
             std::abort();
@@ -616,7 +616,7 @@ int main(int argc, char** argv) {
             if (!dialog->grab().save(qEnvironmentVariable("TK_UI_CAPTURE")))
                 std::abort();
         }
-        click("Weights");
+        click("Influence Weights");
         if (before.isNull() || image->pixmap().isNull() || before == image->pixmap().toImage())
             std::abort();
         click("Remove");

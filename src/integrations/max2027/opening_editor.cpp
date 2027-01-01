@@ -16,7 +16,7 @@
 namespace tectonkit::editor {
 bool edit_cuts(CutDraft& value, const Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT   /   Architectural openings");
+    dialog.setWindowTitle("TECTON KIT — Openings & Cutouts");
     auto draft = value;
     auto& settings = draft.settings;
     auto& cuts = settings.cuts;

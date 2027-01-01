@@ -17,9 +17,26 @@ def probe(log):
     app = QtWidgets.QApplication.instance()
     if rt.objects.count != 1 or rt.selection[0].name != "TK_EditorProbe":
         raise RuntimeError("Expected the isolated editor fixture")
+    def click_mode(title):
+        handles = rt.execute(
+            f'(for w in (windows.getChildrenHWND #max) where w[5]=="{title}" collect w[1])'
+        )
+        assert len(handles) == 1, (title, len(handles))
+        rt.windows.sendMessage(handles[0], 0x00F5, 0, 0)
+        app.processEvents()
+
+    click_mode("Follow Path")
+    assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
+    click_mode("Project onto Mesh")
+    assert rt.execute("$.modifiers[1].conformMesh and not $.modifiers[1].followSpline")
+    rt.execute("max undo")
+    assert rt.execute("$.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
+    click_mode("Fill Outline")
+    assert rt.execute("not $.modifiers[1].followSpline and not $.modifiers[1].conformMesh")
+    print("Placement switches and undo passed", file=log)
     # Match only the plug-in rollout in this application's main window.
     buttons = rt.execute(
-        '(for w in (windows.getChildrenHWND #max) where w[5]=="Edit layers..." collect w[1])'
+        '(for w in (windows.getChildrenHWND #max) where w[5]=="Influence Layers..." collect w[1])'
     )
     if len(buttons) != 1:
         raise RuntimeError(f"Expected one layer button, found {len(buttons)}")
@@ -29,7 +46,7 @@ def probe(log):
     def exercise():
         dialogs = [
             w for w in app.topLevelWidgets()
-            if w.isVisible() and w.windowTitle() == "TECTON KIT   /   Distribution layers"
+            if w.isVisible() and w.windowTitle() == "TECTON KIT — Influence Layers"
         ]
         if not dialogs:
             if time.monotonic() < deadline:

@@ -25,7 +25,7 @@ namespace tectonkit::editor {
 bool edit_surface(SurfaceSettings& value) {
     auto draft = value;
     QDialog d(QApplication::activeWindow());
-    d.setWindowTitle("TECTON KIT  /  UV and materials");
+    d.setWindowTitle("TECTON KIT — UVs & Materials");
     QVBoxLayout layout(&d);
     auto* body = new QHBoxLayout;
     layout.addLayout(body);
@@ -96,7 +96,7 @@ bool edit_surface(SurfaceSettings& value) {
         form->addRow(new QLabel("Random range per panel (+/-)"));
         number("U shift", row.jitter.x, 0, 10000);
         number("V shift", row.jitter.y, 0, 10000);
-        number("Turn (deg)", row.offset.z, 0, 360);
+        number("Rotate (deg)", row.offset.z, 0, 360);
         number("Scale (%)", row.jitter.z, 0, 95);
     }
     auto refresh = [&] {

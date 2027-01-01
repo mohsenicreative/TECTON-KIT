@@ -46,7 +46,7 @@ QString summary(const Row& r, const QComboBox& nodes) {
     if (r.move != Point{})
         channels << "Move";
     if (r.turn != Point{})
-        channels << "Turn";
+        channels << "Rotate";
     if (channels.empty())
         channels << "No effect";
     return QString("%1   %2%3%4\n%5%    %6")
@@ -78,7 +78,7 @@ struct VectorInput {
 bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& scene) {
     auto draft = rows;
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT   /   Distribution layers");
+    dialog.setWindowTitle("TECTON KIT — Influence Layers");
     auto* main = new QVBoxLayout(&dialog);
     auto* scroller = new QScrollArea;
     scroller->setObjectName("layerBody");
@@ -96,7 +96,7 @@ bool edit(std::vector<Row>& rows, const std::vector<Node>& nodes, const Scene& s
     auto* list = new QListWidget;
     list->setMinimumWidth(300);
     list->setSpacing(3);
-    left->addWidget(new QLabel("Layer order   /   top to bottom"));
+    left->addWidget(new QLabel("Layers (top to bottom)"));
     left->addWidget(list);
     auto* actions = new QGridLayout;
     left->addLayout(actions);

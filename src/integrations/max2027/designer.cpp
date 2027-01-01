@@ -174,7 +174,7 @@ bool draw(QLabel& label, const Motif& motif, int selected, int seed, Canvas* can
 } // namespace
 bool browse(Design& design, const std::wstring& directory, int seed) {
     QDialog d(QApplication::activeWindow());
-    d.setWindowTitle("TECTON KIT  /  Preset library");
+    d.setWindowTitle("TECTON KIT — Saved Patterns");
     d.resize(790, 540);
     QVBoxLayout layout(&d);
     QHBoxLayout bar;
@@ -200,7 +200,7 @@ bool browse(Design& design, const std::wstring& directory, int seed) {
     QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout.addWidget(&buttons);
     auto* use = buttons.button(QDialogButtonBox::Ok);
-    use->setText("Load into designer");
+    use->setText("Open in Editor");
     QString root = QString::fromStdWString(directory);
     int skipped = 0;
     bool limited = false;
@@ -283,7 +283,7 @@ bool browse(Design& design, const std::wstring& directory, int seed) {
     QObject::connect(&query, &QLineEdit::textChanged, &d, filter);
     QObject::connect(&rescan, &QPushButton::clicked, &d, scan);
     QObject::connect(&folder, &QPushButton::clicked, &d, [&] {
-        auto dir = QFileDialog::getExistingDirectory(&d, "Preset library", root);
+        auto dir = QFileDialog::getExistingDirectory(&d, "Saved Patterns", root);
         if (!dir.isEmpty()) {
             root = dir;
             scan();
@@ -310,14 +310,14 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
     if (!m.valid())
         return false;
     QDialog d(QApplication::activeWindow());
-    d.setWindowTitle("TECTON KIT  /  Motif designer");
+    d.setWindowTitle("TECTON KIT — Pattern Editor");
     auto* main = new QVBoxLayout(&d);
     auto* file = new QHBoxLayout;
     main->addLayout(file);
     auto* name = new QLineEdit(QString::fromStdWString(draft.name));
     name->setMaxLength(80);
     name->setObjectName("motifName");
-    file->addWidget(new QLabel("Motif"));
+    file->addWidget(new QLabel("Repeat Unit"));
     file->addWidget(name, 1);
     auto button = [](QHBoxLayout& line, const char* text) {
         auto* b = new QPushButton(text);
@@ -326,9 +326,9 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
         line.addWidget(b);
         return b;
     };
-    auto* library = button(*file, "Library...");
-    auto* open = button(*file, "Load preset...");
-    auto* saveAs = button(*file, "Save preset...");
+    auto* library = button(*file, "Saved Patterns...");
+    auto* open = button(*file, "Load Pattern...");
+    auto* saveAs = button(*file, "Save Pattern...");
     auto* body = new QHBoxLayout;
     main->addLayout(body);
     auto* left = new QVBoxLayout;
@@ -422,7 +422,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
     auto* hint = new QLabel;
     main->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText("Use motif");
+    buttons->button(QDialogButtonBox::Ok)->setText("Apply Pattern");
     main->addWidget(buttons);
     bool loading = false;
     int active = 0;
@@ -522,7 +522,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
         rows.push_back(std::move(e));
         if (!m.valid()) {
             rows.pop_back();
-            hint->setText("This copy exceeds the motif mesh budget.");
+            hint->setText("This copy exceeds the pattern mesh budget.");
             return;
         }
         rebuild(int(rows.size()) - 1);
@@ -623,7 +623,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
         }
         if (!m.valid()) {
             e = std::move(backup);
-            hint->setText("Combined motif exceeds its mesh budget.");
+            hint->setText("Combined pattern exceeds its mesh budget.");
             return;
         }
         if (addVariant)
@@ -641,7 +641,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
     });
     QObject::connect(open, &QPushButton::clicked, &d, [&] {
         auto path =
-            QFileDialog::getOpenFileName(&d, "Load motif", {}, "TECTON KIT (*.tecton.json)");
+            QFileDialog::getOpenFileName(&d, "Load Pattern", {}, "TECTON KIT (*.tecton.json)");
         if (path.isEmpty())
             return;
         if (!load(path.toStdWString(), draft)) {
@@ -651,7 +651,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
         rebuild(0);
     });
     QObject::connect(saveAs, &QPushButton::clicked, &d, [&] {
-        QFileDialog dialog(&d, "Save motif");
+        QFileDialog dialog(&d, "Save Pattern");
         dialog.setAcceptMode(QFileDialog::AcceptSave);
         dialog.setNameFilter("TECTON KIT (*.tecton.json)");
         dialog.setDefaultSuffix("tecton.json");

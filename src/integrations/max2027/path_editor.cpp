@@ -17,7 +17,7 @@
 namespace tectonkit::editor {
 bool edit_path(PathSettings& settings, const Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
-    dialog.setWindowTitle("TECTON KIT   /   Follow spline");
+    dialog.setWindowTitle("TECTON KIT — Path & Corners");
     auto* layout = new QVBoxLayout(&dialog);
     auto* body = new QHBoxLayout;
     layout->addLayout(body);
@@ -39,7 +39,7 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     bend->addItems({"Flexible sweep", "Rigid tangent", "Flat chord fit"});
     bend->setCurrentIndex(int(settings.bend));
     form->addRow("Panel placement", bend);
-    auto* height = number("Height (mm)", settings.height, .1, 100000);
+    auto* height = number("Wall Height (mm)", settings.height, .1, 100000);
     auto* side = new QComboBox;
     side->addItems({"Center", "Left of path", "Right of path"});
     side->setObjectName("alignment");
@@ -63,7 +63,7 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     form->addRow(split);
     auto* angle = number("Minimum turn (deg)", settings.split_angle, 1, 170);
     auto* gap = number("Corner joint (mm)", settings.corner_gap, 0, 10000);
-    gap->setSpecialValueText("Use panel gap");
+    gap->setSpecialValueText("Use Panel Joint");
     gap->setSingleStep(.1);
     gap->setDecimals(1);
     auto* unwrap = new QCheckBox("Unwrap local influences");
