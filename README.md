@@ -21,7 +21,7 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Fl
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v31** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v32** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
 
 ## Design a layout
 
@@ -77,20 +77,22 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 
 ## Working at scale
 
-**New in v31** · Dense panels with explicit normals take less time to shade on our test mesh. Progressive modifiers can share a viewport redraw when several finish together. Large mesh and shading jobs now check for cancellation while building a panel.
+**New in v32** · [Recover a layer edit](docs/distribution-design.md#recover-an-edit) after undoing a change or moving the timeline. The editor checks for conflicts before applying your draft, identifies missing source slots and keeps the action buttons accessible on smaller displays.
 
 | Workload | What the tests verified |
 | --- | --- |
+| [Layer editor](docs/max2027.md#layer-editor-automation) · 3ds Max 2027.1 | Two runs of 60 successive edits protected scene values after Undo and timeline changes. |
+| Closed wall · standalone CPU | Across 54 seam edits, both directions and all three bend modes matched fresh builds, including mapped surfaces and explicit normals. |
 | [Explicit normals](docs/performance.md#v31-shading-and-redraws) · standalone CPU | On 51,200 corrugated triangles, median shading time fell from 75.3 to 29.9–30.6 ms in the MSVC test. |
 | Progressive edits · 3ds Max 2027.1 | Seven automatic refinement requests shared one plug-in redraw in each of two sessions. All six surviving layouts matched uncached geometry after a deletion. |
 | Repeated edits · standalone CPU | Across 1,200 edits to a mixed pattern, the v30 cache reused 110,677 pieces in total, up from 51,530 in v29 on the same MSVC fixture. Each edit matched a fresh build. |
 | Curved cladding · standalone CPU | Moving a helper rebuilt 18 of 1,380 panels in each of three bend modes. The results matched fresh builds. |
 | Textured wall · 3ds Max 2027.1 | Reusing 126 panels preserved vertex positions, face indices, material IDs and UV indices on channels 1 and 4. |
-| 100,000 plain panels · 3ds Max 2027.1 | A local edit rebuilt 24 panels on one modifier. All positions and triangle indices matched a full rebuild. |
+| 100,000 plain panels · 3ds Max 2027.1 | A local edit rebuilt 24 panels on one modifier in 70 ms. All positions and triangle indices matched a full rebuild. |
 
 The CPU generates the mesh. Nitrous uses the GPU for viewport display. Cache capacity and layout complexity affect how much work an edit can reuse.
 
-[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v30-mixed-panel-pressure) · [Compare frame timings](docs/performance.md#v31-shading-and-redraws) · [Review test coverage](docs/roadmap.md#verification)
+[Choose a viewport mode](docs/README.md#edit-a-dense-layout) · [See benchmark conditions](docs/performance.md#v30-mixed-panel-pressure) · [Compare frame timings](docs/performance.md#v32-regression-checks) · [Review test coverage](docs/roadmap.md#verification)
 
 ## Project and community
 

@@ -73,6 +73,9 @@ For projected layouts, turn off projection guides and set the guide slot to zero
 
 ## Troubleshooting
 
+**The layer editor says the frame or layers changed.** Return to the frame where you started, or use **Reload layers** to discard pending edits and work from the current scene. If the rollout names a slot, replace the source or mute that numbered row. See [Recover an edit](distribution-design.md#recover-an-edit).
+
+
 | Symptom | First check |
 | --- | --- |
 | The modifier leaves the original spline visible | Check the selected plane and the [boundary validation messages](floor.md#if-the-shape-passes-through-unchanged). |
