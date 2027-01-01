@@ -13,7 +13,7 @@
 
 [![CPU regression](https://github.com/mohsenicreative/TECTON-KIT/actions/workflows/core.yml/badge.svg?branch=main)](https://github.com/mohsenicreative/TECTON-KIT/actions/workflows/core.yml) · [Release checklist](docs/release-readiness.md)
 
-Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Floor** turns that surface into individual panels with editable joints, cuts and finishes. Move a spline knot or change the panel width and the layout rebuilds with it.
+Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Pattern** turns that surface into individual panels with editable joints, cuts and finishes. Move a spline knot or change the panel width and the layout rebuilds with it.
 
 | [Curved cladding](docs/paths.md) | [Roof panels](docs/direct.md) | [Custom relief](docs/motifs.md) |
 | :---: | :---: | :---: |
@@ -21,21 +21,23 @@ Draw a room outline, follow a curved wall or select faces on a roof. **Tecton Fl
 | Bend panels or keep them flat. | Trim to selected faces. | Mix your own meshes. |
 
 > [!IMPORTANT]
-> **Source-only development preview · v37** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+> **Source-only development preview · v38** · The native plug-ins target **3ds Max 2027 on Windows x64**. There is no installer or compiled release yet. Build from source and work in a copy of your scene.
+
+**New in v38** · Start in [Placement](docs/pattern.md#command-panel) and switch between an outline, a spline path and a separate projection target. Mesh inputs automatically show **Cover Mesh Faces**. The [native modules and MAXScript constructors](docs/max2027.md#names-in-v38) now match the product names.
 
 ## Design a layout
 
-Choose from **20 built-in patterns** or draw a repeating cell in the [motif designer](docs/motifs.md). A pattern sets the starting arrangement. Repeats, openings and distribution layers control how it changes across the surface.
+Choose from **20 built-in patterns** or draw a repeating cell in the [Pattern Editor](docs/motifs.md). A pattern sets the starting arrangement. Repeats, openings and influence layers control how it changes across the surface.
 
-[![Twenty layouts rendered in 3ds Max, including running bonds, basket weaves, herringbone, chevron and hexagons](docs/images/patterns.png)](docs/floor.md#pattern-reference)
+[![Twenty layouts rendered in 3ds Max, including running bonds, basket weaves, herringbone, chevron and hexagons](docs/images/patterns.png)](docs/pattern.md#pattern-reference)
 
-*Generated with Tecton Floor and rendered in 3ds Max. [Compare the patterns](docs/floor.md#pattern-reference) · [Reproduce the gallery](docs/floor.md#verification)*
+*Generated with Tecton Pattern and rendered in 3ds Max. [Compare the patterns](docs/pattern.md#pattern-reference) · [Reproduce the gallery](docs/pattern.md#verification)*
 
 | Design task | Controls |
 | --- | --- |
-| **Set the rhythm** | [Repeat and clipping controls](docs/floor.md#repeat-and-clipping) shift rows, columns or diagonals along three axes. Repeat up to 16 steps, skip selected steps or fit whole rows. |
+| **Set the rhythm** | [Repeat and clipping controls](docs/pattern.md#repeat-and-clipping) shift rows, columns or diagonals along three axes. Repeat up to 16 steps, skip selected steps or fit whole rows. |
 | **Leave room for openings** | [Doors, windows and spline cutouts](docs/openings.md) keep openings clear on flat and curved surfaces. Adjust perimeter and reveal clearances separately. |
-| **Vary the relief** | [Distribution layers](docs/distribution-design.md) use helpers, splines, bitmaps or cameras to control panel size, rotation, position and presence. [Heatmaps](docs/inspection.md) show each layer’s reach. |
+| **Vary the relief** | [Influence Layers](docs/distribution-design.md) use helpers, splines, bitmaps or cameras to control panel size, rotation, position and presence. [Heatmaps](docs/inspection.md) show each layer’s reach. |
 | **Finish the panels** | [Bevel or round the edges](docs/edges.md), set physical texture scale on four UV channels and [mix material IDs by weight](docs/surfaces.md). |
 | **Edit a dense scene** | Use [Progressive](docs/README.md#edit-a-dense-layout) for a quick sample while editing. Switch to Nitrous for camera navigation or Full before exporting. |
 
@@ -52,10 +54,20 @@ Follow the [Windows setup guide](docs/compatibility.md) for the matching Max SDK
 
 The launcher uses a project-local plug-in configuration. Other custom plug-ins may be absent from that session. For an existing session, see the [session loader and troubleshooting guide](docs/max2027.md).
 
+### Choose your starting geometry
+
+| Start with | Use | Example |
+| --- | --- | --- |
+| A closed spline | Tecton Pattern → Placement → Fill Outline | [Tile a room around a column](docs/pattern.md) |
+| A planar path | Tecton Pattern → Placement → Follow Path | [Wrap a curved wall](docs/paths.md) |
+| A mesh or selected faces | Tecton Pattern → Cover Mesh Faces | [Clad a roof](docs/direct.md) |
+| An outline and a separate mesh | Tecton Pattern → Placement → Project onto Mesh | [Project across two slopes](docs/conformance.md) |
+| An empty scene | Create → Geometry → TECTON KIT → Tecton Panel Grid | [Build a rectangular array](docs/max2027.md#try-it) |
+
 ### Make your first panel layout
 
-1. In Top view, draw a **Rectangle** measuring 3,000 × 2,000 mm and apply **Tecton Floor** from the modifier list.
-2. Open **Panel Pattern → Browse patterns**. Double-click **Half bond**. Set width to 500 mm, depth to 250 mm and gap to 5 mm.
+1. In Top view, draw a **Rectangle** measuring 3,000 × 2,000 mm and apply **Tecton Pattern** from the modifier list.
+2. Open **Pattern & Size → Built-in Patterns**. Double-click **Half bond**. Set Width to 500 mm and Depth to 250 mm. Under **Layout & Joints**, set Joint to 5 mm.
 3. Change the rectangle’s dimensions below the modifier. The joints stay staggered while the perimeter panels update to fit.
 
 Try the [curved wall walkthrough](docs/paths.md#first-layout) next, or [load a relief preset](docs/README.md#try-a-preset) to build your own repeating pattern.
@@ -77,7 +89,7 @@ For Visual Studio 2022 on Windows, run `./scripts/test-vs2022.ps1` in PowerShell
 
 ## Working at scale
 
-**New in v37** · [Run collision checks in the background](docs/inspection.md#check-in-the-background) while you edit. Red outlines show faces involved in a conflict. Amber crosses [mark folds with thickness errors](docs/direct.md#check-thickness-at-folds).
+**Background inspection** · [Run collision checks in the background](docs/inspection.md#check-in-the-background) while you edit. Red outlines show faces involved in a conflict. Amber crosses [mark folds with thickness errors](docs/direct.md#check-thickness-at-folds).
 
 | Workload | What the tests verified |
 | --- | --- |
