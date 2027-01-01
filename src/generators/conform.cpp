@@ -44,8 +44,10 @@ struct Hit {
     Point normal{0, 0, 1};
     std::size_t id = SIZE_MAX;
     bool multiple = false;
-    std::size_t other = SIZE_MAX, third = SIZE_MAX;
+
     bool junction = false;
+    std::array<size_t, 12> planes{};
+    size_t incident = 0;
 };
 // Median BVH over projected triangles. Equal distances favor the original face order.
 struct Index {
@@ -196,32 +198,15 @@ struct Index {
             auto z = f.a.z + f.u.z * u + f.v.z * v;
             if (hit.id != SIZE_MAX && std::abs(z - hit.z) > 1e-6)
                 hit.multiple = true;
-            // Retain distinct incident plane normals independently of face traversal order.
-            if (!folded.empty() && hit.id != SIZE_MAX) {
-                auto different = [&](size_t id) {
-                    return id == SIZE_MAX || len(sub(folded[id], folded[f.id])) > 1e-7;
-                };
-                if (different(hit.id)) {
-                    if (f.id < hit.id) {
-                        // The winner changes below. Replace its duplicate in the set, if any.
-                        if (!different(hit.other))
-                            hit.other = hit.id;
-                        else if (!different(hit.third))
-                            hit.third = hit.id;
-                        else if (hit.other == SIZE_MAX)
-                            hit.other = hit.id;
-                        else if (hit.third == SIZE_MAX)
-                            hit.third = hit.id;
-                        else
-                            hit.junction = true;
-                    } else if (different(hit.other) && different(hit.third)) {
-                        if (hit.other == SIZE_MAX)
-                            hit.other = f.id;
-                        else if (hit.third == SIZE_MAX)
-                            hit.third = f.id;
-                        else
-                            hit.junction = true;
-                    }
+            if (!folded.empty()) {
+                bool known = false;
+                for (size_t k = 0; k < hit.incident; ++k)
+                    known |= len(sub(folded[hit.planes[k]], folded[f.id])) <= 1e-7;
+                if (!known) {
+                    if (hit.incident < hit.planes.size())
+                        hit.planes[hit.incident++] = f.id;
+                    else
+                        hit.junction = true;
                 }
             }
             if (std::pair{std::abs(z), f.id} >= std::pair{std::abs(hit.z), hit.id})
@@ -410,6 +395,48 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
         auto d = cross(axis, sub(mesh.vertices[i], line.a)).z;
         return std::abs(d) < 1e-8 ? 0. : d;
     };
+    // Seed endpoints inside projected faces so the segment can terminate
+    // without extending the cut to the opposite edge of a triangle.
+    const auto extent = len(sub(line.b, line.a));
+    for (auto end : {line.a, line.b}) {
+        auto n = mesh.triangles.size();
+        if (n > work)
+            throw FloorError::work_limit;
+        work -= n;
+        for (size_t i = 0; i < n; ++i) {
+            checkpoint(inspect, i);
+            auto tri = mesh.triangles[i];
+            auto a = mesh.vertices[tri[0]], u = sub(mesh.vertices[tri[1]], a),
+                 v = sub(mesh.vertices[tri[2]], a);
+            auto det = cross(u, v).z;
+            if (std::abs(det) < 1e-12)
+                continue;
+            double b = cross(sub(end, a), v).z / det, c = cross(u, sub(end, a)).z / det;
+            if (std::min({b, c, 1 - b - c}) <= 1e-9)
+                continue;
+            if (mesh.triangles.size() + 2 > limit)
+                throw FloorError::budget;
+            auto fan = [&](Mesh& m) {
+                auto t = m.triangles[i];
+                auto id = unsigned(m.vertices.size());
+                m.vertices.push_back(add(mul(m.vertices[t[0]], 1 - b - c),
+                                         add(mul(m.vertices[t[1]], b), mul(m.vertices[t[2]], c))));
+                m.triangles[i] = {t[0], t[1], id};
+                m.triangles.push_back({t[1], t[2], id});
+                m.triangles.push_back({t[2], t[0], id});
+            };
+            fan(mesh);
+            for (int ch = 0; ch < SurfaceSettings::channels; ++ch)
+                if (!surface.map(ch).triangles.empty())
+                    fan(surface.map(ch));
+            if (!surface.materials.empty())
+                surface.materials.insert(surface.materials.end(), 2, surface.materials[i]);
+            auto mask = bits[i];
+            bits[i] = mask & 1;
+            bits.push_back((mask >> 1) & 1);
+            bits.push_back((mask >> 2) & 1);
+        }
+    }
     std::map<std::pair<unsigned, unsigned>, unsigned> shared;
     auto count = mesh.triangles.size();
     if (count > work)
@@ -423,8 +450,16 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
         for (int step = 0; step < 2; ++step) {
             auto tri = mesh.triangles[face];
             unsigned j = 0;
-            while (j < 3 && distance(tri[j]) * distance(tri[(j + 1) % 3]) >= 0)
-                ++j;
+            for (; j < 3; ++j) {
+                auto a = tri[j], b = tri[(j + 1) % 3];
+                if (distance(a) * distance(b) >= 0)
+                    continue;
+                auto point = add(mesh.vertices[a], mul(sub(mesh.vertices[b], mesh.vertices[a]),
+                                                       distance(a) / (distance(a) - distance(b))));
+                auto station = dot(sub(point, line.a), axis);
+                if (station >= -1e-8 && station <= extent + 1e-8)
+                    break;
+            }
             if (j == 3)
                 break;
             if (mesh.triangles.size() >= limit)
@@ -450,7 +485,8 @@ void cut_fold(Mesh& mesh, SurfaceRange& surface, std::vector<uint8_t>& bits, Gui
             if (!surface.materials.empty())
                 surface.materials.push_back(surface.materials[face]);
             auto bit = [&](unsigned n) { return (bits[face] >> n) & 1; };
-            auto ridge = distance(c) == 0;
+            auto along = dot(sub(mesh.vertices[c], line.a), axis);
+            auto ridge = distance(c) == 0 && along >= -1e-8 && along <= extent + 1e-8;
             bits.push_back(uint8_t(bit(j) | (bit(k) << 1) | (ridge ? 4 : 0)));
             bits[face] = uint8_t(bit(j) | (ridge ? 2 : 0) | (bit(l) << 2));
             if (distance(b) * distance(c) < 0)
@@ -466,13 +502,23 @@ struct Basis {
     }
     Point deform(Point p, const Hit& hit, double offset) const {
         double distance = p.z + offset;
-        if (hit.other != SIZE_MAX && !hit.junction) {
-            auto a = frames[hit.id].z, b = frames[hit.other].z;
-            if (hit.third != SIZE_MAX) {
-                auto c = frames[hit.third].z;
-                auto det = dot(a, cross(b, c));
-                if (std::abs(det) > 1e-8) {
-                    auto delta = mul(add(cross(a, b), add(cross(b, c), cross(c, a))), 1 / det);
+        if (hit.incident >= 2 && !hit.junction) {
+            auto a = frames[hit.planes[0]].z, b = frames[hit.planes[1]].z;
+            if (hit.incident >= 3) {
+                // Minimize sum((normal . delta - 1)^2), weighting each distinct plane once.
+                Point x{}, y{}, z{}, rhs{};
+                for (size_t k = 0; k < hit.incident; ++k) {
+                    auto n = frames[hit.planes[k]].z;
+                    x = add(x, mul(n, n.x));
+                    y = add(y, mul(n, n.y));
+                    z = add(z, mul(n, n.z));
+                    rhs = add(rhs, n);
+                }
+                auto det = dot(x, cross(y, z));
+                if (det > 1e-12 * len(x) * len(y) * len(z)) {
+                    auto delta = mul(add(mul(cross(y, z), rhs.x),
+                                         add(mul(cross(z, x), rhs.y), mul(cross(x, y), rhs.z))),
+                                     1 / det);
                     if (len(delta) <= 4)
                         return add(place({p.x, p.y, hit.z}, hit.id), mul(delta, distance));
                 }
