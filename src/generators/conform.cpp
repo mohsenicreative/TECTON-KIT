@@ -500,8 +500,10 @@ struct Basis {
     Point place(Point p, std::size_t id) const {
         return frames.empty() || id == SIZE_MAX ? p : frames[id].place(p);
     }
-    Point deform(Point p, const Hit& hit, double offset) const {
+    Point deform(Point p, const Hit& hit, double offset, bool* fallback = nullptr) const {
         double distance = p.z + offset;
+        if (fallback)
+            *fallback = true;
         if (hit.incident >= 2 && !hit.junction) {
             auto a = frames[hit.planes[0]].z, b = frames[hit.planes[1]].z;
             if (hit.incident >= 3) {
@@ -519,16 +521,22 @@ struct Basis {
                     auto delta = mul(add(mul(cross(y, z), rhs.x),
                                          add(mul(cross(z, x), rhs.y), mul(cross(x, y), rhs.z))),
                                      1 / det);
-                    if (len(delta) <= 4)
+                    if (len(delta) <= 4) {
+                        if (fallback)
+                            *fallback = false;
                         return add(place({p.x, p.y, hit.z}, hit.id), mul(delta, distance));
+                    }
                 }
                 return place(add({p.x, p.y, hit.z}, mul(hit.normal, distance)), hit.id);
             }
             double denominator = 1 + dot(a, b);
             // Intersect the two offset planes. Cap near-foldback amplification.
-            if (denominator >= .125)
+            if (denominator >= .125) {
+                if (fallback)
+                    *fallback = false;
                 return add(place({p.x, p.y, hit.z}, hit.id),
                            mul(add(a, b), distance / denominator));
+            }
         }
         return place(add({p.x, p.y, hit.z}, mul(hit.normal, distance)), hit.id);
     }
@@ -789,6 +797,8 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
             if (!index.query(0, center, anchor, queries))
                 return FloorError::work_limit;
         }
+        size_t samples = 0, fallbacks = 0;
+        double residual = 0;
         bool multiple = anchor.multiple;
         bool missing = anchor.id == SIZE_MAX, distant = !missing && std::abs(anchor.z) > p.distance;
         int levels = 0;
@@ -884,7 +894,19 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
                         distant = true;
                         break;
                     }
-                    v = basis.deform(v, hit, p.offset);
+                    bool fallback = false;
+                    auto placed = basis.deform(v, hit, p.offset, &fallback);
+                    if (hit.incident >= 2) {
+                        ++samples;
+                        fallbacks += fallback;
+                        auto delta = sub(placed, basis.place({v.x, v.y, hit.z}, hit.id));
+                        for (size_t j = 0; j < hit.incident; ++j) {
+                            auto error =
+                                dot(delta, basis.frames[hit.planes[j]].z) - (v.z + p.offset);
+                            residual = std::max(residual, std::abs(error));
+                        }
+                    }
+                    v = placed;
                 } else {
                     v = add(add(center, mul(n, p.offset + v.z)),
                             add(mul(x, v.x - center.x), mul(y, v.y - center.y)));
@@ -943,6 +965,9 @@ FloorResult conform(const planar::Boundary& input, const PanelPattern& options,
             return failure;
         probe.end = out.mesh.triangles.size();
         probe.center = basis.place(add(center, mul(anchor.normal, p.offset)), anchor.id);
+        report.corner_samples += samples;
+        report.corner_fallbacks += fallbacks;
+        report.max_corner_error_mm = std::max(report.max_corner_error_mm, residual);
         ++report.placed;
     }
     out.occupied_tiles = report.placed;
