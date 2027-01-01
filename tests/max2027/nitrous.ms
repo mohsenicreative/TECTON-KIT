@@ -355,6 +355,7 @@
             for pairIndex=1 to 24 do (
                 for phase=1 to 2 do (
                     local change=(mod (phase+pairIndex) 2)==0
+                    local pairTick=(dotNetClass "System.Diagnostics.Stopwatch").GetTimestamp()
                     local beginFrame=pairedClock.Elapsed.TotalMilliseconds
                     if change do cam.pos.x=((mod pairIndex 12)-6)*mm*100
                     completeRedraw()
@@ -363,6 +364,7 @@
                     local endFrame=pairedClock.Elapsed.TotalMilliseconds
                     local samples=if change then moving else stationary
                     append samples (endFrame-beginFrame)
+                    format "Pair ticks %\n" pairTick to:output
                     format "Paired sample mode % pair % moving % draw % pump %\n" mode pairIndex change (endDraw-beginFrame) (endFrame-endDraw) to:output
                 )
             )
