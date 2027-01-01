@@ -30,7 +30,7 @@
     for i=1 to marked.numverts do if (getVert marked i)!=(getVert unmarked i) do throw "Overlay changed output"
     pat.guideSlot=0
     pat.checkPanels=true
-    if (snapshotAsMesh room).numfaces!=192 or pat.overlapPairs!=12 do throw "Independent check"
+    if (snapshotAsMesh room).numfaces!=192 or pat.overlapPairs!=12 or pat.selfIntersectingPanels!=0 do throw "Independent check"
     pat.resolvePanels=true
     if (snapshotAsMesh room).numfaces!=96 do throw "Resolve overlaps"
     pat.layerScale[1]=[0,0,0]

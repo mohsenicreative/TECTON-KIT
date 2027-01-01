@@ -596,6 +596,45 @@ void continuity_tests() {
     CHECK(std::any_of(corner.mesh.vertices.begin(), corner.mesh.vertices.end(), [](auto v) {
         return std::abs(v.x - 5) < 1e-6 && std::abs(v.y - 5) < 1e-6 && std::abs(v.z - 5) < 1e-6;
     }));
+    cfg.subdivisions = 0;
+    target.mesh.vertices.push_back({60, -40, 40});
+    target.mesh.triangles.push_back({0, 4, 5});
+    auto four = std::get<Floor>(render());
+    CHECK(solid(four) > 0);
+    CHECK(std::any_of(four.mesh.vertices.begin(), four.mesh.vertices.end(), [](auto v) {
+        double nx = 2 / std::sqrt(13.), nz = -3 / std::sqrt(13.), r = (1 - nx - nz) / 2;
+        return std::abs(v.x - 5 * (1 + r * nx)) < 1e-6 && std::abs(v.y - 5) < 1e-6 &&
+               std::abs(v.z - 5 * (1 + r * nz)) < 1e-6;
+    }));
+    // Two tabs on one sheet. Only the upper tab folds along X=40.
+    // The extension of the fold across the lower tab must leave its topology alone.
+    target = {
+        {{{0, 0, 0},
+          {40, 0, 0},
+          {40, 20, 0},
+          {40, 40, 0},
+          {40, 80, 0},
+          {0, 80, 0},
+          {80, 0, 0},
+          {80, 20, 0},
+          {80, 40, 0},
+          {80, 80, 0}},
+         {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 5}, {1, 6, 7}, {1, 7, 2}, {3, 8, 9}, {3, 9, 4}}},
+        {}};
+    auto lower = [](const Floor& floor) {
+        std::vector<std::array<int, 3>> result;
+        for (auto v : floor.mesh.vertices)
+            if (v.y < 19.999)
+                result.push_back({int(std::round(v.x * 100)), int(std::round(v.y * 100)),
+                                  int(std::round(v.z * 100))});
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    auto reference = lower(std::get<Floor>(render()));
+    target.mesh.vertices[8] = {40, 40, 40};
+    target.mesh.vertices[9] = {40, 80, 40};
+    auto tab = std::get<Floor>(render());
+    CHECK(!reference.empty() && lower(tab) == reference && solid(tab) > 0);
     cfg.subdivisions = 2;
     target = original;
     // The same developed sheet with the fold removed must have exactly the
@@ -2140,7 +2179,83 @@ void inspection_benchmark() {
     std::cout << "4096 panels, 256 segments, median of 7 radius edits (ms): direct "
               << median(direct) << ", reused " << median(warm) << '\n';
 }
+void precise_checks() {
+    auto box = std::get<Floor>(generate_floor(room, single));
+    CHECK(box.mesh.triangles.size() == 12);
+    Floor test;
+    Inspection trace;
+    auto append = [&](Point p, Point size, bool separate = true) {
+        if (separate) {
+            auto& probe = trace.probes.emplace_back();
+            probe.first = test.mesh.triangles.size();
+        }
+        auto base = unsigned(test.mesh.vertices.size());
+        for (auto v : box.mesh.vertices)
+            test.mesh.vertices.push_back(
+                {p.x + v.x * size.x / 100, p.y + v.y * size.y / 80, p.z + v.z * size.z / 5});
+        for (auto t : box.mesh.triangles) {
+            for (auto& i : t)
+                i += base;
+            test.mesh.triangles.push_back(t);
+        }
+        trace.probes.back().end = test.mesh.triangles.size();
+    };
+    auto scan = [&](double mm = 0) {
+        trace.analyze(test, 8000000, mm, 0, false, true);
+        CHECK(!trace.incomplete);
+        return trace.pairs;
+    };
+    append({0, 0, 0}, {10, 10, 10});
+    append({13, 14, 0}, {10, 10, 10});
+    CHECK(scan(4.9) == 0 && scan(5) == 0 && scan(5.1) == 1);
+    test = {};
+    trace.reset();
+    // Real cutout with an inner wall. The insert is 3 mm from the nearest rim.
+    test = std::get<Floor>(generate_floor({room[0], rect(20, 10, 60, 60)}, single));
+    trace.probes.emplace_back().end = test.mesh.triangles.size();
+    append({23, 20, 1}, {30, 20, 3});
+    CHECK(scan() == 0 && trace.self_intersections == 0);
+    CHECK(scan(3) == 0 && scan(3.01) == 1);
+    test = {};
+    trace.reset();
+    // Skew closest edges. No vertex projects into the opposite triangle.
+    test.mesh.vertices = {{-4, 0, 0}, {4, 0, 0}, {0, 0, -4}, {0, -4, 2}, {0, 4, 2}, {0, 0, 6}};
+    test.mesh.triangles = {{0, 1, 2}, {3, 4, 5}};
+    trace.probes.emplace_back().end = 1;
+    trace.probes.emplace_back().first = 1;
+    trace.probes.back().end = 2;
+    CHECK(scan(2) == 0 && scan(2.1) == 1);
+    test = {};
+    trace.reset();
+    // A panel split around a void and an insert wholly inside the void.
+    append({0, 0, 0}, {10, 10, 10});
+    append({20, 0, 0}, {10, 10, 10}, false);
+    append({12, 2, 2}, {6, 6, 6});
+    trace.analyze(test);
+    CHECK(trace.pairs == 1);
+    CHECK(scan() == 0 && scan(2) == 0 && scan(2.1) == 1);
+    append({2, 2, 2}, {2, 2, 2});
+    CHECK(scan() == 1);
+    test = {};
+    trace.reset();
+    append({0, 0, 0}, {10, 10, 10});
+    append({10, 0, 0}, {10, 10, 10});
+    CHECK(scan() == 0 && scan(.1) == 1);
+    test = {};
+    trace.reset();
+    append({0, 0, 0}, {10, 10, 10});
+    append({0, 0, 0}, {10, 10, 10});
+    CHECK(scan() == 1);
+    test = {};
+    trace.reset();
+    append({0, 0, 0}, {10, 10, 10});
+    append({5, 2, 1}, {10, 10, 10}, false);
+    CHECK(scan() == 0 && trace.self_intersections == 1 && trace.probes.front().conflict);
+    trace.analyze(test, 1, 0, 0, true, true);
+    CHECK(trace.incomplete && !trace.compact(test));
+}
 void inspection() {
+    precise_checks();
     Inspection trace;
     trace.layer = 1;
     auto g = single;
