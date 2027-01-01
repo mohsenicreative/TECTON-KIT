@@ -24,7 +24,7 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v38"
+    $PluginDir = "$root\out\max2027\plugins\v39"
     $file = 'TectonPanelGrid.dlo'
     if ($Test -in @('registered','pattern','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonPattern.dlm' }
 }

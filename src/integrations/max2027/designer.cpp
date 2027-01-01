@@ -189,6 +189,8 @@ bool browse(Design& design, const std::wstring& directory, int seed) {
     path.setTextFormat(Qt::PlainText);
     layout.addWidget(&path);
     QListWidget cards;
+    cards.setProperty("tkCards", true);
+    query.setProperty("tkSearch", true);
     cards.setViewMode(QListView::IconMode);
     cards.setMovement(QListView::Static);
     cards.setResizeMode(QListView::Adjust);

@@ -38,6 +38,15 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     bend->setObjectName("bend");
     bend->addItems({"Flexible sweep", "Rigid tangent", "Flat chord fit"});
     bend->setCurrentIndex(int(settings.bend));
+    auto diagrams = [](QComboBox* combo, visual::Diagram first) {
+        combo->setIconSize({48, 27});
+        for (int i = 0; i < combo->count(); ++i) {
+            auto image = visual::diagram(static_cast<visual::Diagram>(int(first) + i), {96, 54});
+            image.setDevicePixelRatio(2);
+            combo->setItemIcon(i, QPixmap::fromImage(image));
+        }
+    };
+    diagrams(bend, visual::Diagram::sweep);
     form->addRow("Panel placement", bend);
     auto* height = number("Wall Height (mm)", settings.height, .1, 100000);
     auto* side = new QComboBox;
@@ -54,6 +63,7 @@ bool edit_path(PathSettings& settings, const Scene& scene) {
     auto* corner = new QComboBox;
     corner->setObjectName("corner");
     corner->addItems({"Miter", "Bevel", "Round"});
+    diagrams(corner, visual::Diagram::miter);
     corner->setCurrentIndex(int(settings.join));
     form->addRow("Corners", corner);
     auto* radius = number("Radius (mm)", settings.radius, .1, 10000);

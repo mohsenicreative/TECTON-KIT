@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #pragma once
+#include "visual.hpp"
 #include <QDialog>
 #include <QEventLoop>
 #include <QPointer>
@@ -26,6 +27,7 @@ inline int run(QDialog& dialog) {
         dialog.windowHandle()->setTransientParent(window);
     }
     dialog.setWindowModality(Qt::NonModal);
+    visual::style(dialog);
     dialog.show();
     if (dialog.isVisible())
         loop.exec();

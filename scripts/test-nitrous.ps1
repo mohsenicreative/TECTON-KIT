@@ -11,7 +11,7 @@ $root=Split-Path $PSScriptRoot
 & "$PSScriptRoot\start-max2027.ps1" -MaxRoot $MaxRoot -PrepareOnly
 $run=New-Item -ItemType Directory -Path "$root\out\max-tests\nitrous-$([guid]::NewGuid())"
 "Logs: $($run.FullName)"
-$config="$root\out\max2027\tecton-v38.ini"
+$config="$root\out\max2027\tecton-v39.ini"
 $script=if ($Editor) { "$root\tests\max2027\editor.ms" } else { "$root\tests\max2027\nitrous.ms" }
 $marker=if ($Editor) { '^TECTON_PASS editor$' } else { '^TECTON_PASS nitrous$' }
 $startup="$run\startup.ms"
