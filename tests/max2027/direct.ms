@@ -99,7 +99,9 @@
     shared.uvMode[1]=2
     shared.uvMode[4]=1
     addModifier folded shared
+    shared.projectionSteps=0
     local wrap=snapshotAsMesh folded
+    if wrap.numfaces<=12 do throw "Both folds must split the panel without subdivision"
     if shared.lastEvaluation<0 or shared.projectionPlaced!=1 do throw "Vertical multi-face sheet"
     for ch in #(1,4) do if (meshop.getNumMapFaces wrap ch)!=wrap.numfaces do throw "Fold UV coverage"
     local stacked=mesh vertices:(for p in #([0,0,0],[100,0,0],[0,100,0],[10,10,10],[20,10,10],[10,20,10]) collect (p*mm)) faces:#([1,2,3],[4,5,6])

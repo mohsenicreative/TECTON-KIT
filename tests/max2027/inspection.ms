@@ -28,6 +28,19 @@
     if pat.guideLineCount!=36 or pat.overlapPairs!=12 do throw "Overlap scan"
     if marked.numverts!=unmarked.numverts do throw "Overlay topology"
     for i=1 to marked.numverts do if (getVert marked i)!=(getVert unmarked i) do throw "Overlay changed output"
+    pat.guideSlot=0
+    pat.checkPanels=true
+    if (snapshotAsMesh room).numfaces!=192 or pat.overlapPairs!=12 do throw "Independent check"
+    pat.resolvePanels=true
+    if (snapshotAsMesh room).numfaces!=96 do throw "Resolve overlaps"
+    pat.layerScale[1]=[0,0,0]
+    pat.panelClearanceMM=21
+    if (snapshotAsMesh room).numfaces!=96 do throw "Joint clearance"
+    pat.panelClearanceMM=0
+    pat.resolvePanels=false
+    pat.checkPanels=false
+    pat.layerScale[1]=[20,0,0]
+    pat.guideSlot=1
     local cam=targetCamera pos:([0,-850,1500]*mm) target:(targetObject pos:[0,0,0])
     cam.fov=45
     room.material=standardMaterial diffuse:(color 34 180 140) selfIllumAmount:50
@@ -64,6 +77,11 @@
     if (getVert first 1)==(getVert second 1) do throw "Falloff update"
     helper.pos=[2000,0,0]*mm
     if abs(room.max.z/mm-50)>0.01 do throw "Cache invalidation"
+    pat.checkPanels=true
+    pat.panelClearanceMM=5
+    pat.minimumVolumeCM3=120
+    pat.resolvePanels=true
+    if (snapshotAsMesh room).numfaces!=96 do throw "Pre-save cleanup"
     if not (saveMaxFile (folder+"\\inspection.max") quiet:true) do throw "Save"
     format "TECTON_PASS inspection guides=% pairs=%\n" pat.guideLineCount pat.overlapPairs
 )
