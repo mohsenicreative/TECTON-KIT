@@ -63,6 +63,8 @@ Use **Weights** to see the falloff. If a shifted panel crosses an opening, enabl
 | Navigate a large scene | **Nitrous** keeps the full mesh in the stack and switches distant layouts to wire bounds. |
 | Export, collapse or add a modifier above the layout | Resume generation, switch to **Full** and turn off viewport draft so the next operation receives the complete mesh. |
 
+For [curved panels](paths.md#reusing-curved-panels), keep the path fixed while adjusting a local influence. A change to the path itself requires a fresh sweep.
+
 For projected layouts, turn off projection guides and set the guide slot to zero to allow [background refinement](performance.md#viewport-detail). See [cache settings](performance.md#workers-and-memory) if repeated edits remain slow.
 
 ## Troubleshooting
