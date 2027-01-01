@@ -27,7 +27,22 @@ def issues(files):
         yield f"Missing {name}"
     if "NOTICE" in files and "Mohammadreza Mohseni" not in read("NOTICE"):
         yield "Missing original attribution in NOTICE"
-    versions = re.findall(r"plugins/(v[0-9]+)", read("src/integrations/max2027/CMakeLists.txt"))
+    adapter = "src/integrations/max2027"
+    cmake = read(f"{adapter}/CMakeLists.txt")
+    modules = re.findall(r"tecton_max_plugin\((\w+)\s+(\w+)\s+(\.dl[om])\)", cmake)
+    if {suffix for _, _, suffix in modules} != {".dlo", ".dlm"}:
+        yield "Expected a native object and modifier"
+    for constructor, source, suffix in modules:
+        module = constructor + suffix
+        if f'L"{constructor}"' not in read(f"{adapter}/{source}.cpp"):
+            yield f"Check the MAXScript constructor for {module}"
+        for name in ("scripts/load-max2027.ms", "scripts/start-max2027.ps1",
+                     "scripts/test-max2027.ps1", "docs/max2027.md"):
+            if module not in read(name):
+                yield f"Missing {module} in {name}"
+        if f"#{constructor}," not in read("scripts/load-max2027.ms"):
+            yield f"Missing loader registration for {constructor}"
+    versions = re.findall(r"plugins/(v[0-9]+)", cmake)
     if len(versions) != 2 or len(set(versions)) != 1:
         yield "Inconsistent native output directories"
     else:
