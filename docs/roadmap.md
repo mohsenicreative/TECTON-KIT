@@ -1,10 +1,10 @@
 # Roadmap
 
-**v36 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
+**v37 · Source-only development preview** · [Verification](#verification) · [Next work](#next-work-in-order) · [Development history](../CHANGELOG.md)
 
 The first release focuses on procedural modeling in 3ds Max. The v-numbers identify development stages and scene formats. Milestone numbers follow the project proposal, so release preparation comes before milestone 6. No installer or compiled release has been published.
 
-## Milestone status through v36
+## Milestone status through v37
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
@@ -19,11 +19,11 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 
 ## Verification
 
-| v36 check | Result | Scope |
+| v37 check | Result | Scope |
 | --- | --- | --- |
 | [CPU and native builds](development.md) | MSVC 30/30, GCC 30/30, native 32/32 | Native CTest includes two offscreen Qt scales. Standalone MSVC AddressSanitizer passed 30/30. Execution, viewport, sustained, shading, seam edits, continuity, inspection and pressure each passed 30 repeats per compiler. |
 | [Wrapped openings](openings.md#cut-across-the-seam) | Doors, windows and closed profiles | Developed areas, clearances, stepped sills, render parity and reload. |
-| [Collision scan](performance.md#v36-collision-checks) | 100,000 panels | Separate clear and penetrating cases. Index parity, cancellation and work exhaustion on dense face sets. |
+| [Collision scan](performance.md#v37-collision-checks) | 100,000 panels | Clear joints, 1,000 penetrating pairs, 99,000 unchanged panels, 10,000 nested boxes, index reuse and cancellation. |
 | [Panel checks](inspection.md#check-finished-panels) | 16 panels reduced to eight | Independent guides, true cutout clearance, containment, self-crossing detection, volume filtering and reversible cleanup. |
 | [Folded sheets](direct.md#continue-a-pattern-around-a-fold) | Finite crease, four-plane corner and foldback | Zero-subdivision cuts, UV interpolation, material inheritance, rejected overlap and selection recovery. |
 | [Layer editor](max2027.md#layer-editor-automation) | 2 full Max runs | 60 successive Apply operations per run, Undo conflict, Reload and timeline conflict. |
@@ -32,9 +32,9 @@ The first release focuses on procedural modeling in 3ds Max. The v-numbers ident
 | [Mixed pattern](performance.md#v30-mixed-panel-pressure) | 12,000 edits per compiler | Each process completed 500 eviction cycles. All edits matched fresh serial results. |
 | [Finished panels, v27](performance.md#v27-finished-panels) | 1,362 of 1,380 panels reused | Flexible, rigid and chord placement matched fresh serial geometry, UVs, materials, smoothing and explicit normals. |
 | [Max Batch](max2027.md) | 19/19 on the usual profile | All 36 stages reached their success markers and exited cleanly, including 17 fresh-process reloads. The two additional control workflows exited cleanly. |
-| [Full Max 2027.1](performance.md#v36-desktop-timing) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. The progressive edit burst also checks deleted sources and final geometry. |
+| [Full Max 2027.1](performance.md#v37-process-timing) | 100,000 plain panels, 1.2 million triangles | One modifier with a 128 MiB panel allowance. Local edits matched full rebuilds. The progressive edit burst also checks deleted sources and final geometry. |
 
-**Open stability issue.** The usual-profile v30 through v36 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
+**Open stability issue.** The usual-profile v30 through v37 runs did not reproduce the intermittent Batch exit exception. Three v29 processes signaled completion of worker shutdown and then exited without signaling entry into module cleanup. See [verification history](#completed-work).
 
 ## Completed work
 
@@ -226,14 +226,18 @@ The entries below record results and follow-up items at each stage. Use the summ
   - Tests compare direct and indexed self-checks, shared boundaries, duplicate faces, matching chords, positive clearances and cancellation. Moving four columns across their joints produced 1,000 expected pairs.
   - Projection tests distinguish an exact orthogonal corner, a least-squares compromise and a near foldback that triggers the displacement limit.
 
+- **3–4 • Incremental inspection v37.** [ADR 041](decisions/041-background-inspection.md) covers box validation, retained clear panels and asynchronous publication.
+  - The 80-panel Max fixture repeats a scan, supersedes a pending edit, verifies 142 clearance conflicts and checks blocking cleanup. Core tests compare an edited snapshot with a fresh result and reject stale or cancelled tickets.
+  - Conflict outlines and amber fold markers are bounded. Tests check diagnostic data. Manual visual review on production scenes remains open.
+
 ## Public source
 
 The source distribution includes the [Apache 2.0 license](../LICENSE), original author [attribution](../NOTICE), [third-party notices](../THIRD_PARTY_NOTICES.md) and a rendered pattern gallery. The native modules carry copyright metadata. The offscreen Qt test verifies the About dialog in the pattern chooser.
 
 ## Next work in order
 
-1. **Host stability and viewport measurements.** Reproduce the interval between worker drain and module cleanup on a clean Max installation. Compare application packages and shutdown callbacks with the workstation profile. Correlate the split camera timings with GPU traces. Trace per-process presentation and message dispatch across multiple display configurations. Desktop-wide refresh counters cannot attribute stalls to Max.
-2. **Complex geometry and sustained editing.** Profile the MSVC small-panel scan and containment on nested high-detail shells, reuse indices for repeated neighbors and extend randomized near-degenerate contact tests. Evaluate marking individual high-error folds in the viewport. Stress long curved paths and mixed modifier stacks with limited cache space. Check cancellation while the coordinator waits for the final worker. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Measure adaptation time when the edited region moves across panels of very different sizes. Record memory peaks, cancellation latency and parity against fresh builds.
+1. **Host stability and viewport measurements.** Reproduce the interval between worker drain and module cleanup on a clean Max installation. Compare application packages and shutdown callbacks with the workstation profile. Correlate the split camera timings with GPU traces. Validate process-filtered presentation capture where trace access is available and compare message dispatch across multiple display configurations. Desktop-wide refresh counters cannot attribute stalls to Max.
+2. **Complex geometry and sustained editing.** Accelerate winding queries for irregular nested solids, measure reuse across multiple active modifiers and extend randomized near-degenerate contact tests. Review dense overlays and provide navigation between conflicts. Stress long curved paths and mixed modifier stacks with limited cache space. Check cancellation while the coordinator waits for the final worker. Measure peak memory during cache replacement and the cost of cold assembly for textured layouts. Measure adaptation time when the edited region moves across panels of very different sizes. Record memory peaks, cancellation latency and parity against fresh builds.
 3. **In-host workflows.** Extend stale-draft checks to the pattern library and motif canvas. Test viewport picking, overlays, physical mixed-DPI transitions, missing network assets and sharp folds on production assets. Test sessions containing several different modifier types.
 4. **Validation across machines.** Add randomized geometry tests and extend sanitizer coverage beyond standalone MSVC. Check Nitrous on additional GPUs and simultaneous views, including fallback and device loss. Keep SDK-dependent automation private where required.
 5. **Release preparation.** Define the supported Max versions, review SDK and dependency redistribution terms, test installation and removal on a clean machine, evaluate signing and prepare release notes. Publish binaries only after owner review.

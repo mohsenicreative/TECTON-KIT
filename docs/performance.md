@@ -2,7 +2,7 @@
 
 [Visual guide](README.md) · [Viewport detail](#viewport-detail) · [Workers and memory](#workers-and-memory) · [Bake instances](#bake-native-instances)
 
-Open **Performance and instances** on Tecton Floor v36. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
+Open **Performance and instances** on Tecton Floor v37. Start with **Progressive**, a **Box / sample limit** of 256, **Workers** at 0 and **Panel cache MB** at 16. For accurate modeling, switch back to **Full** and turn off the separate viewport draft option.
 
 ## Viewport detail
 
@@ -411,3 +411,28 @@ Both full Max 2027.1 sessions sampled 100,000 plain panels with inspection off. 
 | 2 · Nitrous detail | 1.61 | 28.54 | 30.43 | 45.62 |
 
 The message call again accounted for most moving-frame time in both modes. A per-process trace is still needed to identify the cause. The composition counters advanced once per observer sample in these runs, so their deltas cannot establish the application’s presentation rate.
+
+### v37 collision checks
+
+Run `floor_tests collision_benchmark` on both standalone builds. The first two 100,000-panel cases repeat the [v36 fixture](#v36-collision-checks). The indexed triangle test remains separate. The box layout benefits from verifying that each panel has six complete axis-aligned sides. Curved surfaces and most transformed custom meshes still need triangle tests.
+
+For the incremental case, retain the original clear layout, shift four columns and check again at the original 2 mm clearance. The sweep still visits all panel bounds. Exactly 99,000 panels matched the previous clear snapshot. The changed layout produced 1,000 pairs. A separate scan shrinks and moves every tenth box into its neighbor. The surfaces never cross and containment accounts for all 10,000 pairs. Timings exclude generation, copying the initial snapshot and host conversion.
+
+Median milliseconds from three alternating standalone runs per compiler after Batch exited, both RelWithDebInfo.
+
+| Build | 100,000 clear | 1,000 penetrating pairs | Incremental, 2 mm | 10,000 nested boxes |
+| --- | ---: | ---: | ---: | ---: |
+| MSVC | 41.27 | 74.23 | 46.29 | 80.74 |
+| GCC | 36.38 | 44.99 | 41.47 | 48.35 |
+
+The equivalent MSVC clear and penetration cases took 1,721 and 1,799 ms in v36. The incremental case uses a different clearance from the penetration case, so the difference between those columns cannot isolate the effect of caching. In the separate 8,192-triangle fixture MSVC took 696.69 ms for a direct scan and 2.03 ms with the spatial index. GCC took 132.16 and 1.33 ms respectively.
+
+### v37 process timing
+
+The full Max observer samples CPU time consumed by all threads of the launched process over the interval covered by the paired camera test. Compare it with elapsed time only as a measure of aggregate CPU activity. This does not identify which thread waited or establish GPU presentation latency.
+
+One early automated session produced a Python thread warning while other workloads were active. It reached the Nitrous success marker and exited normally. The cause was not isolated.
+
+Two subsequent standalone Max sessions passed without that warning. Both verified 80 reused inspection results before running the camera suite. On the 100,000-panel scene with inspection off, local edits took 73 and 72 ms and reused 99,976 panels. Both meshes matched the fresh rebuild. The paired tests recorded 703 ms of total process CPU time in each window of about 3.8 seconds. Moving frame medians across Full and Nitrous detail ranged from 30.05 to 30.38 ms, including 28.40 to 28.79 ms in message processing.
+
+The optional `-Presentation` run returned Windows access denied (5) for the temporary process-filtered DXGI session. No presentation events were captured. The other run used `-Composition` alone. Actual present-call duration, driver waits and the cause of the message-phase delay remain unverified.

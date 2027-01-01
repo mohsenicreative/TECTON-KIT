@@ -6,6 +6,7 @@ The first release will ship without local intelligence. Model integration is def
 
 | Stage | Changes |
 | --- | --- |
+| v37 | Reuse collision checks, scan in the background, accelerate box and containment tests, outline conflict faces and mark fold errors. Add process timing to the camera harness. |
 | v36 | Index dense triangle sets, detect coplanar self-overlaps and matching intersection chords, report fold accuracy, extend cancellation checks and correlate camera tests with desktop composition timing. |
 | v35 | Stop crease cuts at shared endpoints, fit complex corners, test triangle clearance and containment, flag self-intersections and pair moving and stationary viewport samples. |
 | v34 | Split deformable panels at unfolded creases, interpolate UVs and fit three-plane corners. Inspect finished panels for clearance and minimum volume, with optional removal. |
