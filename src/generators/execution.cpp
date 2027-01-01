@@ -220,6 +220,7 @@ struct AssemblyPage {
 class PanelCache {
   public:
     std::vector<std::shared_ptr<const AssemblyPage>> pages;
+    size_t exploration = 0;
     LayoutKey layout;
     LayerStack fields;
     planar::Boundary boundary, mask;
@@ -503,18 +504,32 @@ FloorResult detail::run_jobs(const PanelPattern& g, const planar::Boundary& b,
         else
             run.stats.retained = n;
     }
-    // When only a subset fits, visit one slot per region in each round.
-    // Output and page assembly still follow the original layout order.
+    // Repeated edits teach a partial cache which pieces stay stable. Keep verified
+    // hits first, then explore uncached slots before readmitting changed pieces.
+    // Preserve regional coverage within each pass and never reorder assembly.
     if (next && stride == 1 && demand > run.cache_limit - run.stats.retained) {
         const auto width = (results.size() + 63) / 64;
-        for (size_t offset = 0; offset < width; ++offset) {
-            if (run.cancelled())
-                return FloorError::cancelled;
-            if (run.cache_limit - run.stats.retained < sizeof(Piece))
-                break;
-            for (size_t i = offset; i < results.size(); i += width) {
-                const auto& item = results[i];
-                if (item && item->footprint <= run.cache_limit - run.stats.retained) {
+        const bool history = old && old->pieces.size() == results.size();
+        // Rotate the starting offset so churn cannot cycle between the same
+        // two sets of changing pieces when a stable candidate is farther away.
+        const auto start = history ? old->exploration % width : 0;
+        next->exploration = (start + 1) % width;
+        for (int pass = history ? 0 : 1; pass <= (history ? 2 : 1); ++pass) {
+            for (size_t offset = 0; offset < width; ++offset) {
+                if (run.cancelled())
+                    return FloorError::cancelled;
+                if (run.cache_limit - run.stats.retained < sizeof(Piece))
+                    break;
+                const auto slot = pass == 1 ? (offset + start) % width : offset;
+                for (size_t i = slot; i < results.size(); i += width) {
+                    const auto& item = results[i];
+                    if (!item || item->footprint > run.cache_limit - run.stats.retained)
+                        continue;
+                    const auto priority = !history || !old->pieces[i] ? 1
+                                          : item == old->pieces[i]    ? 0
+                                                                      : 2;
+                    if (pass != priority)
+                        continue;
                     next->pieces[i] = item;
                     run.stats.retained += item->footprint;
                 }
