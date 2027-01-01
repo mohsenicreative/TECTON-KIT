@@ -4,7 +4,7 @@
 # https://github.com/mohsenicreative/TECTON-KIT
 
 param(
-    [ValidateSet('sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
+    [ValidateSet('control','sample','grid','physical','floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')][string]$Test = 'grid',
     [string]$MaxRoot = "$env:ProgramFiles\Autodesk\3ds Max 2027",
     [string]$PluginDir,
     [string]$LegacyFloor,
@@ -24,11 +24,11 @@ if ($Test -eq 'sample') {
     $file = 'fp_basics.gup'
 } else {
     if ($PluginDir) { throw 'Only the official sample accepts a custom directory.' }
-    $PluginDir = "$root\out\max2027\plugins\v27"
+    $PluginDir = "$root\out\max2027\plugins\v28"
     $file = 'TectonKit.dlo'
     if ($Test -in @('floor','gallery','polygon','layers','repeat','motif','variants','surface','edges','inspection','path','openings','bending','conform','direct','performance','viewport')) { $file = 'TectonFloor.dlm' }
 }
-$plugin = Get-Item -LiteralPath "$PluginDir\$file"
+$plugin = if ($Test -ne 'control') { Get-Item -LiteralPath "$PluginDir\$file" }
 $run = Join-Path "$root\out\max-tests" "$Test-$([guid]::NewGuid())"
 New-Item -ItemType Directory $run | Out-Null
 "Logs: $run"
@@ -94,7 +94,11 @@ try {
         if ($LegacyFloor) { Copy-Item -LiteralPath $LegacyFloor -Destination "$run\legacy.max" }
     }
     $options = @()
-    if ($file -eq 'TectonFloor.dlm') {
+    if ($Test -eq 'control') {
+        $empty = New-Item -ItemType Directory "$run\empty"
+        @('[Directories]',"Control=$($empty.FullName)") | Set-Content -Encoding Unicode "$run\plugin.ini"
+        $options = @('-p', "$run\plugin.ini")
+    } elseif ($file -eq 'TectonFloor.dlm') {
         @('[Directories]',"TECTON KIT=$PluginDir") | Set-Content -Encoding Unicode "$run\plugin.ini"
         $options = @('-p', "$run\plugin.ini")
     }
