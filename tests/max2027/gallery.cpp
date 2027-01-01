@@ -16,6 +16,8 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -397,6 +399,40 @@ int main(int argc, char** argv) {
             loadedConfig.repeat != layoutPreset.repeat || !loadedConfig.path.enabled ||
             designer::encode({design.name, loadedConfig.motif}) != json)
             return 101;
+        PanelPattern draft;
+        const auto exported = tmp.filePath("exported.layout.json");
+        auto choose = [](QString name) {
+            QTimer::singleShot(0, [name] {
+                auto* dialog = editor::current.data();
+                auto* picker = qobject_cast<QFileDialog*>(dialog);
+                if (!picker)
+                    std::abort();
+                picker->setDirectory(QFileInfo(name).absolutePath());
+                picker->selectFile(QFileInfo(name).fileName());
+                dialog->done(QDialog::Accepted);
+            });
+        };
+        for (bool commit : {false, true}) {
+            QTimer::singleShot(0, [&] {
+                auto* dialog = editor::current.data();
+                choose(file);
+                dialog->findChild<QPushButton*>("loadLayout")->click();
+                if (dialog->findChild<QDoubleSpinBox*>("layoutAngle")->value() != 41)
+                    std::abort();
+                if (!commit) {
+                    choose(exported);
+                    dialog->findChild<QPushButton*>("saveLayout")->click();
+                    dialog->reject();
+                } else
+                    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            if (editor::edit_layout(draft, {}) != commit ||
+                draft.angle_degrees != (commit ? 41 : 0))
+                return 104;
+        }
+        if (!editor::load_configuration(exported.toStdWString(), loadedConfig) ||
+            loadedConfig.repeat != layoutPreset.repeat || draft.repeat != layoutPreset.repeat)
+            return 105;
         QFile invalid(file);
         if (!invalid.open(QIODevice::WriteOnly))
             return 102;
