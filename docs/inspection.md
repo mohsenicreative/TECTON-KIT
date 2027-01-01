@@ -42,13 +42,28 @@ Separate joints and percentage shifts apply to rectangular row layouts including
 ## Check finished panels
 
 1. Select the modifier and turn on **Distribution → Check 3D conflicts**. Leave **Guide slot** at zero for conflict marks alone. Red crosses flag panels in the evaluated layout.
-2. Set **Clearance mm** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The test measures separation along candidate axes. Diagonal corner gaps can trigger conservative warnings.
+2. Set **Clearance mm** to the desired joint. Zero allows touching. A 20 mm joint passes a 20 mm check and fails a 21 mm check. The explicit check measures distances between triangle features. For example, offsets of 3 and 4 mm at a corner leave 5 mm of clearance. A 5 mm setting passes and a 5.1 mm setting flags the pair.
 3. Set **Min vol. cm3** to flag small solids after clipping and deformation. Zero skips volume checks. Use closed meshes with consistent winding. [Minimum cut](floor.md) still controls small cuts in the flat layout.
 4. Review the marks before enabling **Remove conflicts + small**. It also enables checking. Small panels go first. Among remaining conflicts, the panel with the lower minimum X in generated coordinates wins, with generation order breaking ties. The option affects rendering and baking. Clear it to restore the layout.
 
-Both options default off. They force full evaluation, so dense scenes may respond more slowly. Each candidate includes all its pieces. A folded or concave panel can surround free space that the test treats as occupied. The tool checks different panels on this modifier only. It cannot certify a fabrication clearance.
+Both options default off. They force full evaluation, so dense scenes may respond more slowly. The preview dialogs keep the faster envelope check. If a panel sits inside an opening, the preview may flag it even when the finished check confirms a clear gap to the rim.
 
-MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `resolvePanels`. Evaluate the node before reading `overlapPairs`. Check mode counts conflicting pairs. Removal mode counts the conflicts encountered while choosing survivors. Volume flags are independent of the pair count. A partial scan (−2) cannot apply a partial removal. An empty result follows the modifier’s usual empty-output behavior.
+Use closed, consistently oriented solids for containment. The check covers panels on the same modifier. It flags a panel when an edge pierces a nonadjacent triangle of that panel. Self-intersection warnings alone never trigger removal. Coplanar overlaps, contacts exactly on triangle boundaries and nearly degenerate geometry can escape detection. Review narrow features before fabrication.
+
+MAXScript exposes `checkPanels`, `panelClearanceMM`, `minimumVolumeCM3` and `resolvePanels`. Evaluate the node before reading `overlapPairs`. Check mode counts conflicting pairs. Removal mode counts the conflicts encountered while choosing survivors. Read `selfIntersectingPanels` with the explicit check enabled for the number of affected panels, counted once each. Self-intersection and volume flags are independent of the pair count. A partial scan (−2) cannot apply a partial removal. An empty result follows the modifier’s usual empty-output behavior.
+
+For an existing scene, select one node whose top modifier is Tecton Floor. This example enables a 5 mm check without removing panels.
+
+```maxscript
+(
+    local floorMod = $.modifiers[1]
+    floorMod.resolvePanels = false
+    floorMod.checkPanels = true
+    floorMod.panelClearanceMM = 5
+    local evaluated = snapshotAsMesh $
+    format "Pairs %   Self-intersecting panels %\n" floorMod.overlapPairs floorMod.selfIntersectingPanels
+)
+```
 
 ## Path layouts
 

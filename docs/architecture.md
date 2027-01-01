@@ -37,6 +37,8 @@ The [distribution layers](distribution-design.md) separate candidate generation,
 | CPU generators | Own clipping, topology, placement and final attributes. Workers process copied inputs. The host checks revision, input and target data before accepting a background result. See [spatial refinement](decisions/029-spatial-refinement.md). |
 | Nitrous display | Chooses a display representation per view and reuses geometry and buffers. Camera movement leaves the evaluated mesh intact. [Viewport modes](performance.md#viewport-detail) explain which other modes can change downstream geometry. |
 
+[ADR 039](decisions/039-finite-folds.md) limits cuts to finite shared segments and fits multi-plane offsets. Explicit conflict checks refine sweep candidates using finished triangles and solid-angle containment. Interactive preview guides retain the envelope method. The Max adapter exposes the self-intersection count without adding a saved parameter.
+
 ## Future boundaries
 
 - **Optional compute.** Evaluate Direct3D 12 and CUDA only on measured workloads. Include upload, execution and readback costs. Require CPU parity, bounded memory, cancellation and recovery on device failure. Keep device preferences out of geometry data.

@@ -35,7 +35,9 @@ Start with a welded mesh. Choose **Preserve surface joints** and **Deform**. Try
 
 For example, a 125 mm sheet can fold at 37.5 mm without a joint or a midpoint sample there. On the tested roof, the 5 mm skin reaches 28.75 mm at a 22.5 mm ridge. The two slopes each measure 5 mm to that raised edge. Extra subdivisions still control the rest of the panel. The refined counter includes only panels that received regular subdivision. Crease cuts alone do not increase it.
 
-Two or three independent face planes can share an offset intersection. A singular corner, more than three distinct normals or a displacement exceeding four times the requested offset uses the source face instead. At a short fold the cutting line can extend past its endpoints within the panel, adding triangles on a flat section. Inspect acute corners for self-intersections. [Panel checks](inspection.md#check-finished-panels) compare different panels only.
+Crease cuts stop at the endpoints of the shared edge. A fold on one tab of a sheet leaves the flat tab across a gap alone. When a fold ends inside a triangle, the new endpoint also connects to surrounding vertices for triangulation. Those extra edges are hidden.
+
+Two planes share a miter. At three to twelve distinct face directions, the solver fits a common offset in the least-squares sense, once per direction. This is exact when all planes agree and the system has full rank. At an incompatible junction the skin can depart from the requested thickness. A singular system, more than twelve directions or a displacement above four times the requested offset falls back to the winning source face. Use [Check 3D conflicts](inspection.md#check-finished-panels) to flag crossing faces before committing to a sharp corner.
 
 ### Find overlapping faces
 

@@ -1,4 +1,4 @@
-# Panel patterns in Tecton Floor v34
+# Panel patterns in Tecton Floor v35
 
 [Visual guide](README.md) · [Pattern reference](#pattern-reference) · [Repeat and clipping](#repeat-and-clipping) · [Troubleshooting](#if-the-shape-passes-through-unchanged)
 

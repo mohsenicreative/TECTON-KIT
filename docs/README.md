@@ -40,7 +40,7 @@ For masonry, open [Variable ashlar](../presets/ashlar.tecton.json) and change th
 | Vary size, position, angle or density using a scene object or bitmap | [Distribution layers](distribution-design.md) |
 | Place a door across a loop joint | [Wrapped openings](openings.md#cut-across-the-seam) |
 | Carry a layout across a folded sheet | [Folds and surface joints](direct.md#continue-a-pattern-around-a-fold) |
-| Review joint clearance and remove small panels | [Check finished panels](inspection.md#check-finished-panels) |
+| Check clearances, self-intersections and small panels | [Check finished panels](inspection.md#check-finished-panels) |
 | See the reach of a layer or find overlapping panels | [Heatmaps and viewport guides](inspection.md) |
 
 ### Try a movable relief
