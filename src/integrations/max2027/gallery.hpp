@@ -13,5 +13,5 @@ bool edit_repeat(Repeat& repeat, bool& clip_after, const Lattice& lattice, doubl
 struct Sample {
     double width = 500, depth = 200, joint = 5, angle = 0;
 };
-PatternId choose(PatternId current, int seed, Sample sample = {});
+PatternId choose(PatternId current, int seed, Sample sample = {}, const editor::Scene& scene = {});
 } // namespace tectonkit::gallery

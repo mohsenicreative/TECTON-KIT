@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "gallery.hpp"
+#include "preview.hpp"
 #include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
@@ -87,7 +88,7 @@ const wchar_t* label(PatternId id) noexcept {
     const auto i = static_cast<std::size_t>(id);
     return i < names.size() ? names[i] : L"Select pattern";
 }
-PatternId choose(PatternId current, int seed, Sample sample) {
+PatternId choose(PatternId current, int seed, Sample sample, const editor::Scene& scene) {
     QDialog dialog(QApplication::activeWindow());
     dialog.setWindowTitle("TECTON KIT — Built-in Patterns");
     dialog.resize(904, 656);
@@ -191,7 +192,16 @@ PatternId choose(PatternId current, int seed, Sample sample) {
                            "Project and third-party notices</a>");
     });
     layout->addWidget(buttons);
+    auto wire = editor::wire_preview(buttons, scene, [list](PanelPattern& g) {
+        auto* item = list->currentItem();
+        if (!item || item->isHidden())
+            return false;
+        g.distribution.pattern = static_cast<PatternId>(item->data(Qt::UserRole).toInt());
+        g.motif = {};
+        return true;
+    });
     auto update = [=] {
+        wire();
         auto* item = list->currentItem();
         const bool visible = item && !item->isHidden();
         apply->setEnabled(visible);

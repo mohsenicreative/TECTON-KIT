@@ -126,6 +126,7 @@ def probe(log):
             cards = d.findChild(QtWidgets.QListWidget)
             assert cards.count() == 20
             cards.setCurrentRow(9)
+            wait_for(lambda: rt.execute("$.modifiers[1].draftLineCount") > 0, "gallery wire")
             sample = d.findChild(QtWidgets.QLabel, "patternSample")
             assert not sample.pixmap().isNull()
             assert "95 × 38 mm" in d.findChild(QtWidgets.QLabel, "sampleSize").text()
@@ -205,6 +206,33 @@ def probe(log):
             errors.append(traceback.format_exc())
         d.reject()
 
+    def canvas():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.findChild(QtWidgets.QDoubleSpinBox, "sizeU")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, canvas)
+            else:
+                errors.append("Pattern Editor did not open")
+            return
+        d = dialogs[0]
+        try:
+            d.findChild(QtWidgets.QDoubleSpinBox, "sizeU").setValue(72)
+            wait_for(lambda: mod.draftLineCount > 0, "motif wire")
+            steps.append("canvas")
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    deadline = time.monotonic() + 12
+    QtCore.QTimer.singleShot(150, canvas)
+    rt.windows.sendMessage(controls("Pattern Editor...")[0], 0x00F5, 0, 0)
+    wait_for(lambda: errors or steps, "canvas")
+    if errors:
+        raise RuntimeError(errors)
+    assert mod.draftLineCount == 0 and mod.patternID == snapshot
+    steps.clear()
+    print("Built-in and custom draft wires passed", file=log)
     for action in ("cancel", "apply", "external"):
         deadline = time.monotonic() + 12
         QtCore.QTimer.singleShot(150, lambda: studio(action))

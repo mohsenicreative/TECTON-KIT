@@ -7,10 +7,13 @@
 #include "editor.hpp"
 #include <QWidget>
 #include <tectonkit/generators/execution.hpp>
+class QDialogButtonBox;
 class QPushButton;
 class QLabel;
 class QTimer;
 namespace tectonkit::editor {
+std::function<void()> wire_preview(QDialogButtonBox*, const Scene&,
+                                   std::function<bool(PanelPattern&)>);
 class Preview final : public QWidget {
   public:
     explicit Preview(const Scene&, bool layers = false);

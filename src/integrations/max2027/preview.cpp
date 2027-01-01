@@ -23,6 +23,51 @@
 #include <numbers>
 
 namespace tectonkit::editor {
+// Editors with their own canvas only need a coalesced, bounded geometry pass.
+std::function<void()> wire_preview(QDialogButtonBox* buttons, const Scene& scene,
+                                   std::function<bool(PanelPattern&)> setup) {
+    if (!scene.viewport || !scene.available)
+        return [] {};
+    auto* wire = buttons->addButton("Viewport", QDialogButtonBox::ActionRole);
+    wire->setObjectName("liveWire");
+    wire->setAutoDefault(false);
+    wire->setCheckable(true);
+    wire->setChecked(true);
+    wire->setToolTip("Show sampled cyan edges on the evaluated spline.");
+    auto* timer = new QTimer(wire);
+    timer->setSingleShot(true);
+    QObject::connect(timer, &QTimer::timeout, wire, [&scene, setup = std::move(setup)]() {
+        try {
+            auto g = scene.options;
+            if (!setup(g))
+                return scene.viewport(nullptr);
+            g.edges = {};
+            g.surface = {};
+            Execution run;
+            run.workers = 0;
+            run.preview_limit = 512;
+            run.cache_limit = 4 * 1024 * 1024;
+            Inspection trace;
+            trace.execution = &run;
+            auto result = generate_pattern(scene.rings, g, 16 * 1024 * 1024, &trace);
+            scene.viewport(std::get_if<PatternGeometry>(&result));
+        } catch (...) {
+            scene.viewport(nullptr);
+        }
+    });
+    QObject::connect(wire, &QPushButton::toggled, wire, [timer, &scene](bool enabled) {
+        if (enabled)
+            timer->start(0);
+        else {
+            timer->stop();
+            scene.viewport(nullptr);
+        }
+    });
+    return [timer, wire] {
+        if (wire->isChecked() && !timer->isActive())
+            timer->start(90);
+    };
+}
 Preview::Preview(const Scene& input, bool layers) : scene(input) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

@@ -1413,10 +1413,13 @@ class PatternMod final : public Modifier {
                  float((p.z + scene.z) / scene.scale));
         return Point3(v[(3 - scene.axis) % 3], v[(4 - scene.axis) % 3], v[(5 - scene.axis) % 3]);
     }
+    void clearDraft() {
+        if (wire.exchange(nullptr))
+            GetCOREInterface()->RedrawViews(GetCOREInterface()->GetTime());
+    }
     void showDraft(const Input& scene, TimeValue t, const tectonkit::PatternGeometry* f) {
         if (!f) {
-            if (!wire.exchange(nullptr))
-                return;
+            return clearDraft();
         } else {
             auto draft = std::make_shared<Overlay>();
             draft->handle = scene.handle;
@@ -2608,6 +2611,7 @@ MotifTools motifTools(Interface_ID(0x739eb225, 0x36625321), L"TectonMotifs", 0, 
                       L"clearCaches", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, 4,
                       L"refinePreview", 0, TYPE_BOOL, 0, 1, L"modifier", 0, TYPE_REFTARG, p_end);
 
+tectonkit::editor::Scene preview_scene(Target, IParamBlock2&, TimeValue);
 void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     tectonkit::designer::Design design;
     if (!tectonkit::designer::decode(pb.GetStr(motifData, t), design)) {
@@ -2627,7 +2631,8 @@ void edit_motif(Target target, HWND hwnd, TimeValue t, IParamBlock2& pb) {
     wchar_t path[32768]{};
     auto length = GetModuleFileNameW(module, path, 32768);
     if (tectonkit::designer::edit(design, {}, capture, pb.GetInt(seed_id, t),
-                                  std::wstring(path, length), pick_for(target)) &&
+                                  std::wstring(path, length), pick_for(target),
+                                  preview_scene(target, pb, t)) &&
         target.get()) {
         auto text = tectonkit::designer::encode(design);
         bool applied = false;
@@ -2901,7 +2906,8 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
         const auto chosen =
             tectonkit::gallery::choose(current_pattern(*pb), pb->GetInt(seed_id),
                                        {pb->GetFloat(width, t), pb->GetFloat(depth, t),
-                                        pb->GetFloat(gap, t), pb->GetFloat(rotation_id, t)});
+                                        pb->GetFloat(gap, t), pb->GetFloat(rotation_id, t)},
+                                       preview_scene(target, *pb, t));
         if (chosen != tectonkit::PatternId::legacy && target.get() && !theHold.Holding() &&
             pb->GetInt(pattern_id) != static_cast<int>(chosen)) {
             edit_control(t, L"Select panel pattern",
@@ -2923,11 +2929,13 @@ INT_PTR open_editor(Target base, int button) {
         ui::Session binding{[target] { return target.get() != nullptr; }};
         struct Reset {
             Target base;
-            ~Reset() try {
-                tectonkit::editor::session = nullptr;
-                if (auto* current = base.get())
-                    static_cast<PatternMod*>(current->GetOwner())->showDraft({}, 0, nullptr);
-            } catch (...) {
+            ~Reset() {
+                try {
+                    tectonkit::editor::session = nullptr;
+                    if (auto* current = base.get())
+                        static_cast<PatternMod*>(current->GetOwner())->clearDraft();
+                } catch (...) {
+                }
             }
         } reset{base};
         ui::session = &binding;

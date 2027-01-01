@@ -38,6 +38,7 @@ inline int run(QDialog& dialog) {
     dialog.setWindowModality(Qt::NonModal);
     visual::style(dialog);
     QTimer watch;
+    bool stale = false;
     auto* binding = previous ? nullptr : session;
     if (binding && dialog.layout()) {
         auto* reload = new QPushButton("Scene changed. Discard draft and reload", &dialog);
@@ -53,6 +54,7 @@ inline int run(QDialog& dialog) {
             if (binding->valid())
                 return;
             watch.stop();
+            stale = true;
             reload->show();
             for (auto* box : dialog.findChildren<QDialogButtonBox*>())
                 for (auto* b : box->buttons())
@@ -66,6 +68,6 @@ inline int run(QDialog& dialog) {
     if (dialog.isVisible())
         loop.exec();
     current = previous;
-    return binding && !binding->valid() ? int(QDialog::Rejected) : dialog.result();
+    return stale || (binding && !binding->valid()) ? int(QDialog::Rejected) : dialog.result();
 }
 } // namespace tectonkit::editor

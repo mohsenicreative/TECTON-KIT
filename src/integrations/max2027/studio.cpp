@@ -20,8 +20,8 @@ class Dial final : public QWidget {
     bool rotating = false;
     QPointF center() const { return QRectF(rect()).center(); }
     double angle(QPointF p) const {
-        auto v = p - center();
-        return std::atan2(-v.y(), v.x()) / rad;
+        auto offset = p - center();
+        return std::atan2(-offset.y(), offset.x()) / rad;
     }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);

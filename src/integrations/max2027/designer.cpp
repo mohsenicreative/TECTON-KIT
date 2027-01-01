@@ -4,6 +4,7 @@
 // https://github.com/mohsenicreative/TECTON-KIT
 
 #include "designer.hpp"
+#include "preview.hpp"
 #include "window.hpp"
 #include <QApplication>
 #include <QCheckBox>
@@ -305,7 +306,7 @@ bool browse(Design& design, const std::wstring& directory, int seed) {
     return tectonkit::editor::run(d) == QDialog::Accepted;
 }
 bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture& capture, int seed,
-          const std::wstring& modulePath, const editor::Pick& pick) {
+          const std::wstring& modulePath, const editor::Pick& pick, const editor::Scene& scene) {
     Design draft = design;
     auto& m = draft.motif;
     auto& rows = m.elements;
@@ -426,6 +427,13 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("Apply Pattern");
     main->addWidget(buttons);
+    auto wire = editor::wire_preview(buttons, scene, [&m](PanelPattern& g) {
+        if (!m.valid())
+            return false;
+        g.distribution.pattern = PatternId::motif;
+        g.motif = m;
+        return true;
+    });
     bool loading = false;
     int active = 0;
     auto current = [&](Element& e) -> MeshChoice& {
@@ -469,6 +477,7 @@ bool edit(Design& design, const std::vector<editor::Node>& nodes, const Capture&
                             : "Check the name, mesh limits and weights. Each element needs a "
                               "positive total weight.");
         draw(*preview, m, e.id, seed, preview);
+        wire();
     };
     // Bind only the changed coordinate. Other values may have more precision than the display.
     auto bind = [&](QDoubleSpinBox* spin, auto assign) {
