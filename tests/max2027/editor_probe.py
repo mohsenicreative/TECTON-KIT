@@ -509,8 +509,16 @@ def probe(log):
         local second = TectonPattern()
         addModifier other second
         addModifier shared second
+        second.followSpline = false
+        second.conformMesh = false
         second.originUMM = 40
         second.patternAngle = 15
+        second.widthMM = 202
+        second.patternSeed = 123
+        second.patternID = 1
+        board.modifiers[1].patternID = 0
+        board.modifiers[1].widthMM = 300
+        board.modifiers[1].patternSeed = 21
         select board
         modPanel.setCurrentObject board.modifiers[1]
         completeRedraw()
@@ -541,6 +549,16 @@ def probe(log):
             if operation == "overflow":
                 d.findChild(QtWidgets.QDoubleSpinBox, "layoutU").setValue(100000)
             if operation == "match":
+                for option in ("syncPattern", "syncSize", "syncDistribution"):
+                    d.findChild(QtWidgets.QCheckBox, option).click()
+                d.findChild(QtWidgets.QComboBox, "layerSharing").setCurrentIndex(1)
+                preview = d.findChild(QtWidgets.QLabel, "groupPreview")
+                wait_for(lambda: preview.isVisible(), "selection preview")
+                print(preview.text(), peer.lastEvaluation, mod.lastEvaluation, file=log)
+                rt.completeRedraw()
+                assert "3 / 3" in preview.text(), preview.text()
+                assert peer.groupPreviewDraws > 0 and mod.groupPreviewDraws > 0
+                assert (peer.widthMM, peer.patternSeed, peer.patternID) == (202, 123, 1)
                 assert d.grab().save(str(folder / "selection.png"))
             d.findChild(QtWidgets.QDialogButtonBox).button(
                 QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
@@ -566,11 +584,84 @@ def probe(log):
         if operation in ("stale", "overflow"):
             assert (mod.originUMM, peer.originUMM) == (0, 70 if operation == "stale" else 40)
         else:
+            if operation == "match":
+                assert (peer.widthMM, peer.patternSeed, peer.patternID) == (300, 21, 0)
+                assert rt.execute("$TK_Other.modifiers[1].layerSource == $TK_Primary")
+                assert peer.groupPreviewDraws == 0
             actual = (mod.originUMM, mod.patternAngle, peer.originUMM, peer.patternAngle)
             assert actual == ((25, 30, 65, 45) if operation == "relative" else (25, 30, 25, 30)), actual
             rt.execute("max undo")
             assert (mod.originUMM, mod.patternAngle, peer.originUMM, peer.patternAngle) == (0, 0, 40, 15)
+            assert (peer.widthMM, peer.patternSeed, peer.patternID) == (202, 123, 1)
+            assert peer.layerSource is None
         print("Selection", operation, "passed", file=log)
+    rt.execute("""(
+        local mm=units.decodeValue "1mm"
+        local leftBoard=rectangle name:"TK_LeftTile" width:(400*mm) length:(400*mm)
+        local rightBoard=rectangle name:"TK_RightTile" width:(400*mm) length:(400*mm) pos:[400*mm,0,0]
+        rightBoard.rotation=angleaxis 90 [0,0,1]
+        leftBoard.transform=matrix3 1
+        rightBoard.pos=[400*mm,0,0]
+        local first=TectonPattern widthMM:95 depthMM:95 gapMM:5
+        local second=TectonPattern widthMM:55 depthMM:55 gapMM:5
+        addModifier leftBoard first
+        addModifier rightBoard second
+        for obj in #(leftBoard,rightBoard) do (
+            obj.modifiers[1].followSpline=false
+            obj.modifiers[1].conformMesh=false
+            obj.modifiers[1].patternID=0
+            obj.modifiers[1].originUMM=0
+            obj.modifiers[1].originVMM=0
+            obj.modifiers[1].patternAngle=0
+            local force=obj.max
+        )
+        select leftBoard
+        modPanel.setCurrentObject first
+        completeRedraw()
+    )""")
+    mod = rt.execute("$TK_LeftTile.modifiers[1]")
+    peer = rt.execute("$TK_RightTile.modifiers[1]")
+
+    def align():
+        dialogs = [w for w in app.topLevelWidgets()
+                   if w.isVisible() and w.windowTitle().endswith("Layout Studio")]
+        if not dialogs:
+            if time.monotonic() < deadline:
+                QtCore.QTimer.singleShot(50, align)
+            else:
+                errors.append("Alignment dialog did not open")
+            return
+        d = dialogs[0]
+        try:
+            d.findChild(QtWidgets.QComboBox, "layoutScope").setCurrentIndex(3)
+            rt.execute("select $TK_RightTile")
+            d.findChild(QtWidgets.QPushButton, "captureSelection").click()
+            d.findChild(QtWidgets.QDoubleSpinBox, "layoutU").setValue(25)
+            info = d.findChild(QtWidgets.QLabel, "groupPreview")
+            wait_for(lambda: info.isVisible(), "alignment preview")
+            assert "2 / 2" in info.text(), info.text()
+            d.findChild(QtWidgets.QDialogButtonBox).button(
+                QtWidgets.QDialogButtonBox.StandardButton.Ok).click()
+            assert not d.isVisible()
+            steps.append("aligned")
+            return
+        except Exception:
+            errors.append(traceback.format_exc())
+        d.reject()
+
+    steps.clear()
+    deadline = time.monotonic() + 12
+    QtCore.QTimer.singleShot(150, align)
+    rt.windows.sendMessage(controls("Layout Studio...")[0], 0x00F5, 0, 0)
+    wait_for(lambda: errors or steps, "alignment")
+    if errors:
+        raise RuntimeError(errors)
+    # World corners (-200,-200) and (600,-200) differ by 800 mm.
+    actual = (peer.originUMM, peer.originVMM, peer.patternAngle, peer.widthMM)
+    assert all(abs(x-y)<0.01 for x,y in zip(actual, (-775,0,-90,95))), actual
+    rt.execute("max undo")
+    assert mod.originUMM == 0 and peer.widthMM == 55
+    print("Rotated adjacent outlined surfaces aligned and undone", file=log)
     print("TECTON_PASS editor", file=log)
 
 

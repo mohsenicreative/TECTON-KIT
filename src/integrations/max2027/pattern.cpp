@@ -234,7 +234,8 @@ enum Field {
     markedEdges,
     draftLines,
     draftDraws,
-    layerSource
+    layerSource,
+    groupDraws
 };
 
 class PatternDialog final : public ParamMap2UserDlgProc {
@@ -438,6 +439,7 @@ ParamBlockDesc2 params(0,L"layout",IDS_TITLE,&descriptor,
     minVolume,L"minimumVolumeCM3",TYPE_FLOAT,0,IDS_LAYERS,p_default,0.f,p_range,0.f,100000000.f,p_ui,8,TYPE_SPINNER,EDITTYPE_FLOAT,VOLUME_EDIT,VOLUME_SPIN,1.f,p_end,
     guideSlot,L"guideSlot",TYPE_INT,0,IDS_LAYERS,p_default,0,p_range,0,16,p_ui,3,TYPE_SPINNER,EDITTYPE_INT,GUIDE_EDIT,GUIDE_SPIN,1.0f,p_end,
     draftLines,L"draftLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
+    groupDraws,L"groupPreviewDraws",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     draftDraws,L"draftDrawCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideLines,L"guideLineCount",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
     guideCacheHits,L"guideCacheHits",TYPE_INT,P_TRANSIENT|P_READ_ONLY,IDS_STATUS,p_accessor,&accessor,p_end,
@@ -1433,7 +1435,7 @@ class PatternMod final : public Modifier {
         std::vector<Stroke> lines;
     };
     std::atomic<std::shared_ptr<const Overlay>> overlay, wire, gizmo;
-    std::atomic<int> wireDraws{0};
+    std::atomic<int> wireDraws{0}, selectionDraws{0};
     static Point3 localPoint(const Input& scene, tectonkit::Point p) {
         Point3 v(float(p.x / scene.scale), float(p.y / scene.scale),
                  float((p.z + scene.z) / scene.scale));
@@ -2281,6 +2283,8 @@ void FeedbackAccessor::Get(PB2Value& value, ReferenceMaker* owner, ParamID id, i
     else if (id == checkReuse || id == markedEdges) {
         auto s = mod ? mod->overlay.load() : nullptr;
         value.i = s ? (id == checkReuse ? s->reused : s->edges) : 0;
+    } else if (id == groupDraws) {
+        value.i = mod ? mod->selectionDraws.load() : 0;
     } else if (id == draftLines || id == draftDraws) {
         auto draft = mod ? mod->wire.load() : nullptr;
         value.i = draft ? (id == draftLines ? int(draft->lines.size()) : mod->wireDraws.load()) : 0;
@@ -2445,11 +2449,70 @@ bool write_configuration(IParamBlock2* pb, TimeValue t, const tectonkit::PanelPa
                              pb->SetValue(density_id, t, dist.density_percent) &&
                              pb->SetValue(variation_id, t, dist.height_variation_percent));
 }
+// A modifier's own Display callback stops when the user selects another object.
+// Keep the group overlay alive only for the lifetime of this studio session.
+struct SelectionDisplay final : ViewportDisplayCallback {
+    std::vector<PatternMod::Stroke> lines;
+    std::vector<Target> targets;
+    TimeValue frame{};
+    bool registered = false;
+
+    void Display(TimeValue t, ViewExp* view, int) override try {
+        if (t != frame || !view || !view->IsAlive() || lines.empty())
+            return;
+        for (auto& target : targets)
+            if (!target.get())
+                return;
+        auto* gw = view->getGW();
+        if (!gw)
+            return;
+        auto saved = gw->getRndLimits();
+        auto tm = gw->getTransform();
+        gw->setTransform(Matrix3{});
+        gw->setRndLimits(saved & ~(GW_ILLUM | GW_Z_BUFFER));
+        for (auto& line : lines) {
+            gw->setColor(LINE_COLOR, line.color.x, line.color.y, line.color.z);
+            Point3 points[]{line.a, line.b, line.a};
+            gw->polyline(2, points, nullptr, FALSE, nullptr);
+        }
+        gw->setRndLimits(saved);
+        gw->setTransform(tm);
+        for (auto& target : targets)
+            if (auto* pb = target.get())
+                ++static_cast<PatternMod*>(pb->GetOwner())->selectionDraws;
+    } catch (...) {
+    }
+    BOOL Foreground() override { return TRUE; }
+    void GetViewportRect(TimeValue, ViewExp* view, Rect* rect) override {
+        rect->SetEmpty();
+        if (!view || !view->IsAlive() || !view->getGW())
+            return;
+        rect->operator+=(IPoint2(0, 0));
+        rect->operator+=(IPoint2(view->getGW()->getWinSizeX(), view->getGW()->getWinSizeY()));
+    }
+    void clear() {
+        lines.clear();
+        for (auto& target : targets)
+            if (auto* pb = Target{target.owner, target.block}.get())
+                static_cast<PatternMod*>(pb->GetOwner())->selectionDraws = 0;
+        targets.clear();
+        if (registered) {
+            auto* ip = GetCOREInterface();
+            ip->UnRegisterViewportDisplayCallback(FALSE, this);
+            registered = false;
+            ip->RedrawViews(ip->GetTime());
+        }
+    }
+    ~SelectionDisplay() override { clear(); }
+};
 // Store identities and values only while the modeless editor pumps Max messages.
 struct LayoutGroup {
+    SelectionDisplay display;
     struct Member {
         Target target;
         float u, v, angle;
+        unsigned node = 0;
+        double du = 0, dv = 0, turn = 0;
     };
     std::vector<Member> members;
     std::vector<std::pair<unsigned, AnimHandle>> bindings;
@@ -2457,10 +2520,11 @@ struct LayoutGroup {
     unsigned sourceHandle = 0;
     static PatternMod* top(INode* node) { return static_cast<PatternMod*>(top_pattern(node)); }
     INode* source() const { return GetCOREInterface()->GetINodeByHandle(sourceHandle); }
-    std::wstring capture(bool include) try {
+    std::wstring capture(int mode) try {
+        display.clear();
         members.resize(1);
         bindings.clear();
-        if (!include)
+        if (!mode)
             return {};
         auto* ip = GetCOREInterface();
         auto t = members.front().target.frame;
@@ -2474,6 +2538,8 @@ struct LayoutGroup {
                 ++skipped;
                 continue;
             }
+            if (mode == 3 || bindings.size() < 16)
+                node->EvalWorldState(t);
             auto owner = Animatable::GetHandleByAnim(mod);
             bindings.emplace_back(node->GetHandle(), owner);
             if (!seen.insert(owner).second)
@@ -2482,27 +2548,103 @@ struct LayoutGroup {
             members.push_back({{owner, Animatable::GetHandleByAnim(pb), mod->revision.load(), t},
                                pb->GetFloat(origin_u, t),
                                pb->GetFloat(origin_v, t),
-                               pb->GetFloat(rotation_id, t)});
+                               pb->GetFloat(rotation_id, t),
+                               node->GetHandle()});
         }
         if (members.size() == 1)
             return {};
         return std::to_wstring(members.size()) + L" modifiers including active. " +
                std::to_wstring(skipped) +
-               L" skipped. Shared instances update together. Preview shows active only.";
+               L" skipped. Shared instances update together. Preview samples up to 16 objects.";
     } catch (...) {
         members.resize(1);
         bindings.clear();
         return {};
     }
+    struct Plane {
+        Point3 corner, u, v;
+        double scale;
+    };
+    static bool planeFor(INode* node, PatternMod* mod, TimeValue t, Plane& planeData) {
+        if (!node || !mod || top(node) != mod)
+            return false;
+        auto data = mod->input.load();
+        if (!data || data->direct || data->projected || data->options.path.enabled ||
+            data->rings.empty())
+            return false;
+        if (data->handle != node->GetHandle())
+            return false;
+        double x = 1e30, y = 1e30;
+        for (auto& path : data->rings)
+            for (auto p : path) {
+                x = std::min(x, p.x);
+                y = std::min(y, p.y);
+            }
+        auto tm = node->GetObjTMBeforeWSM(t);
+        auto u = tm.GetRow(data->axis), v = tm.GetRow((data->axis + 1) % 3);
+        double length = Length(u);
+        if (!(length > 1e-6 && std::abs(Length(v) - length) < length * 1e-5 &&
+              std::abs(DotProd(u, v)) < length * length * 1e-5))
+            return false;
+        planeData = {PatternMod::localPoint(*data, {x, y, 0}) * tm, Normalize(u), Normalize(v),
+                     length / data->scale};
+        return true;
+    }
+    bool align(const tectonkit::PanelPattern& g) {
+        if (g.repeat.fit || members.size() < 2)
+            return false;
+        auto t = members.front().target.frame;
+        Plane original;
+        auto* active = members.front().target.get();
+        if (!active || top(source()) != active->GetOwner() ||
+            !planeFor(source(), top(source()), t, original))
+            return false;
+        // An instanced modifier has one origin. Distinct transforms require independent edits.
+        std::unordered_set<AnimHandle> seen;
+        for (auto [handle, owner] : bindings) {
+            if (handle == sourceHandle)
+                continue;
+            if (owner == members.front().target.owner || !seen.insert(owner).second)
+                return false;
+        }
+        constexpr double rad = 3.141592653589793 / 180;
+        auto angle = (g.angle_degrees +
+                      (g.distribution.pattern == tectonkit::PatternId::diagonal ? 45. : 0.)) *
+                     rad;
+        auto c = std::cos(angle), s = std::sin(angle);
+        for (auto& m : members) {
+            if (&m == &members.front())
+                continue;
+            auto* node = GetCOREInterface()->GetINodeByHandle(m.node);
+            Plane dest;
+            if (!planeFor(node, top(node), t, dest) ||
+                std::abs(dest.scale / original.scale - 1) > 1e-5)
+                return false;
+            auto n = CrossProd(original.u, original.v);
+            auto diff = original.corner - dest.corner;
+            if (DotProd(n, CrossProd(dest.u, dest.v)) < .999999f ||
+                std::abs(DotProd(n, diff)) > .05 * original.scale)
+                return false;
+            double x = DotProd(diff, original.u) / original.scale,
+                   y = DotProd(diff, original.v) / original.scale;
+            m.du = c * x + s * y;
+            m.dv = c * y - s * x;
+            m.turn = std::atan2(DotProd(original.u, dest.v), DotProd(original.u, dest.u)) / rad;
+        }
+        return true;
+    }
     Member values(const Member& m, const tectonkit::PanelPattern& g) const {
         const auto& first = members.front();
+        if (settings.mode == 3)
+            return {m.target, float(g.origin_u_mm + m.du), float(g.origin_v_mm + m.dv),
+                    float(g.angle_degrees + m.turn)};
         auto adjust = [&](double x, float current, float active) {
             return float(settings.mode == 2 ? double(current) + (x - active) : x);
         };
         return {m.target, adjust(g.origin_u_mm, m.u, first.u), adjust(g.origin_v_mm, m.v, first.v),
                 adjust(g.angle_degrees, m.angle, first.angle)};
     }
-    std::wstring validate(const tectonkit::PanelPattern& g) const {
+    std::wstring validate(const tectonkit::PanelPattern& g) {
         if (theHold.Holding())
             return L"Finish the current Max edit before applying the layout.";
         for (auto [handle, owner] : bindings) {
@@ -2510,6 +2652,9 @@ struct LayoutGroup {
             if (!mod || Animatable::GetHandleByAnim(mod) != owner)
                 return L"A captured stack changed. Capture the selection again.";
         }
+        if (settings.mode == 3 && !align(g))
+            return L"Alignment needs separate, equally scaled coplanar outlines with matching "
+                   L"normals and Fit off.";
         for (const auto& m : members) {
             if (!m.target.get())
                 return L"A modifier or frame changed. Reload or capture the selection again.";
@@ -2522,6 +2667,15 @@ struct LayoutGroup {
                 if (!can_reference(board, m.target.get()))
                     return L"Linking these layers would create a dependency cycle.";
             }
+            if (&m != &members.front() && (settings.pattern || settings.size)) {
+                auto* pb = m.target.get();
+                auto id =
+                    settings.pattern ? g.distribution.resolve(g.stagger) : current_pattern(*pb);
+                auto w = settings.size ? g.width_mm : pb->GetFloat(width, m.target.frame);
+                auto h = settings.size ? g.depth_mm : pb->GetFloat(depth, m.target.frame);
+                if (id == tectonkit::PatternId::herringbone && w < h)
+                    return L"Herringbone needs width at least equal to depth on every target.";
+            }
             auto next = values(m, g);
             if (!(std::abs(next.u) <= 100000 && std::abs(next.v) <= 100000 &&
                   std::abs(next.angle) <= 360000))
@@ -2529,7 +2683,146 @@ struct LayoutGroup {
         }
         return {};
     }
-    void apply(const tectonkit::PanelPattern& g) const {
+    std::wstring problem;
+    bool previewNode(unsigned handle, const Member& m, const tectonkit::PanelPattern& active) {
+        auto* node = GetCOREInterface()->GetINodeByHandle(handle);
+        auto missing = [&](const wchar_t* reason) {
+            if (problem.empty())
+                problem = (node ? std::wstring(node->GetName()) : L"Object") + L": " + reason;
+            return false;
+        };
+        auto* pb = m.target.get();
+        if (!node || !pb)
+            return missing(L"missing node");
+        auto* mod = static_cast<PatternMod*>(pb->GetOwner());
+        auto input = mod->input.load();
+        if (!input || input->rings.empty() || (input->projected && !input->surface))
+            return missing(L"unavailable input");
+        auto t = m.target.frame;
+        auto& data = *input;
+        double z = data.z;
+        auto rings = data.rings;
+        if (input->handle != handle) {
+            // The most recent evaluation may belong to another instance.
+            if (data.projected || data.options.path.enabled || top(node) != mod)
+                return missing(L"instanced target");
+            auto* stack = static_cast<IDerivedObject*>(node->GetObjectRef());
+            auto os = stack->NumModifiers() == 1 && stack->GetObjRef() ? stack->GetObjRef()->Eval(t)
+                                                                       : stack->Eval(t, 1);
+            rings.clear();
+            if (!os.obj || os.obj->SuperClassID() != SHAPE_CLASS_ID ||
+                !extract(*static_cast<ShapeObject*>(os.obj), t, data.scale, rings, z, data.axis))
+                return missing(L"unavailable outline");
+        }
+        auto g = data.options;
+        bool first = &m == &members.front();
+        auto next = values(m, active);
+        g.origin_u_mm = next.u;
+        g.origin_v_mm = next.v;
+        g.angle_degrees = next.angle;
+        if (first || settings.size) {
+            g.width_mm = active.width_mm;
+            g.depth_mm = active.depth_mm;
+            g.gap_mm = active.gap_mm;
+            g.thickness_mm = active.thickness_mm;
+            g.minimum_cut_mm = active.minimum_cut_mm;
+        }
+        if (first || settings.pattern) {
+            g.distribution.pattern = active.distribution.resolve(active.stagger);
+            g.motif = active.motif;
+            g.repeat = active.repeat;
+            g.clip_after = active.clip_after;
+        }
+        if (first || settings.distribution) {
+            g.distribution.seed = active.distribution.seed;
+            g.distribution.density_percent = active.distribution.density_percent;
+            g.distribution.height_variation_percent = active.distribution.height_variation_percent;
+        }
+        auto* dataBlock = layer_block(*pb, t);
+        if (!first && settings.layers == 1)
+            dataBlock = members.front().target.get();
+        if (!first && settings.layers == 2)
+            dataBlock = pb;
+        if (!dataBlock || !snapshot_layers(*dataBlock, t, node, data.axis, z, data.scale,
+                                           read_rows(*dataBlock, t), g.stack))
+            return missing(L"unresolved layers");
+        g.edges = {};
+        g.surface = {};
+        tectonkit::Inspection trace;
+        tectonkit::Execution run;
+        run.workers = 0;
+        run.preview_limit = 128;
+        run.cache_limit = 0;
+        trace.execution = &run;
+        constexpr std::size_t budget = 8 * 1024 * 1024;
+        tectonkit::ProjectionReport report;
+        if (data.direct)
+            rings.clear();
+        auto result = data.projected ? tectonkit::conform(rings, g, *data.surface, data.config,
+                                                          report, budget, &trace)
+                                     : tectonkit::generate_pattern(rings, g, budget, &trace);
+        auto* geo = std::get_if<tectonkit::PatternGeometry>(&result);
+        if (!geo)
+            return missing(L"geometry unavailable");
+        auto tm = node->GetObjTMBeforeWSM(t);
+        auto world = [&](tectonkit::Point p) {
+            p.z += z - data.z;
+            return PatternMod::localPoint(data, p) * tm;
+        };
+        const auto start = display.lines.size();
+        auto count = geo->mesh.triangles.size();
+        auto step = 1 + count * 3 / 1024;
+        for (std::size_t i = 0; i < count; i += step) {
+            auto tri = geo->mesh.triangles[i];
+            for (int j = 0; j < 3 && display.lines.size() < start + 1024; ++j)
+                if (geo->visible[i] & (1 << j))
+                    display.lines.push_back(
+                        {world(geo->mesh.vertices[tri[j]]),
+                         world(geo->mesh.vertices[tri[(j + 1) % 3]]),
+                         first ? Point3(.12f, .94f, .88f) : Point3(1.f, .68f, .22f)});
+        }
+        if (display.lines.size() == start)
+            return missing(L"empty mesh");
+        display.targets.push_back(m.target);
+        return true;
+    }
+    std::wstring preview(const tectonkit::PanelPattern& g,
+                         tectonkit::editor::LayoutOptions options) try {
+        display.clear();
+        settings = options;
+        if (!settings.mode || members.size() < 2)
+            return {};
+        auto error = validate(g);
+        if (!error.empty())
+            return error;
+        display.frame = members.front().target.frame;
+        problem.clear();
+        std::size_t total = 1;
+        previewNode(sourceHandle, members.front(), g);
+        for (auto [handle, owner] : bindings) {
+            if (handle == sourceHandle)
+                continue;
+            if (++total > 16)
+                continue;
+            for (const auto& m : members)
+                if (m.target.owner == owner) {
+                    previewNode(handle, m, g);
+                    break;
+                }
+        }
+        if (!display.lines.empty()) {
+            auto* ip = GetCOREInterface();
+            ip->RegisterViewportDisplayCallback(FALSE, &display);
+            display.registered = true;
+            ip->RedrawViews(display.frame);
+        }
+        return L"Viewport: " + std::to_wstring(display.targets.size()) + L" / " +
+               std::to_wstring(total) + L" objects. Cyan reference, gold peers. " + problem;
+    } catch (...) {
+        display.clear();
+        return L"Group preview unavailable.";
+    }
+    void apply(const tectonkit::PanelPattern& g) {
         if (theHold.Holding() || !validate(g).empty())
             return;
         auto t = members.front().target.frame;
@@ -3089,7 +3382,12 @@ INT_PTR edit_once(Target target, int button, TimeValue t) {
             if (auto input = static_cast<PatternMod*>(pb->GetOwner())->input.load())
                 group.sourceHandle = input->handle;
             group.members.push_back({target, u, v, a});
-            scene.captureSelection = [&](bool include) { return group.capture(include); };
+            scene.previewSelection = [&](const tectonkit::PanelPattern& g,
+                                         tectonkit::editor::LayoutOptions opts) {
+                return group.preview(g, opts);
+            };
+            scene.clearSelectionPreview = [&] { group.display.clear(); };
+            scene.captureSelection = [&](int mode) { return group.capture(mode); };
             scene.validateLayout = [&](const tectonkit::PanelPattern& g,
                                        tectonkit::editor::LayoutOptions options) {
                 group.settings = options;

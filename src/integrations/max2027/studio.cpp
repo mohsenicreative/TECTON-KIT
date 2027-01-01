@@ -168,11 +168,16 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     dial->a = field("layoutAngle", "Rotation (°)", draft.angle_degrees, 360000);
     std::shared_ptr<HandleTool> tool;
     auto g = draft;
+    std::function<void()> previewGroup;
     auto refresh = [&] {
         dial->update();
         if (tool)
             tool->sync(layout_handle(scene, g));
-        preview->request([&] { preview->draw(g); });
+        preview->request([&] {
+            preview->draw(g);
+            if (previewGroup)
+                previewGroup();
+        });
     };
     auto bind = [&](QDoubleSpinBox* box, double& value) {
         QObject::connect(box, &QDoubleSpinBox::valueChanged, &d, [&](double x) {
@@ -281,8 +286,8 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     report->setObjectName("scopeStatus");
     report->setWordWrap(true);
     report->setMinimumHeight(3 * report->fontMetrics().lineSpacing());
-    scope->addItems(
-        {"Active modifier only", "Match active origin and angle", "Apply relative changes"});
+    scope->addItems({"Active modifier only", "Match active origin and angle",
+                     "Apply relative changes", "Align coplanar outlines"});
     auto* capture = new QPushButton("Capture selection");
     capture->setObjectName("captureSelection");
     capture->setAutoDefault(false);
@@ -318,18 +323,63 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
     capture->setVisible(bool(scene.captureSelection));
     capture->setEnabled(false);
     report->hide();
+    auto readOptions = [&] {
+        settings.mode = scope->currentIndex();
+        settings.layers = settings.mode ? links->currentIndex() : 0;
+        settings.pattern = settings.mode && pattern->isChecked();
+        settings.size = settings.mode && dimensions->isChecked();
+        settings.distribution = settings.mode && distribution->isChecked();
+    };
+    auto* status = new QLabel;
+    status->setObjectName("groupPreview");
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    root->addWidget(status);
+    status->hide();
+    auto* live = preview->findChild<QCheckBox*>("liveWire");
+    previewGroup = [&] {
+        if (!captured || !live || !live->isChecked() || !scene.previewSelection)
+            return;
+        readOptions();
+        status->setText(QString::fromStdWString(scene.previewSelection(g, settings)));
+        status->show();
+    };
+    if (live)
+        QObject::connect(live, &QCheckBox::toggled, &d, [&](bool enabled) {
+            if (!enabled && scene.clearSelectionPreview) {
+                scene.clearSelectionPreview();
+                status->hide();
+            }
+        });
+    for (auto* box : {pattern, dimensions, distribution})
+        QObject::connect(box, &QCheckBox::toggled, &d, [&] {
+            if (captured)
+                refresh();
+        });
+    QObject::connect(links, &QComboBox::currentIndexChanged, &d, [&] {
+        if (captured)
+            refresh();
+    });
     QObject::connect(scope, &QComboBox::currentIndexChanged, &d, [&](int mode) {
         captured = false;
+        status->hide();
         capture->setEnabled(mode != 0);
         sync->setVisible(mode != 0);
-        scene.captureSelection(false);
+        for (auto* box : {pattern, dimensions, distribution}) {
+            box->setEnabled(mode != 3);
+            box->setChecked(mode == 3);
+        }
+        scene.captureSelection(0);
         report->setVisible(mode != 0);
         report->setText("Select other objects in Max and capture them. The active modifier is "
                         "always included.");
     });
     QObject::connect(capture, &QPushButton::clicked, &d, [&] {
-        auto result = scene.captureSelection(true);
+        auto result = scene.captureSelection(scope->currentIndex());
         captured = !result.empty();
+        status->hide();
+        if (captured)
+            refresh();
         report->setText(captured ? QString::fromStdWString(result)
                                  : "No additional topmost Tecton Pattern modifiers found. Select "
                                    "other objects and retry.");
@@ -342,11 +392,7 @@ bool edit_layout(PanelPattern& draft, const Scene& scene) {
             return;
         }
         if (scene.validateLayout) {
-            settings.mode = scope->currentIndex();
-            settings.layers = settings.mode ? links->currentIndex() : 0;
-            settings.pattern = settings.mode && pattern->isChecked();
-            settings.size = settings.mode && dimensions->isChecked();
-            settings.distribution = settings.mode && distribution->isChecked();
+            readOptions();
             auto error = scene.validateLayout(g, settings);
             if (!error.empty()) {
                 report->setText(QString::fromStdWString(error));

@@ -67,7 +67,9 @@ struct LayoutOptions {
     int layers = 0;
 };
 struct Scene {
-    std::function<std::wstring(bool)> captureSelection;
+    std::function<std::wstring(const PanelPattern&, LayoutOptions)> previewSelection;
+    std::function<void()> clearSelectionPreview;
+    std::function<std::wstring(int)> captureSelection;
     std::function<std::wstring(const PanelPattern&, LayoutOptions)> validateLayout;
     std::function<void(const std::vector<HeatStroke>&)> heatmap;
     std::function<std::shared_ptr<HandleTool>(std::function<void(Handle)>)> arm;
